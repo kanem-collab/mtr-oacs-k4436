@@ -122,7 +122,12 @@ def probe_fps_opencv(path: Path) -> float:
 
 def discover_jobs(raw_root: Path, out_root: Path) -> list[VideoJob]:
     jobs: list[VideoJob] = []
-    for mp4 in sorted(raw_root.rglob("*.mp4")):
+    scan_roots = [raw_root / name for name in LABEL_FOLDER_NAMES]
+    mp4_paths: list[Path] = []
+    for root in scan_roots:
+        if root.is_dir():
+            mp4_paths.extend(root.rglob("*.mp4"))
+    for mp4 in sorted(mp4_paths):
         label_folder: str | None = None
         for part in mp4.parts:
             if part in LABEL_FOLDER_NAMES:
