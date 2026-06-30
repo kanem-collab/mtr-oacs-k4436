@@ -1,0 +1,95 @@
+export interface AssetInfo {
+  path: string | null;
+  size_bytes: number;
+  is_zero_byte: boolean;
+  exists: boolean;
+}
+
+export interface CatalogRecord {
+  event_id: string;
+  event_date: string | null;
+  sort_key: string;
+  source_group: string;
+  context_label: string;
+  line?: string | null;
+  environment?: string | null;
+  source_path: string;
+  aliases: string[];
+  left_jpg: string | null;
+  right_jpg: string | null;
+  left_mp4: string | null;
+  right_mp4: string | null;
+  assets: {
+    left_jpg: AssetInfo;
+    left_mp4: AssetInfo;
+    right_jpg: AssetInfo;
+    right_mp4: AssetInfo;
+  };
+  media_complete: boolean;
+  metadata: {
+    overlay_arc_duration_ms: number | null;
+    [key: string]: unknown;
+  };
+}
+
+export interface ModelPrediction {
+  /** "Arc" | "No Arc" | "Not analyzed" */
+  label: string;
+  /** true = arc, false = no arc, null = not analyzed yet */
+  arc: boolean | null;
+  confidence: number;
+  /** e.g. "[t=3.52s]" or null */
+  when: string | null;
+  evidence: string | null;
+  model_version: string;
+  analyzed_at: string | null;
+}
+
+export interface ArcSegment {
+  event_id: string;
+  segment_id: string;
+  view: "left" | "right" | "both";
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  reviewer: string | null;
+  reviewed_at: string | null;
+  note?: string;
+}
+
+export interface Comment {
+  event_id: string;
+  comment_id: string;
+  author: string;
+  text: string;
+  created_at: string;
+}
+
+export interface LabelState {
+  human_label: string | null;
+  reviewer: string | null;
+  reviewed_at: string | null;
+  verification_status: "unverified" | "verified";
+}
+
+export interface EventView extends CatalogRecord {
+  model_prediction: ModelPrediction;
+  human_label: string | null;
+  arc_segments: ArcSegment[];
+  comments: Comment[];
+  derived: {
+    has_temporal_label: boolean;
+    arc_duration_ms: number | null;
+  };
+  verification_status: "unverified" | "verified";
+  reviewer: string | null;
+  reviewed_at: string | null;
+}
+
+export interface ActivityEntry {
+  ts: string;
+  actor: string;
+  action: string;
+  event_id?: string;
+  detail?: string;
+}

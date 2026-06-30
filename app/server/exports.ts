@@ -1,0 +1,155 @@
+import fs_p from "node:fs/promises";
+import path from "node:path";
+import { EXPORTS_DIR } from "./config.js";
+import type { EventView } from "./types.js";
+
+function csvCell(value: unknown): string {
+  const s = value === null || value === undefined ? "" : String(value);
+  if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function toCsv(rows: Record<string, unknown>[], headers: string[]): string {
+  const lines = [headers.join(",")];
+  for (const row of rows) {
+    lines.push(headers.map((h) => csvCell(row[h])).join(","));
+  }
+  return lines.join("\n") + "\n";
+}
+
+export type ExportName =
+  | "arc_segments.jsonl"
+  | "true_arc_clips.csv"
+  | "training_manifest.jsonl"
+  | "human_labels.csv";
+
+export interface ExportResult {
+  filename: string;
+  contentType: string;
+  body: string;
+}
+
+export function generateExport(
+  name: ExportName,
+  views: EventView[],
+  filter?: "true_arc" | "any_segment" | "labelled_no_arc",
+): ExportResult {
+  switch (name) {
+    case "arc_segments.jsonl": {
+      const lines: string[] = [];
+      for (const v of views) {
+        for (const s of v.arc_segments) lines.push(JSON.stringify(s));
+      }
+      return jsonl("arc_segments.jsonl", lines);
+    }
+    case "human_labels.csv": {
+      const rows = views
+        .filter((v) => v.human_label)
+        .map((v) => ({
+          event_id: v.event_id,
+          event_date: v.event_date,
+          context_label: v.context_label,
+          human_label: v.human_label,
+          verification_status: v.verification_status,
+          reviewer: v.reviewer,
+          reviewed_at: v.reviewed_at,
+          arc_segment_count: v.arc_segments.length,
+          arc_duration_ms: v.derived.arc_duration_ms ?? "",
+          model_label: v.model_prediction.label,
+          model_confidence: v.model_prediction.confidence,
+        }));
+      return {
+        filename: "human_labels.csv",
+        contentType: "text/csv",
+        body: toCsv(rows, [
+          "event_id",
+          "event_date",
+          "context_label",
+          "human_label",
+          "verification_status",
+          "reviewer",
+          "reviewed_at",
+          "arc_segment_count",
+          "arc_duration_ms",
+          "model_label",
+          "model_confidence",
+        ]),
+      };
+    }
+    case "true_arc_clips.csv": {
+      const selected = views.filter((v) => {
+        if (filter === "any_segment") return v.arc_segments.length > 0;
+        if (filter === "labelled_no_arc")
+          return v.human_label && v.arc_segments.length === 0;
+        return v.human_label === "True Arc";
+      });
+      const rows = selected.map((v) => ({
+        event_id: v.event_id,
+        event_date: v.event_date,
+        context_label: v.context_label,
+        human_label: v.human_label,
+        arc_segment_count: v.arc_segments.length,
+        arc_duration_ms: v.derived.arc_duration_ms ?? "",
+        left_mp4: v.left_mp4,
+        right_mp4: v.right_mp4,
+      }));
+      return {
+        filename: "true_arc_clips.csv",
+        contentType: "text/csv",
+        body: toCsv(rows, [
+          "event_id",
+          "event_date",
+          "context_label",
+          "human_label",
+          "arc_segment_count",
+          "arc_duration_ms",
+          "left_mp4",
+          "right_mp4",
+        ]),
+      };
+    }
+    case "training_manifest.jsonl": {
+      const lines: string[] = [];
+      for (const v of views) {
+        if (!v.human_label) continue;
+        lines.push(
+          JSON.stringify({
+            event_id: v.event_id,
+            context_label: v.context_label,
+            clip_label: v.human_label,
+            has_temporal_label: v.derived.has_temporal_label,
+            arc_duration_ms: v.derived.arc_duration_ms,
+            segments: v.arc_segments.map((s) => ({
+              start_ms: s.start_ms,
+              end_ms: s.end_ms,
+              view: s.view,
+            })),
+            media: {
+              left_mp4: v.left_mp4,
+              right_mp4: v.right_mp4,
+              left_jpg: v.left_jpg,
+              right_jpg: v.right_jpg,
+            },
+          }),
+        );
+      }
+      return jsonl("training_manifest.jsonl", lines);
+    }
+  }
+}
+
+function jsonl(filename: string, lines: string[]): ExportResult {
+  return {
+    filename,
+    contentType: "application/x-ndjson",
+    body: lines.join("\n") + (lines.length ? "\n" : ""),
+  };
+}
+
+/** Also persist exports to data/curated/exports for downstream tooling. */
+export async function persistExport(result: ExportResult): Promise<string> {
+  await fs_p.mkdir(EXPORTS_DIR, { recursive: true });
+  const dest = path.join(EXPORTS_DIR, result.filename);
+  await fs_p.writeFile(dest, result.body);
+  return dest;
+}

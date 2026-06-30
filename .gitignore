@@ -1,0 +1,24 @@
+# Python
+.venv*/
+**/__pycache__/
+*.py[cod]
+
+# Node
+node_modules/
+**/node_modules/
+
+# Build output (run npm run build:client)
+app/client/dist/
+
+# Logs
+*.log
+
+# Local datasets and model artifacts (not part of this push)
+data/
+models/
+debug_frames/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

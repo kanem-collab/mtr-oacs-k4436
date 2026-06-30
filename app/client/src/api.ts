@@ -1,0 +1,277 @@
+export interface AssetInfo {
+  path: string | null;
+  size_bytes: number;
+  is_zero_byte: boolean;
+  exists: boolean;
+}
+
+export interface ArcSegment {
+  event_id: string;
+  segment_id: string;
+  view: "left" | "right" | "both";
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  reviewer: string | null;
+  reviewed_at: string | null;
+  note?: string;
+}
+
+export interface Comment {
+  event_id: string;
+  comment_id: string;
+  author: string;
+  text: string;
+  created_at: string;
+}
+
+export interface ModelPrediction {
+  label: string;
+  arc: boolean | null;
+  confidence: number;
+  when: string | null;
+  evidence: string | null;
+  model_version: string;
+  analyzed_at: string | null;
+}
+
+export interface VlmStatus {
+  running: boolean;
+  total: number;
+  processed: number;
+  lastEvent: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+  modelState: "cold" | "loading" | "ready" | "error";
+  modelError: string | null;
+  pending: number;
+}
+
+export interface EventView {
+  event_id: string;
+  event_date: string | null;
+  sort_key: string;
+  source_group: string;
+  context_label: string;
+  line?: string | null;
+  environment?: string | null;
+  source_path: string;
+  aliases: string[];
+  left_jpg: string | null;
+  right_jpg: string | null;
+  left_mp4: string | null;
+  right_mp4: string | null;
+  assets: {
+    left_jpg: AssetInfo;
+    left_mp4: AssetInfo;
+    right_jpg: AssetInfo;
+    right_mp4: AssetInfo;
+  };
+  media_complete: boolean;
+  metadata: { overlay_arc_duration_ms: number | null; [k: string]: unknown };
+  model_prediction: ModelPrediction;
+  human_label: string | null;
+  arc_segments: ArcSegment[];
+  comments: Comment[];
+  derived: { has_temporal_label: boolean; arc_duration_ms: number | null };
+  verification_status: "unverified" | "verified";
+  reviewer: string | null;
+  reviewed_at: string | null;
+}
+
+export interface EventsResponse {
+  total: number;
+  page: number;
+  pageSize: number;
+  items: EventView[];
+}
+
+export interface Pair {
+  name: string;
+  value: number;
+}
+
+export interface Stats {
+  total_events: number;
+  complete_events: number;
+  incomplete_events: number;
+  verified_events: number;
+  unverified_events: number;
+  true_arc_events: number;
+  events_with_segments: number;
+  arc_footage_ms: number;
+  arc_footage_seconds: number;
+  raw_alarms: number;
+  ai_filtered_candidates: number;
+  by_context: Pair[];
+  verified_by_context: Pair[];
+  human_label_counts: Pair[];
+  fp_categories: Pair[];
+  label_by_context: Record<string, Record<string, number>>;
+  trend: { month: string; count: number }[];
+}
+
+export interface ModelPerformance {
+  confusion: { tp: number; fp: number; fn: number; tn: number };
+  evaluated: number;
+  excluded_uncertain: number;
+  precision: number | null;
+  recall: number | null;
+  f1: number | null;
+  target_f1: number;
+  label_counts: Pair[];
+  arc_classes: string[];
+  readiness: {
+    labelled_total: number;
+    positives_total: number;
+    target_min_labels: number;
+    target_min_positives: number;
+    ready: boolean;
+    progress_labels: number;
+    progress_positives: number;
+  };
+  disagreements: Array<{
+    event_id: string;
+    context_label: string;
+    model_label: string;
+    confidence: number;
+    human_label: string;
+  }>;
+  has_ground_truth: boolean;
+}
+
+const BASE = "/api";
+
+async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText} ${text}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface EventQuery {
+  search?: string;
+  context?: string[];
+  status?: string;
+  completeness?: string;
+  prediction?: string[];
+  human_label?: string[];
+  hasArc?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  page?: number;
+  pageSize?: number;
+  sortField?: string;
+  sortOrder?: string;
+}
+
+export function fetchEvents(q: EventQuery): Promise<EventsResponse> {
+  const params = new URLSearchParams();
+  if (q.search) params.set("search", q.search);
+  if (q.context?.length) params.set("context", q.context.join(","));
+  if (q.status) params.set("status", q.status);
+  if (q.completeness) params.set("completeness", q.completeness);
+  if (q.prediction?.length) params.set("prediction", q.prediction.join(","));
+  if (q.human_label?.length) params.set("human_label", q.human_label.join(","));
+  if (q.hasArc) params.set("hasArc", "true");
+  if (q.dateFrom) params.set("dateFrom", q.dateFrom);
+  if (q.dateTo) params.set("dateTo", q.dateTo);
+  params.set("page", String(q.page ?? 1));
+  params.set("pageSize", String(q.pageSize ?? 20));
+  if (q.sortField) params.set("sortField", q.sortField);
+  if (q.sortOrder) params.set("sortOrder", q.sortOrder);
+  return jsonFetch<EventsResponse>(`${BASE}/events?${params.toString()}`);
+}
+
+export const fetchEvent = (id: string) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}`);
+
+export const fetchStats = () => jsonFetch<Stats>(`${BASE}/stats`);
+
+export const fetchModelPerformance = () =>
+  jsonFetch<ModelPerformance>(`${BASE}/model-performance`);
+
+export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/label`, {
+    method: "PUT",
+    body: JSON.stringify({ human_label, reviewer }),
+  });
+
+export const saveSegments = (id: string, segments: ArcSegment[], reviewer: string) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/segments`, {
+    method: "PUT",
+    body: JSON.stringify({ segments, reviewer }),
+  });
+
+export const addComment = (id: string, text: string, author: string) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/comments`, {
+    method: "POST",
+    body: JSON.stringify({ text, author }),
+  });
+
+export const fetchIssues = () =>
+  jsonFetch<{ rows: Record<string, string>[] }>(`${BASE}/issues`);
+
+export const fetchActivity = () =>
+  jsonFetch<{ entries: { ts: string; actor: string; action: string; event_id?: string; detail?: string }[] }>(
+    `${BASE}/activity`,
+  );
+
+export const rescan = () =>
+  jsonFetch<{ ok: boolean; output: string; events: number }>(`${BASE}/admin/rescan`, {
+    method: "POST",
+  });
+
+export const runVlm = (reanalyze = false) =>
+  jsonFetch<{ ok: boolean; started: boolean; total: number; message?: string }>(
+    `${BASE}/admin/run-vlm`,
+    { method: "POST", body: JSON.stringify({ reanalyze }) },
+  );
+
+export const fetchVlmStatus = () =>
+  jsonFetch<VlmStatus>(`${BASE}/admin/vlm-status`);
+
+/** Analyze a single event with the resident VLM worker; returns the updated event. */
+export const runEventVlm = (id: string) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/run-vlm`, { method: "POST" });
+
+/**
+ * Next still-unverified (complete-media) event for fast review.
+ *
+ * Re-queries the server live, so any event another reviewer just verified is
+ * already excluded. When a current event is given, advance forward in the queue
+ * order (sort_key descending) to the next one past it; otherwise wrap to the
+ * newest unverified. This keeps multiple reviewers progressing without landing
+ * on events that are no longer unverified.
+ */
+export async function fetchNextUnverified(current?: {
+  event_id: string;
+  sort_key: string;
+}): Promise<string | null> {
+  const res = await fetchEvents({
+    status: "unverified",
+    completeness: "complete",
+    pageSize: 200,
+    sortField: "sort_key",
+    sortOrder: "descend",
+  });
+  const items = res.items.filter((i) => i.event_id !== current?.event_id);
+  if (items.length === 0) return null;
+  if (current) {
+    const next = items.find((i) => i.sort_key < current.sort_key);
+    if (next) return next.event_id;
+  }
+  return items[0].event_id;
+}
+
+export const mediaUrl = (path: string | null) =>
+  path ? `${BASE}/media?path=${encodeURIComponent(path)}` : "";
+
+export const exportUrl = (name: string, filter?: string) =>
+  `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;

@@ -1,0 +1,578 @@
+# PRD: OACS Demo System
+
+## Product Summary
+
+Build a demo version of the Overhead Line Alarm Classification System (OACS) for reviewing OPMS alarm media, identifying likely false alarms, capturing human verification labels, and presenting dashboard evidence that the workflow can reduce false-alarm handling effort.
+
+The **immediate near-term purpose** of the demo is to help the team **find clips with true arcing** and record **when in the video the arc occurs**. That temporal ground truth will inform later model selection (clip classifier vs per-frame temporal model vs VLM-assisted pipeline) once the size and quality of labelled data is known.
+
+The demo should make the tender concept tangible without overstating the current sample data. The sample folders provide OPMS event media and context labels, but not confirmed TP/FP/FN/TN ground truth.
+
+## Goals
+
+- Demonstrate an end-to-end alarm review workflow.
+- Show how OPMS event media is grouped, displayed, and verified.
+- Let users compare left/right JPG snapshots and MP4 clips.
+- Show AI-assisted classification as a decision-support layer.
+- Capture human labels and **arc time ranges** that become ground truth for future model training.
+- Support fast discovery of candidate true-arc clips and export of temporally annotated datasets.
+- Provide dashboards for false-alarm reduction, verification progress, and model performance.
+- Present a credible route from sample media to production MLOps.
+- Match the visual and interaction language of Kodifly's existing web offerings (`kodifly-platform`, e.g. Spatial Sense / Spatial Eye).
+
+## Non-Goals For Demo
+
+- Production AWS deployment.
+- Full WAF/private subnet/security implementation.
+- Real SageMaker training pipeline.
+- Guaranteed F1 score against the tender target.
+- Fully automated OCR from the Chinese overlays.
+- Official TP/FP/FN/TN reporting without human-labelled ground truth.
+- External API integrations with MTR Data Studio.
+
+## Users
+
+### Maintenance Engineer
+
+Reviews alarms, verifies whether an event is a real electric arc, and checks repeated events by location or equipment context.
+
+### Operator / Verifier
+
+Processes the alarm queue, labels events, and adds review comments.
+
+### Data / ML Engineer
+
+Reviews label quality, training datasets, inference output, model performance, and retraining readiness.
+
+### Admin
+
+Manages users, roles, data imports, exports, and audit logs.
+
+## Core User Journey
+
+1. User opens the dashboard and sees OPMS alarm volume.
+2. User opens the alarm queue.
+3. User filters by `Unverified`, date, context, or event completeness.
+4. User selects an event.
+5. System displays synchronized left/right MP4 clips with a shared timeline below the videos.
+6. User scrubs the timeline, marks one or more arc time ranges (start/end), and assigns a human label.
+7. System shows extracted or inferred metadata and optional demo AI prediction.
+8. User confirms or corrects the clip-level label and arc segments.
+9. System saves human label, arc segments, comments, and audit trail.
+10. Dashboard updates verification progress, true-arc discovery counts, and labelled arc-duration statistics.
+
+## UI / Design Language
+
+The OACS demo web UI shall follow the same design language as Kodifly's other web offerings in [`kodifly-platform`](https://github.com/Kodifly/kodifly-platform). The demo should feel like part of the same product family, not a one-off prototype.
+
+### Design Reference
+
+Primary reference apps:
+
+- `apps/spatial-sense` — unified AEC platform shell, dashboard, tables, settings, and admin flows.
+- `apps/spatial-eye` — enterprise variant using the same shared UI packages and theme tokens.
+
+Shared packages to align with:
+
+- `@kodifly/design-tokens` — brand colors, semantic surfaces, spacing, radius, and Ant Design theme config.
+- `@kodifly/ui` — shared React components and error states.
+- Ant Design Pro layout patterns used across Kodifly apps (`ProLayout`, `PageContainer`, side navigation, reusable table shell).
+
+### Visual System
+
+Typography:
+
+- Primary font: **Plus Jakarta Sans**.
+- Use Ant Design `Typography` hierarchy for page titles, section headings, and metric values.
+
+Color and theme:
+
+- Primary brand color: `#1677FF`.
+- Light theme is the default demo mode.
+- Optional dark theme support via `realDark` / Ant Design dark algorithm, using the same semantic token overrides as Spatial Sense.
+- Use semantic tokens rather than ad hoc hex values:
+  - Layout background: `#F0F5FF` (light) / `#141414` (dark).
+  - Sider background: `#1F1F1F`.
+  - Selected menu text: `#3C89E8`.
+  - Selected menu item background: `#112545`.
+  - Card border: `#F0F0F0`.
+  - Status colors follow Ant Design defaults for success, warning, error, and info.
+
+Spacing and shape:
+
+- Page content padding: `20px` inline, `16px` block.
+- Standard spacing scale: `4 / 8 / 16 / 24 / 32`.
+- Card and panel radius: `8px`.
+- Navbar / header height: `64px`.
+
+Branding:
+
+- Use Kodifly product logo treatment in the app shell.
+- Swap logo asset for dark vs light navigation themes where applicable.
+- Preserve the subtle Kodifly header accent treatment (blue-to-grey gradient divider) where a top chrome bar is shown.
+
+### Application Shell
+
+The demo shall use the same shell conventions as Spatial Sense:
+
+- Side navigation layout (`layout: side`) with fixed sider width `240px`.
+- Left sider with dark menu background and light menu text.
+- Main content area on a light layout background.
+- Top-right utility area for profile / settings actions.
+- `PageContainer` for standard pages with breadcrumb/title area and consistent content padding.
+
+Suggested navigation:
+
+- Dashboard
+- Alarm Queue
+- Verification
+- Model Performance
+- Admin
+
+### Page Patterns
+
+Map OACS screens to existing Kodifly page patterns:
+
+| OACS screen | Kodifly pattern |
+| --- | --- |
+| Dashboard | Metric `StatCard` grid + charts/tables on white cards over light layout background |
+| Alarm Queue | Filterable `Table` / reusable table shell with sortable columns, row actions, and status tags |
+| Alarm Detail / Verification | Synchronized dual-video viewer + editor-style arc timeline + label/metadata sidebar |
+| Model Performance | Summary cards + confusion matrix/table + example disagreement list |
+| Admin | Settings-style page with form sections, import actions, and activity log table |
+
+Dashboard metrics:
+
+- Use the Kodifly stat-card pattern:
+  - White card on light background.
+  - `16px` padding.
+  - `8px` radius.
+  - Light border `#F0F0F0`.
+  - Small muted label (`12px`, `#666`).
+  - Large metric value (`32px`, bold).
+  - Optional blue icon badge in `#E6F4FF`.
+
+Tables and lists:
+
+- Use Ant Design `Table` with Kodifly table styling.
+- Support sorting, filtering, pagination, and row click-through to detail.
+- Show verification status, media completeness, and prediction class with `Tag` / `Badge`.
+- Prefer the reusable table/list shell pattern used in Spatial Sense for queue and admin pages.
+
+Forms and verification controls:
+
+- Use Ant Design `Form`, `Select`, `Radio`, `Input.TextArea`, and `Button`.
+- Primary actions use the brand primary button.
+- Destructive or reject actions use danger styling sparingly.
+- Form item spacing should match Kodifly defaults (`itemMarginBottom: 16`).
+
+Media review UI:
+
+- Present left/right MP4 clips in synchronized panels within the detail page, with JPG key frames available as quick-reference thumbnails.
+- Place a shared **arc timeline** directly below the two videos (video-editor style).
+- Use `Card`, `Tabs`, or a two-column `Row`/`Col` layout consistent with Kodifly detail pages.
+- Incomplete or zero-byte media should show explicit warning tags and disabled playback states.
+- AI/demo predictions must be visually separated from human labels using tags, helper text, or an info panel.
+
+### Arc Timeline Labeling UI
+
+The verification screen shall include an editor-style timeline for temporal arc annotation. This is a core demo feature, not a nice-to-have.
+
+Layout:
+
+- Top: synchronized left/right video players sharing one playhead.
+- Bottom: one shared timeline rail spanning the clip duration (typically ~5 seconds).
+- Right or side panel: clip-level label controls, segment list, metadata, and save actions.
+
+Timeline behavior:
+
+- Show total clip duration, current playhead time, and frame/time ticks at sensible intervals (e.g. 100 ms or 250 ms for 5 s clips).
+- Allow click/drag on the timeline to scrub both videos together.
+- Allow the user to create one or more **arc segments** by selecting a start and end time on the timeline.
+- Support keyboard shortcuts where practical (space = play/pause, `i`/`o` or `[`/`]` = mark in/out).
+- Drag segment handles to adjust start/end after creation.
+- Click a segment to jump playhead to that range and loop playback within the segment.
+- Delete or disable individual segments without losing other segments.
+
+Visual design:
+
+- Arc segments render as highlighted ranges on the timeline (brand primary fill with higher opacity).
+- Non-arc regions remain neutral grey.
+- Playhead is a vertical marker shared across videos and timeline.
+- Optional waveform or brightness-envelope strip on the timeline to help locate transient sparks (heuristic overlay, not ground truth).
+- If left/right views disagree temporally, allow per-view segments or a shared segment with a "same on both views" toggle.
+
+Labeling rules:
+
+- Clip-level label is required before save. Labels are simplified to three buckets: `True Arc`, `No Arc`, `Uncertain`.
+- For `True Arc`, at least one arc segment should be encouraged but not hard-blocked.
+- For `No Arc` / `Uncertain`, arc segments are optional and usually empty.
+- Each segment stores:
+  - `start_ms`
+  - `end_ms`
+  - optional `view` (`left`, `right`, `both`)
+  - optional reviewer note
+- Derived fields:
+  - `arc_duration_ms` = sum of segment durations, or longest segment, depending on export mode
+  - `has_temporal_label` boolean
+
+Workflow goals:
+
+- Reviewer can mark "arc happens here" in under 30 seconds for a typical 5 s clip.
+- Reviewer can compare left/right while adjusting segment boundaries.
+- Saved segments become the primary dataset for later temporal model training and for estimating how much labelled arc footage exists.
+
+Export / downstream use:
+
+- Timeline labels export to `data/curated/labels/arc_segments.jsonl`.
+- Export supports filtering to:
+  - clips with `True Arc`
+  - clips with any arc segment
+  - clips labelled but with no arc visible
+- Export format must be usable for later per-frame supervision or clip+segment training without rework.
+
+Feedback and states:
+
+- Use Ant Design `message`, `Modal`, `Alert`, `Skeleton`, and `Spin` for loading and error states.
+- Empty states should use concise copy and a primary action where appropriate.
+- Reuse `@kodifly/ui` error page / error boundary patterns for fatal UI failures.
+
+Responsive behavior:
+
+- Use Ant Design `Grid` breakpoints.
+- Apply compact Ant Design algorithm on small screens, matching Spatial Sense theme behavior.
+- On narrow screens, collapse verification detail into stacked media-first layout.
+
+Accessibility:
+
+- Follow Ant Design defaults for focus, contrast, and keyboard interaction.
+- Label controls with visible text and ARIA-friendly button names, consistent with Kodifly demo automation patterns.
+
+### Demo UI Constraints
+
+- Do not introduce a separate component library or custom design system for the demo.
+- Do not use Tailwind or unrelated UI kits unless required for a narrow technical reason.
+- Prefer reusing Kodifly tokens/components over copying styles manually.
+- If the demo is built outside the monorepo, vend or mirror `@kodifly/design-tokens` theme config so colors, typography, and spacing remain consistent.
+
+## Functional Requirements
+
+### Data Import
+
+The system shall import sample media from the raw OPMS drop:
+
+`data/raw/OneDrive_1_25-6-2026`
+
+The raw tree is treated as **read-only source material**. The demo shall not depend on navigating the original nested folder structure at runtime.
+
+#### Recommended Data Layout
+
+Use a **catalog + labels** layout rather than physically duplicating all media:
+
+```text
+data/
+  raw/
+    OneDrive_1_25-6-2026/          # original OPMS export, unchanged
+  curated/
+    catalog/
+      events.jsonl                 # one row per event, flat canonical index
+      events.csv                   # same content, easy for spreadsheets
+      media_issues.csv             # zero-byte, decode failures, incomplete groups
+    labels/
+      human_labels.jsonl           # clip-level labels from verification UI
+      arc_segments.jsonl           # temporal arc ranges from timeline UI
+      vlm_predictions.jsonl        # MiniCPM-V arc Yes/No predictions (one row per analyzed event)
+    exports/
+      true_arc_clips.csv           # filtered views for ML exploration
+      training_manifest.jsonl      # later export for model experiments
+```
+
+Optional convenience layer (recommended only if needed by tooling):
+
+```text
+data/curated/events/{event_id}/
+  left.mp4   -> symlink to raw file
+  right.mp4  -> symlink to raw file
+  left.jpg
+  right.jpg
+  metadata.json
+```
+
+Do **not** flatten by copying ~8 GB of media unless there is a strong portability reason. A manifest index is enough for the demo, labelling workflow, and later ML dataset generation.
+
+#### Catalog Rules
+
+Each catalog record represents one logical OPMS event and shall include:
+
+- `event_id`
+- `event_date` parsed from folder path where available
+- `source_group` (e.g. `Video Samples 2nd 2026`)
+- `context_label` (e.g. `Overlap`, `Neutral Section`, `Section Insulator`)
+- `source_path` (original folder path under raw)
+- absolute or repo-relative paths to left/right JPG and MP4
+- file sizes and `is_zero_byte` flags per asset
+- `media_complete` boolean
+- optional extracted metadata (`arc_duration_ms` from overlay OCR when available)
+- `sort_key` = ISO date + event_id for stable chronological browsing
+
+Duplicate handling:
+
+- Event IDs are mostly unique, but a small number appear under more than one source/context path.
+- The catalog shall keep all source paths, choose one canonical record per `event_id`, and preserve alternates in an `aliases` field rather than silently dropping them.
+
+Sorting and discovery:
+
+- Default queue sort: newest `event_date` first, then `event_id`.
+- Support filters for context, completeness, candidate score, human label, and "has arc segment".
+- The goal is to make it easy to answer:
+  - how many clips have human-confirmed true arcs?
+  - how many seconds of arc footage do we have?
+  - which contexts/dates contain the most positives?
+
+The importer shall:
+
+- Scan `data/raw/OneDrive_1_25-6-2026`.
+- Traverse `Video Samples` and `Video Samples 2nd 2026`.
+- Group files by event ID.
+- Associate left/right JPG and MP4 files.
+- Capture folder-derived context labels and event dates from path segments.
+- Record file size and missing/zero-byte status.
+- Mark incomplete event groups.
+- Write/update `data/curated/catalog/events.jsonl` and related issue files.
+- Persist imported records in a local database or structured JSON for the demo UI.
+
+### Alarm Queue
+
+The system shall show an alarm/event list with:
+
+- Event ID
+- Context label
+- Date
+- Left/right media availability
+- Verification status
+- Human label (`True Arc` / `No Arc` / `Uncertain`)
+- VLM arc prediction shown as a simple **Yes / No** (or "Not analyzed")
+- Confidence
+- Comments indicator
+
+The Alarm Queue shall include a **"Run VLM on unverified"** action that triggers the
+MiniCPM-V arc detector (`scripts/arc_vlm_batch.py`) on every `status=unverified`
+event that has playable media. The run executes server-side as a background job;
+the UI shows live progress (processed / total) and refreshes predictions on
+completion. Re-running only analyzes events without a prediction unless an explicit
+re-analyze is requested.
+
+UI:
+
+- Render as a Kodifly-style filterable table/list page inside `PageContainer`.
+- Use status `Tag` components for verification status, media completeness, and prediction class.
+- Row click opens the verification detail view.
+
+Filters:
+
+- Date range
+- Context label
+- Verification status
+- Media completeness
+- Prediction class
+- Human label
+
+### Alarm Detail / Verification
+
+The system shall display:
+
+- Synchronized left/right MP4 playback
+- Left/right JPG key-frame thumbnails
+- Shared arc timeline with segment creation/editing
+- Event path/context
+- Parsed or inferred metadata where available
+- VLM arc prediction (Arc Yes/No), with confidence, predicted time (`when`), and a short evidence sentence
+- Human verification controls
+- Saved arc segment list with start/end/duration
+- Notes/comments
+
+To speed up human review, the verification page shall provide:
+
+- A **"Save & next"** action that persists the label and immediately jumps to the next unverified event.
+- A **"Next unverified"** / **"Skip"** action that jumps to the next unverified event without saving.
+
+UI:
+
+- Use a Kodifly detail-page layout with dual video panels, timeline beneath, and a labeled verification sidebar/card.
+- Clearly distinguish `context_label`, VLM prediction, and human label using separate tags or sections.
+- Primary verification actions should be visible without scrolling on a standard laptop viewport.
+- Timeline and play/pause controls must remain visible while reviewing a 5 s clip on a standard laptop screen.
+
+Human labels (simplified to three buckets):
+
+- `True Arc`
+- `No Arc`
+- `Uncertain`
+
+The system shall prevent TP/FP/FN/TN labels from being manually assigned directly. Those buckets should be computed only after comparing the VLM's arc Yes/No prediction with a human label (`Uncertain` is excluded from precision/recall).
+
+### Dashboard
+
+The dashboard shall show:
+
+- Total imported events
+- Complete vs incomplete events
+- Verified vs unverified events
+- Event count by context
+- Human labels by context
+- Suspected false-positive categories
+- Daily/weekly event trend
+- OPMS raw alarms vs AI-filtered candidate alarms
+- Top event dates or locations where metadata is available
+
+UI:
+
+- Open inside the standard Kodifly app shell.
+- Present headline metrics in a responsive `StatCard` grid.
+- Place charts and breakdown tables on white cards with Kodifly spacing, borders, and typography.
+
+### Model Demo Module (VLM arc detector)
+
+The demo uses a vision-language model — **MiniCPM-V-4.6** — as the arc classifier
+(`model_version: minicpm-v-4.6-arc-v1`), wired in via `scripts/arc_vlm.py` /
+`scripts/arc_vlm_batch.py`.
+
+How it works:
+
+- For each clip, evenly spaced full-resolution frames are sampled and each is
+  labeled with its `[t=Xs]` timestamp so the model can ground *when* an arc occurs.
+- The model focuses on the pantograph-to-wire contact point and answers a structured
+  four-line prompt (ARC Yes/No, confidence, when, evidence).
+- An objective hot-pixel gate on the contact-point ROI reconciles the answer so the
+  Yes/No verdict is consistent with measurable brightness, reducing hallucinated arcs.
+- Output is a binary **Arc / No Arc** prediction with a confidence, a predicted time,
+  and a one-sentence evidence string.
+
+The model runs in an isolated environment created by `scripts/setup_arc_vlm.sh`
+(`.venv-arc-vlm`). The server launches it as a background job from the Alarm Queue.
+
+The UI must present these as model predictions (decision support), not confirmed truth.
+
+### Model Performance
+
+The system shall show a model performance page with:
+
+- Confusion matrix placeholder or computed matrix when labels exist.
+- F1 score placeholder or computed score when labels exist.
+- Count of human-labelled samples by class.
+- Retraining readiness indicator.
+- Examples of disagreement between model prediction and human label.
+
+### Admin
+
+The system shall include basic demo admin features:
+
+- Import/rescan dataset and rebuild catalog.
+- View import errors and bad-media report.
+- Export verified labels and arc segments as CSV/JSON.
+- Export filtered true-arc discovery sets for ML exploration.
+- View activity log.
+
+UI:
+
+- Follow Kodifly settings/admin page patterns: sectioned forms, action buttons, and supporting tables/logs.
+
+## Data Model
+
+Suggested event record:
+
+```json
+{
+  "event_id": "489952",
+  "date": "2025-10-10",
+  "source_group": "Video Samples 2nd 2026",
+  "context_label": "Neutral Section",
+  "source_path": "Video Samples 2nd 2026/Neutral Section/2025/10/10",
+  "left_jpg": "data/raw/OneDrive_1_25-6-2026/Video Samples 2nd 2026/Neutral Section/2025/10/10/489952_left.jpg",
+  "right_jpg": "data/raw/OneDrive_1_25-6-2026/Video Samples 2nd 2026/Neutral Section/2025/10/10/489952_right.jpg",
+  "left_mp4": "data/raw/OneDrive_1_25-6-2026/Video Samples 2nd 2026/Neutral Section/2025/10/10/489952_left.mp4",
+  "right_mp4": "data/raw/OneDrive_1_25-6-2026/Video Samples 2nd 2026/Neutral Section/2025/10/10/489952_right.mp4",
+  "media_complete": true,
+  "metadata": {
+    "timestamp": null,
+    "line": null,
+    "station": null,
+    "speed_kmh": null,
+    "overlay_arc_duration_ms": null
+  },
+  "model_prediction": {
+    "label": "No Arc",
+    "arc": false,
+    "confidence": 0.9,
+    "when": null,
+    "evidence": "No contact-point blowout; strongest contact glint is below arc threshold.",
+    "model_version": "minicpm-v-4.6-arc-v1",
+    "analyzed_at": "2026-06-25T10:18:04Z"
+  },
+  "human_label": null,
+  "arc_segments": [],
+  "derived": {
+    "has_temporal_label": false,
+    "arc_duration_ms": null
+  },
+  "verification_status": "unverified",
+  "reviewer": null,
+  "reviewed_at": null,
+  "comments": []
+}
+```
+
+Suggested arc segment record:
+
+```json
+{
+  "event_id": "489952",
+  "segment_id": "seg-1",
+  "view": "both",
+  "start_ms": 1240,
+  "end_ms": 2180,
+  "duration_ms": 940,
+  "reviewer": "gabriel",
+  "reviewed_at": "2026-06-25T14:30:00+08:00",
+  "note": "visible spark near pantograph, both cameras"
+}
+```
+
+## Success Criteria For Demo
+
+- User can import and browse the sample dataset.
+- User can open complete left/right media for representative events.
+- User can label an event and mark at least one arc time range in under 30 seconds for a typical 5 s clip.
+- User can filter the queue to human-confirmed true-arc clips and export them with temporal annotations.
+- Dashboard visibly updates based on verification labels and labelled arc-duration totals.
+- The system clearly separates context labels, model predictions, and human ground truth.
+- The demo explains how TP/FP/FN/TN will be computed once ground truth labels exist.
+- The UI visually matches Kodifly Platform conventions for navigation, typography, colors, cards, tables, and forms.
+
+## Production Success Criteria
+
+- Daily ingestion of full traffic-hour data.
+- Daily inference complete by noon next day.
+- Response time under 5 seconds for API/dashboard actions unless approved otherwise.
+- F1 >= 0.80 for required classes.
+- Full audit trail for labels and model outputs.
+- MLOps workflow for model registry, monitoring, deployment, and retraining.
+- API support for processed data retrieval and integration.
+
+## Risks
+
+- Current sample folders are not confirmed labels.
+- Some media files remain missing or zero-byte.
+- OCR/metadata extraction from overlays may be noisy.
+- True arcs may not be visible in a single JPG key frame; temporal labelling is required to build reliable training data.
+- Class imbalance may make F1 targets difficult without more labelled examples.
+- Model architecture decisions should wait until temporal label volume and arc-duration distribution are known.
+
+## Open Questions
+
+- Is there an official ground-truth label file?
+- Are the folder names intended as false-positive classes or equipment context only?
+- Which samples correspond to visible light vs infrared footage?
+- Should left/right views be classified independently or jointly?
+- What model output schema does MTR expect through the API?
+- What is the minimum demo dataset size the audience expects to see?
