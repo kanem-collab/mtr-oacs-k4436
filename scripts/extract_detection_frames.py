@@ -62,8 +62,8 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def probe_fps(path: Path) -> float:
-    if ffmpeg_available():
+def probe_fps(path: Path, *, use_ffmpeg: bool = True) -> float:
+    if use_ffmpeg and ffmpeg_available():
         try:
             out = subprocess.check_output(
                 [
@@ -386,10 +386,10 @@ def main() -> int:
     p.add_argument("--skip-existing", action="store_true", help="Skip clips with all target frames present.")
     p.add_argument("--limit", type=int, default=0, help="Process only the first N videos (0 = all).")
     p.add_argument(
-        "--manifest",
-        type=Path,
-        default=None,
-        help="Optional JSONL path for per-clip extraction results.",
+        "--backend",
+        choices=("auto", "ffmpeg", "opencv"),
+        default="auto",
+        help="Decode backend: auto prefers ffmpeg when installed, opencv for cross-machine parity.",
     )
     args = p.parse_args()
 
@@ -418,9 +418,21 @@ def main() -> int:
         log(f"window:   {args.start_s}s .. {args.end_s}s, num_frames={num_frames}")
     else:
         log(f"window:   {args.start_s}s .. {args.end_s}s, stride={args.stride}")
-    prefer_ffmpeg = ffmpeg_available()
-    if not prefer_ffmpeg:
-        log("ffmpeg not found — using OpenCV for decode")
+    if args.backend == "ffmpeg":
+        prefer_ffmpeg = ffmpeg_available()
+        if not prefer_ffmpeg:
+            log("error: --backend ffmpeg but ffmpeg/ffprobe not found")
+            return 1
+    elif args.backend == "opencv":
+        prefer_ffmpeg = False
+    else:
+        prefer_ffmpeg = ffmpeg_available()
+    if prefer_ffmpeg:
+        log("backend:  ffmpeg")
+    else:
+        log("backend:  opencv")
+        if not prefer_ffmpeg and args.backend == "auto":
+            log("ffmpeg not found — using OpenCV for decode")
     log(f"videos:   {len(jobs)} ({', '.join(f'{k}={v}' for k, v in sorted(by_label.items()))})")
     log(f"workers:  {args.workers}")
 
