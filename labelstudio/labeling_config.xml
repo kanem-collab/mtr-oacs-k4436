@@ -1,0 +1,7 @@
+<View>
+  <Header value="Section insulator — verify or fix Gemini pre-label"/>
+  <Image name="image" value="$image" zoom="true" zoomControl="true" rotateControl="false"/>
+  <RectangleLabels name="label" toName="image">
+    <Label value="section insulator" background="#FF0000"/>
+  </RectangleLabels>
+</View>

@@ -8,7 +8,15 @@ Walks raw video folders, maps subdir names to demo classes, and writes:
     data/section insulator/<video_stem>/000054.jpg
 
 Frame numbers are the source video's 0-based indices. By default extracts
-every other frame between 2s and 4s (exclusive end).
+16 evenly spaced frames between 2s and 4s (inclusive end frame).
+
+Output layout (Label Studio / CVAT friendly):
+
+    data/curated/frames/overlap/<video_stem>/000050.jpg
+    data/curated/frames/phase break/<video_stem>/000053.jpg
+    data/curated/frames/section insulator/<video_stem>/000056.jpg
+
+Run build_labelstudio_import.py after extraction to emit tasks.json.
 """
 
 from __future__ import annotations
@@ -20,9 +28,15 @@ import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
+
+import cv2
+import numpy as np
+
+# Prefer ffmpeg backend over GStreamer (GStreamer spam + crashes on some WSL setups).
+os.environ.setdefault("OPENCV_VIDEOIO_PRIORITY_LIST", "FFMPEG")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,42 +63,61 @@ def log(msg: str) -> None:
 
 
 def probe_fps(path: Path) -> float:
-    try:
-        out = subprocess.check_output(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "stream=r_frame_rate",
-                "-of",
-                "csv=p=0",
-                str(path),
-            ],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        if "/" in out:
-            num, den = out.split("/", 1)
-            return float(num) / float(den)
-        return float(out)
-    except (subprocess.CalledProcessError, ValueError, ZeroDivisionError, OSError):
-        return 25.0
+    if ffmpeg_available():
+        try:
+            out = subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=r_frame_rate",
+                    "-of",
+                    "csv=p=0",
+                    str(path),
+                ],
+                stderr=subprocess.DEVNULL,
+                text=True,
+            ).strip()
+            if "/" in out:
+                num, den = out.split("/", 1)
+                return float(num) / float(den)
+            return float(out)
+        except (subprocess.CalledProcessError, ValueError, ZeroDivisionError, OSError):
+            pass
+    return probe_fps_opencv(path)
 
 
 def frame_indices(
     fps: float,
     start_s: float,
     end_s: float,
-    stride: int,
+    *,
+    stride: int = 2,
+    num_frames: int | None = None,
 ) -> list[int]:
     start_frame = int(round(start_s * fps))
-    end_frame = int(round(end_s * fps))
-    if end_frame <= start_frame:
+    end_frame = int(round(end_s * fps)) - 1
+    if end_frame < start_frame:
         return []
-    return list(range(start_frame, end_frame, stride))
+    if num_frames is not None and num_frames > 0:
+        return np.linspace(start_frame, end_frame, num_frames, dtype=int).tolist()
+    return list(range(start_frame, end_frame + 1, stride))
+
+
+def ffmpeg_available() -> bool:
+    return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+def probe_fps_opencv(path: Path) -> float:
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        return 25.0
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    cap.release()
+    return fps if fps and fps > 0 else 25.0
 
 
 def discover_jobs(raw_root: Path, out_root: Path) -> list[VideoJob]:
@@ -111,12 +144,89 @@ def discover_jobs(raw_root: Path, out_root: Path) -> list[VideoJob]:
     return jobs
 
 
-def extract_one(job: VideoJob, start_s: float, end_s: float, stride: int, skip_existing: bool) -> dict:
+def extract_one_ffmpeg_frames(src: Path, out_dir: Path, wanted: list[int]) -> int:
+    select = "+".join(f"eq(n\\,{n})" for n in wanted)
+    tmp_dir = out_dir / ".tmp_extract"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(src),
+                "-vf",
+                f"select='{select}'",
+                "-vsync",
+                "0",
+                "-q:v",
+                "2",
+                str(tmp_dir / "%06d.jpg"),
+            ],
+            check=True,
+        )
+
+        written = 0
+        for i, frame_num in enumerate(wanted):
+            src_jpg = tmp_dir / f"{i + 1:06d}.jpg"
+            dst_jpg = out_dir / f"{frame_num:06d}.jpg"
+            if not src_jpg.exists():
+                continue
+            if dst_jpg.exists():
+                dst_jpg.unlink()
+            src_jpg.rename(dst_jpg)
+            written += 1
+        return written
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def extract_one_opencv(src: Path, out_dir: Path, wanted: list[int]) -> int:
+    cap = cv2.VideoCapture(str(src), cv2.CAP_FFMPEG)
+    if not cap.isOpened():
+        cap = cv2.VideoCapture(str(src))
+    if not cap.isOpened():
+        raise OSError(f"opencv cannot open {src}")
+
+    wanted_set = set(wanted)
+    max_frame = max(wanted)
+    written = 0
+    frame_idx = 0
+
+    while frame_idx <= max_frame:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        if frame_idx in wanted_set:
+            dst = out_dir / f"{frame_idx:06d}.jpg"
+            if cv2.imwrite(str(dst), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 95]):
+                written += 1
+        frame_idx += 1
+
+    cap.release()
+    return written
+
+
+def extract_one(
+    job: VideoJob,
+    start_s: float,
+    end_s: float,
+    stride: int,
+    num_frames: int | None,
+    skip_existing: bool,
+    prefer_ffmpeg: bool,
+) -> dict:
     src = Path(job.src)
     out_dir = Path(job.out_dir)
     try:
         fps = probe_fps(src)
-        wanted = frame_indices(fps, start_s, end_s, stride)
+        wanted = frame_indices(fps, start_s, end_s, stride=stride, num_frames=num_frames)
         if not wanted:
             return {
                 "status": "skip",
@@ -138,67 +248,82 @@ def extract_one(job: VideoJob, start_s: float, end_s: float, stride: int, skip_e
                 "message": "already extracted",
             }
 
-        start_frame = wanted[0]
-        end_frame = wanted[-1]
-        select = f"between(n\\,{start_frame}\\,{end_frame})*not(mod(n-{start_frame}\\,{stride}))"
+        written = 0
+        backend = "opencv"
+        if prefer_ffmpeg:
+            try:
+                if num_frames is not None:
+                    written = extract_one_ffmpeg_frames(src, out_dir, wanted)
+                else:
+                    start_frame = wanted[0]
+                    end_frame = wanted[-1]
+                    select = (
+                        f"between(n\\,{start_frame}\\,{end_frame})"
+                        f"*not(mod(n-{start_frame}\\,{stride}))"
+                    )
+                    tmp_dir = out_dir / ".tmp_extract"
+                    if tmp_dir.exists():
+                        shutil.rmtree(tmp_dir)
+                    tmp_dir.mkdir(parents=True, exist_ok=True)
+                    try:
+                        subprocess.run(
+                            [
+                                "ffmpeg",
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-y",
+                                "-i",
+                                str(src),
+                                "-vf",
+                                f"select='{select}'",
+                                "-vsync",
+                                "0",
+                                "-q:v",
+                                "2",
+                                str(tmp_dir / "%06d.jpg"),
+                            ],
+                            check=True,
+                        )
+                        for i, frame_num in enumerate(wanted):
+                            src_jpg = tmp_dir / f"{i + 1:06d}.jpg"
+                            dst_jpg = out_dir / f"{frame_num:06d}.jpg"
+                            if not src_jpg.exists():
+                                continue
+                            if dst_jpg.exists():
+                                dst_jpg.unlink()
+                            src_jpg.rename(dst_jpg)
+                            written += 1
+                    finally:
+                        shutil.rmtree(tmp_dir, ignore_errors=True)
+                if written > 0:
+                    backend = "ffmpeg"
+            except subprocess.CalledProcessError:
+                written = 0
 
-        tmp_dir = out_dir / ".tmp_extract"
-        if tmp_dir.exists():
-            shutil.rmtree(tmp_dir)
-        tmp_dir.mkdir(parents=True, exist_ok=True)
+        if written == 0:
+            written = extract_one_opencv(src, out_dir, wanted)
+            backend = "opencv"
 
-        try:
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-y",
-                    "-i",
-                    str(src),
-                    "-vf",
-                    f"select='{select}'",
-                    "-vsync",
-                    "0",
-                    "-q:v",
-                    "2",
-                    str(tmp_dir / "%06d.jpg"),
-                ],
-                check=True,
-            )
-
-            written = 0
-            for i, frame_num in enumerate(wanted):
-                src_jpg = tmp_dir / f"{i + 1:06d}.jpg"
-                dst_jpg = out_dir / f"{frame_num:06d}.jpg"
-                if not src_jpg.exists():
-                    continue
-                if dst_jpg.exists():
-                    dst_jpg.unlink()
-                src_jpg.rename(dst_jpg)
-                written += 1
-
-            if written == 0:
-                return {
-                    "status": "error",
-                    "src": job.src,
-                    "label": job.label,
-                    "stem": job.stem,
-                    "frames": 0,
-                    "message": "ffmpeg produced no frames",
-                }
-
+        if written == 0:
             return {
-                "status": "ok",
+                "status": "error",
                 "src": job.src,
                 "label": job.label,
                 "stem": job.stem,
-                "frames": written,
-                "message": f"fps={fps:.3f}",
+                "frames": 0,
+                "message": "no frames written",
             }
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        return {
+            "status": "ok",
+            "src": job.src,
+            "label": job.label,
+            "stem": job.stem,
+            "frames": written,
+            "frame_indices": wanted,
+            "message": f"fps={fps:.3f} backend={backend}",
+        }
     except subprocess.CalledProcessError as exc:
         return {
             "status": "error",
@@ -220,8 +345,8 @@ def extract_one(job: VideoJob, start_s: float, end_s: float, stride: int, skip_e
 
 
 def _worker(args: tuple) -> dict:
-    job, start_s, end_s, stride, skip_existing = args
-    return extract_one(job, start_s, end_s, stride, skip_existing)
+    job, start_s, end_s, stride, num_frames, skip_existing, prefer_ffmpeg = args
+    return extract_one(job, start_s, end_s, stride, num_frames, skip_existing, prefer_ffmpeg)
 
 
 def main() -> int:
@@ -229,23 +354,34 @@ def main() -> int:
     p.add_argument(
         "--raw-dir",
         type=Path,
-        default=REPO_ROOT / "data" / "raw" / "OneDrive_1_25-6-2026",
-        help="Root directory containing labelled video subfolders.",
+        default=REPO_ROOT / "data",
+        help="Root directory containing Overlap/, Neutral Section/, Section Insulator/ trees.",
     )
     p.add_argument(
         "--out-dir",
         type=Path,
-        default=REPO_ROOT / "data",
+        default=REPO_ROOT / "data" / "curated" / "frames",
         help="Output root (creates overlap/, phase break/, section insulator/).",
     )
     p.add_argument("--start-s", type=float, default=2.0, help="Window start time in seconds.")
-    p.add_argument("--end-s", type=float, default=4.0, help="Window end time in seconds (exclusive).")
-    p.add_argument("--stride", type=int, default=2, help="Extract every Nth frame within the window.")
+    p.add_argument("--end-s", type=float, default=4.0, help="Window end time in seconds.")
+    p.add_argument(
+        "--num-frames",
+        type=int,
+        default=16,
+        help="Extract this many evenly spaced frames in the window (0 = use --stride instead).",
+    )
+    p.add_argument(
+        "--stride",
+        type=int,
+        default=2,
+        help="When --num-frames 0: extract every Nth frame within the window.",
+    )
     p.add_argument(
         "--workers",
         type=int,
-        default=max(1, (os.cpu_count() or 4) - 1),
-        help="Parallel worker processes.",
+        default=4,
+        help="Parallel worker threads (keep low on WSL to avoid OOM / read-only FS crashes).",
     )
     p.add_argument("--skip-existing", action="store_true", help="Skip clips with all target frames present.")
     p.add_argument("--limit", type=int, default=0, help="Process only the first N videos (0 = all).")
@@ -277,7 +413,14 @@ def main() -> int:
 
     log(f"raw root: {raw_root}")
     log(f"output:   {out_root}")
-    log(f"window:   {args.start_s}s .. {args.end_s}s, stride={args.stride}")
+    num_frames = args.num_frames if args.num_frames > 0 else None
+    if num_frames:
+        log(f"window:   {args.start_s}s .. {args.end_s}s, num_frames={num_frames}")
+    else:
+        log(f"window:   {args.start_s}s .. {args.end_s}s, stride={args.stride}")
+    prefer_ffmpeg = ffmpeg_available()
+    if not prefer_ffmpeg:
+        log("ffmpeg not found — using OpenCV for decode")
     log(f"videos:   {len(jobs)} ({', '.join(f'{k}={v}' for k, v in sorted(by_label.items()))})")
     log(f"workers:  {args.workers}")
 
@@ -287,31 +430,47 @@ def main() -> int:
     results: list[dict] = []
     total = len(jobs)
 
-    work = [(job, args.start_s, args.end_s, args.stride, args.skip_existing) for job in jobs]
+    work = [
+        (job, args.start_s, args.end_s, args.stride, num_frames, args.skip_existing, prefer_ffmpeg)
+        for job in jobs
+    ]
 
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = [pool.submit(_worker, item) for item in work]
-        for i, fut in enumerate(as_completed(futures), start=1):
-            result = fut.result()
-            results.append(result)
-            status = result["status"]
-            if status == "ok":
-                ok += 1
-                frames_written += int(result["frames"])
-            elif status == "skip":
-                skip += 1
-            else:
-                err += 1
-                log(f"  error [{result['stem']}]: {result['message']}")
+    manifest_fh = None
+    if args.manifest:
+        args.manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest_fh = args.manifest.open("a", encoding="utf-8")
 
-            if i == 1 or i % 25 == 0 or i == total:
-                elapsed = time.time() - t0
-                rate = i / elapsed if elapsed > 0 else 0.0
-                log(
-                    f"progress {i}/{total} ({100 * i / total:.1f}%) "
-                    f"ok={ok} skip={skip} err={err} frames={frames_written} "
-                    f"{rate:.1f} clips/s"
-                )
+    try:
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = [pool.submit(_worker, item) for item in work]
+            for i, fut in enumerate(as_completed(futures), start=1):
+                result = fut.result()
+                results.append(result)
+                status = result["status"]
+                if status == "ok":
+                    ok += 1
+                    frames_written += int(result["frames"])
+                elif status == "skip":
+                    skip += 1
+                else:
+                    err += 1
+                    log(f"  error [{result['stem']}]: {result['message']}")
+
+                if manifest_fh is not None and status in ("ok", "error"):
+                    manifest_fh.write(json.dumps(result, ensure_ascii=False) + "\n")
+                    manifest_fh.flush()
+
+                if i == 1 or i % 25 == 0 or i == total:
+                    elapsed = time.time() - t0
+                    rate = i / elapsed if elapsed > 0 else 0.0
+                    log(
+                        f"progress {i}/{total} ({100 * i / total:.1f}%) "
+                        f"ok={ok} skip={skip} err={err} frames={frames_written} "
+                        f"{rate:.1f} clips/s"
+                    )
+    finally:
+        if manifest_fh is not None:
+            manifest_fh.close()
 
     elapsed = time.time() - t0
     log(
@@ -320,11 +479,7 @@ def main() -> int:
     )
 
     if args.manifest:
-        args.manifest.parent.mkdir(parents=True, exist_ok=True)
-        with args.manifest.open("w", encoding="utf-8") as f:
-            for row in sorted(results, key=lambda r: (r["label"], r["stem"])):
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        log(f"manifest: {args.manifest}")
+        log(f"manifest: {args.manifest} (appended incrementally)")
 
     return 1 if err and ok == 0 else 0
 
