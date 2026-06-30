@@ -225,7 +225,7 @@ def extract_one(
     src = Path(job.src)
     out_dir = Path(job.out_dir)
     try:
-        fps = probe_fps(src)
+        fps = probe_fps(src, use_ffmpeg=prefer_ffmpeg)
         wanted = frame_indices(fps, start_s, end_s, stride=stride, num_frames=num_frames)
         if not wanted:
             return {
@@ -390,6 +390,12 @@ def main() -> int:
         choices=("auto", "ffmpeg", "opencv"),
         default="auto",
         help="Decode backend: auto prefers ffmpeg when installed, opencv for cross-machine parity.",
+    )
+    p.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Optional JSONL path for per-clip extraction results.",
     )
     args = p.parse_args()
 
