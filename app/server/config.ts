@@ -12,6 +12,7 @@ export const CURATED_DIR = path.join(DATA_DIR, "curated");
 export const CATALOG_DIR = path.join(CURATED_DIR, "catalog");
 export const LABELS_DIR = path.join(CURATED_DIR, "labels");
 export const EXPORTS_DIR = path.join(CURATED_DIR, "exports");
+export const DEMO_UPLOADS_DIR = path.join(RAW_DIR, "demo_uploads");
 
 export const EVENTS_JSONL = path.join(CATALOG_DIR, "events.jsonl");
 export const MEDIA_ISSUES_CSV = path.join(CATALOG_DIR, "media_issues.csv");
@@ -22,6 +23,8 @@ export const COMMENTS_JSONL = path.join(LABELS_DIR, "comments.jsonl");
 export const ACTIVITY_LOG_JSONL = path.join(LABELS_DIR, "activity_log.jsonl");
 export const VLM_PREDICTIONS_JSONL = path.join(LABELS_DIR, "vlm_predictions.jsonl");
 export const VLM_MANIFEST_JSON = path.join(LABELS_DIR, "vlm_manifest.json");
+export const EQUIPMENT_DETECTIONS_JSONL = path.join(LABELS_DIR, "equipment_detections.jsonl");
+export const UPLOAD_BATCHES_JSONL = path.join(LABELS_DIR, "upload_batches.jsonl");
 
 export const IMPORTER_SCRIPT = path.join(REPO_ROOT, "scripts", "build_event_catalog.py");
 
@@ -34,10 +37,20 @@ export const ARC_VLM_BATCH_SCRIPT = path.join(REPO_ROOT, "scripts", "arc_vlm_bat
 // Long-lived worker that loads the model once and serves analysis over stdio.
 export const ARC_VLM_SERVER_SCRIPT = path.join(REPO_ROOT, "scripts", "arc_vlm_server.py");
 
+// YOLO section-insulator detector wiring.
+export const OHL_DETECT_PYTHON =
+  process.env.OHL_DETECT_PYTHON ??
+  path.join(REPO_ROOT, ".venv-yolo", "bin", "python");
+export const OHL_DETECT_SERVER_SCRIPT = path.join(REPO_ROOT, "scripts", "ohl_detect_server.py");
+export const OHL_SECTION_INSULATOR_WEIGHTS =
+  process.env.OHL_SECTION_INSULATOR_WEIGHTS ??
+  path.join(REPO_ROOT, "models", "yolo-section-insulator", "best.pt");
+
 export const PORT = Number(process.env.PORT ?? 8787);
 
 // Directories under which media files may be served (path traversal guard).
-export const SERVE_ROOTS = [RAW_DIR, CURATED_DIR];
+// Media lives under data/{Overlap,Neutral Section,Section Insulator,...} as well as raw/ and curated/.
+export const SERVE_ROOTS = [DATA_DIR];
 
 export const HUMAN_LABELS = [
   "True Arc",

@@ -1,6 +1,7 @@
 import {
   ArrowLeftOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   ExperimentOutlined,
   PauseCircleFilled,
   PlayCircleFilled,
@@ -21,6 +22,7 @@ import {
   Divider,
   Empty,
   Input,
+  InputNumber,
   List,
   Radio,
   Row,
@@ -41,13 +43,17 @@ import {
   fetchEvents,
   fetchNextUnverified,
   mediaUrl,
+  runEventEquipmentDetection,
   runEventVlm,
   saveLabel,
   saveSegments,
   type ArcSegment,
+  type EquipmentDetectionBox,
+  type EquipmentDetectionSegment,
   type EventView,
 } from "../api";
 import { ArcTimeline } from "../components/ArcTimeline";
+import { DetectionTimeline } from "../components/DetectionTimeline";
 import {
   HUMAN_LABELS,
   contextColor,
@@ -77,6 +83,14 @@ function brightnessEnvelope(seed: string): number[] {
   return out;
 }
 
+type Side = "left" | "right";
+
+const SIDES: Side[] = ["left", "right"];
+const ZERO_SIDE_TIMES: Record<Side, number> = { left: 0, right: 0 };
+const ZERO_SIDE_PLAYING: Record<Side, boolean> = { left: false, right: false };
+const EMPTY_IN_MARKS: Record<Side, number | null> = { left: null, right: null };
+const DEFAULT_EQUIPMENT_CONF_THRESHOLD = 0.35;
+
 export function Verification() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -89,54 +103,185 @@ export function Verification() {
   const [segments, setSegments] = useState<ArcSegment[]>([]);
   const [humanLabel, setHumanLabel] = useState<string | null>(null);
   const [activeSegId, setActiveSegId] = useState<string | null>(null);
-  const [currentMs, setCurrentMs] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const [activeSide, setActiveSide] = useState<Side>("left");
+  const [sideTimes, setSideTimes] = useState<Record<Side, number>>({ ...ZERO_SIDE_TIMES });
+  const [playingSides, setPlayingSides] = useState<Record<Side, boolean>>({
+    ...ZERO_SIDE_PLAYING,
+  });
   const [loop, setLoop] = useState(false);
   const [saving, setSaving] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [detectingEquipment, setDetectingEquipment] = useState(false);
+  const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(
+    DEFAULT_EQUIPMENT_CONF_THRESHOLD,
+  );
   const [commentText, setCommentText] = useState("");
-  const [durationMs, setDurationMs] = useState(5000);
   const [leftDurationMs, setLeftDurationMs] = useState(0);
   const [rightDurationMs, setRightDurationMs] = useState(0);
-  const [inMark, setInMark] = useState<number | null>(null);
+  const [mediaStartOffsets, setMediaStartOffsets] = useState<Record<Side, number>>({
+    left: 0,
+    right: 0,
+  });
+  const [playableEndMs, setPlayableEndMs] = useState<Record<Side, number>>({
+    left: 0,
+    right: 0,
+  });
+  const [inMarks, setInMarks] = useState<Record<Side, number | null>>({ ...EMPTY_IN_MARKS });
+  const [mediaErrors, setMediaErrors] = useState<Record<Side, string | null>>({
+    left: null,
+    right: null,
+  });
   const [dirty, setDirty] = useState(false);
 
   const leftRef = useRef<HTMLVideoElement>(null);
   const rightRef = useRef<HTMLVideoElement>(null);
   const rafRef = useRef<number>(0);
+  const activeSideRef = useRef<Side>("left");
+  const sideTimesRef = useRef<Record<Side, number>>({ ...ZERO_SIDE_TIMES });
+  const playingSidesRef = useRef<Record<Side, boolean>>({ ...ZERO_SIDE_PLAYING });
   const leftDur = useRef(0);
   const rightDur = useRef(0);
+  const mediaInitRef = useRef<Record<Side, boolean>>({ left: false, right: false });
+  const mediaStartOffsetRef = useRef<Record<Side, number>>({ left: 0, right: 0 });
+  const playableEndRef = useRef<Record<Side, number>>({ left: 0, right: 0 });
+  const playBothInFlightRef = useRef(false);
 
   const leftPlayable = !!event && event.assets.left_mp4.exists && !event.assets.left_mp4.is_zero_byte;
   const rightPlayable = !!event && event.assets.right_mp4.exists && !event.assets.right_mp4.is_zero_byte;
 
-  /** Which side has the longer clip — it drives the playhead once lengths diverge. */
-  const longerSide = (): "left" | "right" | null => {
-    if (!leftPlayable && !rightPlayable) return null;
-    if (!leftPlayable) return "right";
-    if (!rightPlayable) return "left";
-    return leftDur.current >= rightDur.current ? "left" : "right";
-  };
+  const activeMs = sideTimes[activeSide];
+  const activeInMark = inMarks[activeSide];
+  const playing = playingSides.left || playingSides.right;
 
-  const master = () => {
-    const side = longerSide();
-    if (side === "left") return leftRef.current;
-    if (side === "right") return rightRef.current;
-    return null;
-  };
+  const sideMediaOffset = (side: Side) => mediaStartOffsetRef.current[side];
 
-  const shorterVideo = () => {
-    const longer = longerSide();
-    if (!longer) return null;
-    const shorterSide = longer === "left" ? "right" : "left";
-    if (shorterSide === "left" && !leftPlayable) return null;
-    if (shorterSide === "right" && !rightPlayable) return null;
-    return shorterSide === "left" ? leftRef.current : rightRef.current;
-  };
-
-  const sideDurMs = (side: "left" | "right") =>
+  const sideDurMs = (side: Side) =>
     side === "left" ? leftDur.current : rightDur.current;
+
+  const sidePlayableEndMs = (side: Side) => {
+    const cached = playableEndRef.current[side];
+    if (cached > 0) return cached;
+    const el = videoForSide(side);
+    if (el && el.seekable.length > 0) {
+      return el.seekable.end(el.seekable.length - 1) * 1000;
+    }
+    return sideDurMs(side);
+  };
+
+  const sideTimelineDurMs = (side: Side) => {
+    const offset = sideMediaOffset(side);
+    return Math.max(0, sidePlayableEndMs(side) - offset);
+  };
+
+  const refreshPlayableExtents = (side: Side) => {
+    const el = videoForSide(side);
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    let endMs = el.duration * 1000;
+    if (el.seekable.length > 0) {
+      endMs = el.seekable.end(el.seekable.length - 1) * 1000;
+    }
+    const prev = playableEndRef.current[side];
+    if (Math.abs(prev - endMs) < 1) return;
+    playableEndRef.current[side] = endMs;
+    setPlayableEndMs((s) => (Math.abs(s[side] - endMs) < 1 ? s : { ...s, [side]: endMs }));
+  };
+
+  const videoMsFromTimeline = (side: Side, timelineMs: number) =>
+    timelineMs + sideMediaOffset(side);
+
+  const timelineMsFromVideo = (side: Side, videoMs: number) =>
+    Math.max(0, videoMs - sideMediaOffset(side));
+
+  const sideDurationState = (side: Side) =>
+    side === "left" ? leftDurationMs : rightDurationMs;
+
+  const timelineDurationMs = (side: Side) =>
+    Math.max(1, sideTimelineDurMs(side) || sideDurMs(side) - sideMediaOffset(side) || 5000);
+
+  const videoForSide = (side: Side) =>
+    side === "left" ? leftRef.current : rightRef.current;
+
+  const isSidePlayable = (side: Side) =>
+    side === "left" ? leftPlayable : rightPlayable;
+
+  const selectSide = (side: Side) => {
+    activeSideRef.current = side;
+    setActiveSide(side);
+  };
+
+  const setSideTime = (side: Side, timelineMs: number) => {
+    const timelineDur = sideTimelineDurMs(side);
+    const clamped = Math.max(0, Math.min(timelineDur || timelineMs || 0, timelineMs));
+    sideTimesRef.current = { ...sideTimesRef.current, [side]: clamped };
+    setSideTimes((prev) =>
+      Math.abs(prev[side] - clamped) < 0.5 ? prev : { ...prev, [side]: clamped },
+    );
+  };
+
+  const setSidePlaying = (side: Side, next: boolean) => {
+    playingSidesRef.current = { ...playingSidesRef.current, [side]: next };
+    setPlayingSides((prev) => (prev[side] === next ? prev : { ...prev, [side]: next }));
+  };
+
+  const resetPlaybackRates = () => {
+    if (leftRef.current) leftRef.current.playbackRate = 1;
+    if (rightRef.current) rightRef.current.playbackRate = 1;
+  };
+
+  const sideAtEnd = (side: Side): boolean => {
+    const el = videoForSide(side);
+    const timelineDur = sideTimelineDurMs(side);
+    if (!el || timelineDur <= 0) return false;
+    const videoMs = el.currentTime * 1000;
+    const timelineMs = Math.max(timelineMsFromVideo(side, videoMs), sideTimesRef.current[side]);
+    return el.ended || sideVideoAtEnd(side, videoMs) || timelineMs >= timelineDur - 40;
+  };
+
+  const sideVideoAtEnd = (side: Side, videoMs: number) => {
+    const endMs = sidePlayableEndMs(side);
+    return videoMs >= endMs - 50;
+  };
+
+  const initMediaTimeline = (side: Side) => {
+    const el = videoForSide(side);
+    if (!el || mediaInitRef.current[side]) return;
+    if (playingSidesRef.current.left || playingSidesRef.current.right) return;
+    mediaInitRef.current[side] = true;
+
+    void new Promise<number>((resolve) => {
+      el.pause();
+      el.playbackRate = 1;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        el.removeEventListener("seeked", onSeeked);
+        const seekableStartMs =
+          el.seekable.length > 0 ? el.seekable.start(0) * 1000 : 0;
+        const currentMs = el.currentTime * 1000;
+        resolve(Math.max(seekableStartMs, currentMs));
+      };
+      const onSeeked = () => {
+        requestAnimationFrame(() => requestAnimationFrame(finish));
+      };
+      el.addEventListener("seeked", onSeeked);
+      try {
+        el.currentTime = 0;
+      } catch {
+        finish();
+      }
+    }).then((offsetMs) => {
+      mediaStartOffsetRef.current[side] = offsetMs;
+      setMediaStartOffsets((prev) => ({ ...prev, [side]: offsetMs }));
+      try {
+        el.currentTime = offsetMs / 1000;
+      } catch {}
+      refreshPlayableExtents(side);
+      setSideTime(side, 0);
+      setSidePlaying(side, false);
+    });
+  };
 
   // ---- load event ----
   const loadEvent = useCallback(
@@ -147,14 +292,28 @@ export function Verification() {
           setEvent(ev);
           setSegments(ev.arc_segments.map((s) => ({ ...s })));
           setHumanLabel(ev.human_label);
+          setEquipmentConfThreshold(
+            ev.equipment_detection.confidence_threshold ?? DEFAULT_EQUIPMENT_CONF_THRESHOLD,
+          );
           setActiveSegId(null);
-          setCurrentMs(0);
+          activeSideRef.current = "left";
+          setActiveSide("left");
+          sideTimesRef.current = { ...ZERO_SIDE_TIMES };
+          playingSidesRef.current = { ...ZERO_SIDE_PLAYING };
+          setSideTimes({ ...ZERO_SIDE_TIMES });
+          setPlayingSides({ ...ZERO_SIDE_PLAYING });
+          setInMarks({ ...EMPTY_IN_MARKS });
+          setMediaErrors({ left: null, right: null });
           setDirty(false);
           leftDur.current = 0;
           rightDur.current = 0;
           setLeftDurationMs(0);
           setRightDurationMs(0);
-          setPlaying(false);
+          setMediaStartOffsets({ left: 0, right: 0 });
+          setPlayableEndMs({ left: 0, right: 0 });
+          mediaStartOffsetRef.current = { left: 0, right: 0 };
+          playableEndRef.current = { left: 0, right: 0 };
+          mediaInitRef.current = { left: false, right: false };
         })
         .catch(() => message.error("Failed to load event"))
         .finally(() => setLoading(false));
@@ -179,127 +338,234 @@ export function Verification() {
     [event],
   );
 
-  const clipEndMarkers = useMemo(() => {
-    if (!leftPlayable || !rightPlayable || !leftDurationMs || !rightDurationMs) return [];
-    if (Math.abs(leftDurationMs - rightDurationMs) < 50) return [];
-    const markers: Array<{ label: string; ms: number; color: string }> = [];
-    if (leftDurationMs < rightDurationMs) {
-      markers.push({ label: "Left", ms: leftDurationMs, color: "#13c2c2" });
+  // ---- playback loop ----
+  const seekSideTo = useCallbackRef((side: Side, timelineMs: number): Promise<number> => {
+    const el = videoForSide(side);
+    const dur = sideDurMs(side);
+    const offset = sideMediaOffset(side);
+    const playableEnd = sidePlayableEndMs(side);
+    const timelineDur = Math.max(0, playableEnd - offset);
+    const clampedTimeline = Math.max(0, Math.min(timelineDur || timelineMs || 0, timelineMs));
+    if (!el || !isSidePlayable(side) || dur <= 0) {
+      setSideTime(side, clampedTimeline);
+      return Promise.resolve(clampedTimeline);
     }
-    if (rightDurationMs < leftDurationMs) {
-      markers.push({ label: "Right", ms: rightDurationMs, color: "#722ed1" });
+
+    const targetSec = Math.min(
+      videoMsFromTimeline(side, clampedTimeline) / 1000,
+      Math.max(offset / 1000, playableEnd / 1000 - 0.001),
+    );
+    setSideTime(side, clampedTimeline);
+
+    if (Math.abs(el.currentTime - targetSec) < 0.02) {
+      return Promise.resolve(timelineMsFromVideo(side, el.currentTime * 1000));
     }
-    return markers;
-  }, [leftPlayable, rightPlayable, leftDurationMs, rightDurationMs]);
 
-  // ---- playback sync loop ----
-  const tick = useCallback(() => {
-    const m = master();
-    if (m) {
-      const longer = longerSide();
-      const masterDur = longer ? sideDurMs(longer) : durationMs;
-      let cur = m.currentTime * 1000;
-
-      // Longer clip finished — stop everything.
-      if (m.ended || (masterDur > 0 && cur >= masterDur - 40)) {
-        leftRef.current?.pause();
-        rightRef.current?.pause();
-        setPlaying(false);
-        cur = Math.min(cur, masterDur || cur);
-        setCurrentMs(cur);
-        rafRef.current = requestAnimationFrame(tick);
-        return;
+    return new Promise((resolve) => {
+      let settled = false;
+      let rafId = 0;
+      let rafCount = 0;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        el.removeEventListener("seeked", onSeeked);
+        const timelinePos = timelineMsFromVideo(side, el.currentTime * 1000);
+        setSideTime(side, timelinePos);
+        resolve(timelinePos);
+      };
+      const onSeeked = () => finish();
+      const settleWhenReady = () => {
+        if (settled) return;
+        const targetReached = Math.abs(el.currentTime - targetSec) < 0.03;
+        if ((targetReached && el.readyState >= 2) || rafCount >= 4) {
+          finish();
+          return;
+        }
+        rafCount += 1;
+        rafId = requestAnimationFrame(settleWhenReady);
+      };
+      el.addEventListener("seeked", onSeeked);
+      try {
+        el.playbackRate = 1;
+        el.currentTime = targetSec;
+        rafId = requestAnimationFrame(settleWhenReady);
+      } catch {
+        finish();
       }
+    });
+  });
 
-      setCurrentMs(cur);
+  const seekSide = useCallbackRef((side: Side, timelineMs: number) => {
+    void seekSideTo(side, timelineMs);
+  });
 
-      const shorter = shorterVideo();
-      if (shorter && longer) {
-        const shorterSide = longer === "left" ? "right" : "left";
-        const shortDur = sideDurMs(shorterSide);
-        if (cur <= shortDur) {
-          if (Math.abs(shorter.currentTime - m.currentTime) > 0.12) {
-            try {
-              shorter.currentTime = m.currentTime;
-            } catch {
-              /* ignore */
-            }
+  const pauseSide = useCallbackRef((side: Side) => {
+    const el = videoForSide(side);
+    el?.pause();
+    if (el) el.playbackRate = 1;
+    setSidePlaying(side, false);
+  });
+
+  const pausePlayback = useCallbackRef(() => {
+    for (const side of SIDES) {
+      videoForSide(side)?.pause();
+      setSidePlaying(side, false);
+    }
+    resetPlaybackRates();
+  });
+
+  const playSide = useCallbackRef((side: Side, fromTimelineMs?: number): Promise<void> => {
+    const el = videoForSide(side);
+    const timelineDur = sideTimelineDurMs(side);
+    if (!el || !isSidePlayable(side) || timelineDur <= 0) return Promise.resolve();
+
+    const requestedTimelineMs = fromTimelineMs ?? sideTimesRef.current[side];
+    const actualTimelineMs = timelineMsFromVideo(side, el.currentTime * 1000);
+    const atEnd =
+      el.ended ||
+      requestedTimelineMs >= timelineDur - 40 ||
+      actualTimelineMs >= timelineDur - 40;
+    const startTimelineMs = atEnd
+      ? 0
+      : Math.max(0, Math.min(timelineDur - 1, requestedTimelineMs));
+
+    return (async () => {
+      el.pause();
+      setSidePlaying(side, false);
+      await seekSideTo(side, startTimelineMs);
+      try {
+        await el.play();
+        setSidePlaying(side, true);
+      } catch (err: unknown) {
+        void err;
+        setSidePlaying(side, false);
+      }
+    })();
+  });
+
+  const playBoth = useCallbackRef(() => {
+    if (playBothInFlightRef.current) return;
+
+    const playableSides = SIDES.filter((side) => {
+      const el = videoForSide(side);
+      return !!el && isSidePlayable(side) && sideTimelineDurMs(side) > 0;
+    });
+    if (playableSides.length === 0) return;
+
+    const anyAtEnd = playableSides.some(sideAtEnd);
+    const allAtEnd = playableSides.every(sideAtEnd);
+    const startMs = anyAtEnd || allAtEnd ? 0 : sideTimesRef.current[activeSideRef.current];
+
+    void (async () => {
+      playBothInFlightRef.current = true;
+      try {
+        if (anyAtEnd || allAtEnd) {
+          pausePlayback();
+          for (const side of playableSides) {
+            await playSide(side, 0);
           }
         } else {
-          // Shorter clip ended — hold last frame while longer keeps going.
-          const endT = shortDur / 1000 - 0.001;
-          if (shorter.currentTime < endT - 0.05) {
-            try {
-              shorter.currentTime = endT;
-            } catch {
-              /* ignore */
-            }
-          }
-          shorter.pause();
+          await Promise.all(
+            playableSides.map((side) => {
+              const timelineDur = sideTimelineDurMs(side);
+              if (startMs >= timelineDur - 40) {
+                seekSide(side, timelineDur);
+                pauseSide(side);
+                return Promise.resolve();
+              }
+              return playSide(side, startMs);
+            }),
+          );
         }
+      } finally {
+        playBothInFlightRef.current = false;
+      }
+    })();
+  });
+
+  const togglePlay = useCallback(() => {
+    if (playingSidesRef.current.left || playingSidesRef.current.right) {
+      pausePlayback();
+    } else {
+      playBoth();
+    }
+  }, []);
+
+  const toggleSidePlay = (side: Side) => {
+    selectSide(side);
+    const el = videoForSide(side);
+    if (playingSidesRef.current[side] && el && !el.paused && !el.ended) {
+      pauseSide(side);
+    } else {
+      playSide(side);
+    }
+  };
+
+  const tick = useCallback(() => {
+    for (const side of SIDES) {
+      const el = videoForSide(side);
+      if (!el || !isSidePlayable(side)) continue;
+      const dur = sideDurMs(side);
+
+      if (!playingSidesRef.current[side]) continue;
+
+      if (el.paused && !el.ended) {
+        setSidePlaying(side, false);
+        continue;
       }
 
-      if (loop && activeSegId) {
-        const seg = segments.find((x) => x.segment_id === activeSegId);
-        if (seg && cur >= seg.end_ms) {
-          seekTo(seg.start_ms);
+      const videoMs = dur > 0 ? Math.min(el.currentTime * 1000, dur) : el.currentTime * 1000;
+      const timelineMs = timelineMsFromVideo(side, videoMs);
+      setSideTime(side, timelineMs);
+
+      const timelineDur = sideTimelineDurMs(side);
+      const atEnd =
+        el.ended || sideVideoAtEnd(side, videoMs) || timelineMs >= timelineDur - 40;
+      if (atEnd) {
+        el.pause();
+        el.playbackRate = 1;
+        setSideTime(side, timelineDur || timelineMs);
+        setSidePlaying(side, false);
+      }
+    }
+
+    if (loop && activeSegId) {
+      const seg = segments.find((x) => x.segment_id === activeSegId);
+      if (seg) {
+        const loopSide = seg.view === "both" ? activeSide : seg.view;
+        if (playingSidesRef.current[loopSide] && sideTimesRef.current[loopSide] >= seg.end_ms) {
+          seekSide(loopSide, seg.start_ms);
         }
       }
     }
+
     rafRef.current = requestAnimationFrame(tick);
-  }, [loop, activeSegId, segments, leftPlayable, rightPlayable, durationMs]);
+  }, [loop, activeSegId, segments, activeSide, leftPlayable, rightPlayable]);
 
   useEffect(() => {
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
   }, [tick]);
 
-  const seekTo = useCallbackRef((ms: number) => {
-    const clamped = Math.max(0, Math.min(durationMs, ms));
-    const t = clamped / 1000;
-    if (leftRef.current && leftPlayable && leftDur.current > 0) {
-      try {
-        leftRef.current.currentTime = Math.min(t, leftDur.current / 1000 - 0.001);
-      } catch {}
-    }
-    if (rightRef.current && rightPlayable && rightDur.current > 0) {
-      try {
-        rightRef.current.currentTime = Math.min(t, rightDur.current / 1000 - 0.001);
-      } catch {}
-    }
-    setCurrentMs(clamped);
-  });
-
-  const togglePlay = useCallback(() => {
-    const m = master();
-    const shorter = shorterVideo();
-    if (!m) return;
-    if (m.paused) {
-      const longer = longerSide();
-      const masterDur = longer ? sideDurMs(longer) : durationMs;
-      if (m.ended || m.currentTime * 1000 >= masterDur - 40) {
-        seekTo(0);
-      }
-      m.play();
-      if (shorter && longer) {
-        const shorterSide = longer === "left" ? "right" : "left";
-        if (m.currentTime * 1000 < sideDurMs(shorterSide)) {
-          shorter.play();
-        }
-      }
-      setPlaying(true);
-    } else {
-      leftRef.current?.pause();
-      rightRef.current?.pause();
-      setPlaying(false);
-    }
-  }, [leftPlayable, rightPlayable, durationMs]);
-
-  const pausePlayback = useCallbackRef(() => {
-    leftRef.current?.pause();
-    rightRef.current?.pause();
-    setPlaying(false);
-  });
+  // Reset side clocks when switching events.
+  useEffect(() => {
+    if (!event) return;
+    pausePlayback();
+    activeSideRef.current = "left";
+    setActiveSide("left");
+    sideTimesRef.current = { ...ZERO_SIDE_TIMES };
+    playingSidesRef.current = { ...ZERO_SIDE_PLAYING };
+    setSideTimes({ ...ZERO_SIDE_TIMES });
+    setPlayingSides({ ...ZERO_SIDE_PLAYING });
+    setInMarks({ ...EMPTY_IN_MARKS });
+    resetPlaybackRates();
+    setMediaStartOffsets({ left: 0, right: 0 });
+    setPlayableEndMs({ left: 0, right: 0 });
+    mediaStartOffsetRef.current = { left: 0, right: 0 };
+    playableEndRef.current = { left: 0, right: 0 };
+    mediaInitRef.current = { left: false, right: false };
+  }, [event?.event_id]);
 
   // ---- keyboard shortcuts ----
   useEffect(() => {
@@ -310,26 +576,37 @@ export function Verification() {
         e.preventDefault();
         togglePlay();
       } else if (e.key === "i" || e.key === "[") {
-        setInMark(currentMs);
-        message.info(`Mark in @ ${fmtMs(currentMs)}`);
+        const side = activeSideRef.current;
+        const ms = sideTimesRef.current[side];
+        setInMarks((prev) => ({ ...prev, [side]: ms }));
+        message.info(`${side} mark in @ ${fmtMs(ms)}`);
       } else if (e.key === "o" || e.key === "]") {
-        commitOut(currentMs);
+        commitOut(activeSideRef.current);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   });
 
-  const commitOut = (outMs: number) => {
-    const start = inMark ?? Math.max(0, outMs - 500);
+  const markIn = (side: Side) => {
+    selectSide(side);
+    const ms = sideTimesRef.current[side];
+    setInMarks((prev) => ({ ...prev, [side]: ms }));
+    message.info(`${side} mark in @ ${fmtMs(ms)}`);
+  };
+
+  const commitOut = (side: Side) => {
+    selectSide(side);
+    const outMs = sideTimesRef.current[side];
+    const start = inMarks[side] ?? Math.max(0, outMs - 500);
     const lo = Math.min(start, outMs);
     const hi = Math.max(start, outMs);
     if (hi - lo < 60) {
       message.warning("Segment too short");
       return;
     }
-    addSegment(lo, hi);
-    setInMark(null);
+    addSegment(lo, hi, side);
+    setInMarks((prev) => ({ ...prev, [side]: null }));
   };
 
   const nextSegId = () => {
@@ -339,13 +616,13 @@ export function Verification() {
     return `seg-${n}`;
   };
 
-  const addSegment = (start: number, end: number) => {
+  const addSegment = (start: number, end: number, side: Side) => {
     if (!event) return;
     const id = nextSegId();
     const seg: ArcSegment = {
       event_id: event.event_id,
       segment_id: id,
-      view: "both",
+      view: side,
       start_ms: Math.round(start),
       end_ms: Math.round(end),
       duration_ms: Math.round(end - start),
@@ -357,8 +634,14 @@ export function Verification() {
     setDirty(true);
   };
 
-  const updateSegments = (next: ArcSegment[]) => {
-    setSegments(next);
+  const segmentsForSide = (side: Side) =>
+    segments.filter((s) => s.view === side || s.view === "both");
+
+  const updateSegmentsForSide = (side: Side, next: ArcSegment[]) => {
+    setSegments((current) => [
+      ...current.filter((s) => !(s.view === side || s.view === "both")),
+      ...next,
+    ]);
     setDirty(true);
   };
 
@@ -376,8 +659,10 @@ export function Verification() {
   };
 
   const jumpToSegment = (seg: ArcSegment) => {
+    const side = seg.view === "both" ? activeSide : seg.view;
+    selectSide(side);
     setActiveSegId(seg.segment_id);
-    seekTo(seg.start_ms);
+    seekSide(side, seg.start_ms);
   };
 
   // ---- navigation: jump to the next unverified event for fast review ----
@@ -447,6 +732,90 @@ export function Verification() {
     }
   };
 
+  const handleRunEquipmentDetection = async () => {
+    if (!event) return;
+    setDetectingEquipment(true);
+    message.loading({
+      content: `Running OHL equipment detector at ${Math.round(equipmentConfThreshold * 100)}% confidence…`,
+      key: "ohl",
+      duration: 0,
+    });
+    try {
+      const updated = await runEventEquipmentDetection(event.event_id, equipmentConfThreshold);
+      setEvent(updated);
+      message.success({
+        content: `OHL detector: ${updated.equipment_detection.summary.segment_count} segment(s) at ${Math.round(equipmentConfThreshold * 100)}%`,
+        key: "ohl",
+      });
+    } catch (e) {
+      message.error({ content: `OHL detector failed: ${(e as Error).message}`, key: "ohl" });
+    } finally {
+      setDetectingEquipment(false);
+    }
+  };
+
+  const equipmentExportUrl = event
+    ? `/api/events/${event.event_id}/equipment-detections/export`
+    : "#";
+
+  const detectionSegments = (event
+    ? [
+        ...(event.equipment_detection.sides.left?.segments ?? []),
+        ...(event.equipment_detection.sides.right?.segments ?? []),
+      ]
+    : []) as EquipmentDetectionSegment[];
+  const detectionThreshold =
+    event?.equipment_detection.confidence_threshold ?? equipmentConfThreshold;
+
+  const sidePlaybackMs = (side: Side): number => {
+    const el = videoForSide(side);
+    if (el && Number.isFinite(el.currentTime)) return el.currentTime * 1000;
+    return videoMsFromTimeline(side, sideTimesRef.current[side]);
+  };
+
+  const normalizedDetectionSegments = useMemo(() => {
+    return detectionSegments.map((seg) => {
+      const offset = mediaStartOffsets[seg.side];
+      return {
+        ...seg,
+        start_ms: Math.max(0, seg.start_ms - offset),
+        end_ms: Math.max(0, seg.end_ms - offset),
+      };
+    });
+  }, [detectionSegments, mediaStartOffsets]);
+
+  const equipmentFrameWindowMs = (boxes: EquipmentDetectionBox[]) => {
+    const sorted = [...boxes].sort(
+      (a, b) => a.timestamp_ms - b.timestamp_ms || a.frame_index - b.frame_index,
+    );
+    const samples: number[] = [];
+    for (let i = 1; i < sorted.length; i++) {
+      const frameDelta = sorted[i].frame_index - sorted[i - 1].frame_index;
+      const timeDelta = sorted[i].timestamp_ms - sorted[i - 1].timestamp_ms;
+      if (frameDelta > 0 && timeDelta > 0) samples.push(timeDelta / frameDelta);
+    }
+    if (samples.length === 0) return 50;
+    samples.sort((a, b) => a - b);
+    const median = samples[Math.floor(samples.length / 2)];
+    return Math.max(16, Math.min(80, median * 1.25));
+  };
+
+  const nearestEquipmentBoxes = (side: Side): EquipmentDetectionBox[] => {
+    if (!event) return [];
+    const boxes = event.equipment_detection.sides[side]?.boxes ?? [];
+    const sideMs = sidePlaybackMs(side);
+    const frameWindowMs = equipmentFrameWindowMs(boxes);
+    const timestamps = [...new Set(boxes.map((box) => box.timestamp_ms))].sort((a, b) => a - b);
+    let bestTs: number | null = null;
+    for (const ts of timestamps) {
+      // Do not render boxes for a future frame; that was the visual lead bug.
+      if (sideMs + 4 >= ts && sideMs < ts + frameWindowMs) bestTs = ts;
+      if (ts > sideMs + 4) break;
+    }
+    if (bestTs === null) return [];
+    return boxes.filter((box) => box.timestamp_ms === bestTs);
+  };
+
   const handleComment = async () => {
     if (!event || !commentText.trim()) return;
     const updated = await addComment(
@@ -459,7 +828,7 @@ export function Verification() {
     message.success("Comment added");
   };
 
-  const onLoadedMeta = (which: "left" | "right") => () => {
+  const onLoadedMeta = (which: Side) => () => {
     const el = which === "left" ? leftRef.current : rightRef.current;
     if (!el) return;
     const ms = el.duration * 1000;
@@ -470,13 +839,20 @@ export function Verification() {
       rightDur.current = ms;
       setRightDurationMs(ms);
     }
-    const d = Math.max(leftDur.current, rightDur.current);
-    if (d && isFinite(d)) setDurationMs(d);
   };
 
-  const sideFinished = (side: "left" | "right") => {
-    const d = side === "left" ? leftDurationMs : rightDurationMs;
-    return d > 0 && d < durationMs && currentMs >= d - 30;
+  const onLoadedData = (which: Side) => () => {
+    refreshPlayableExtents(which);
+    initMediaTimeline(which);
+  };
+
+  const onVideoProgress = (which: Side) => () => {
+    refreshPlayableExtents(which);
+  };
+
+  const sideFinished = (side: Side) => {
+    const d = sideTimelineDurMs(side);
+    return d > 0 && sideTimes[side] >= d - 30;
   };
 
   const arcDuration = segments.reduce((sum, s) => sum + Math.max(0, s.duration_ms), 0);
@@ -505,35 +881,103 @@ export function Verification() {
     );
   }
 
-  const videoPanel = (side: "left" | "right") => {
-    const playable = side === "left" ? leftPlayable : rightPlayable;
-    const url = mediaUrl(side === "left" ? event.left_mp4 : event.right_mp4);
+  const videoPanel = (side: Side) => {
+    const playable = isSidePlayable(side);
+    const baseUrl = mediaUrl(side === "left" ? event.left_mp4 : event.right_mp4);
+    const url = baseUrl || "";
     const ref = side === "left" ? leftRef : rightRef;
-    const sideDur = side === "left" ? leftDurationMs : rightDurationMs;
+    const sideDur = sideTimelineDurMs(side);
     const finished = sideFinished(side);
+    const equipmentBoxes = nearestEquipmentBoxes(side);
+    const selected = activeSide === side;
+    const mediaError = mediaErrors[side];
     return (
-      <div className="video-frame" style={{ aspectRatio: "16 / 9", background: "#000" }}>
+      <div
+        className="video-frame"
+        onClick={() => selectSide(side)}
+        style={{
+          aspectRatio: "16 / 9",
+          background: "#000",
+          boxShadow: selected ? "0 0 0 2px #1677ff" : undefined,
+          cursor: "pointer",
+        }}
+      >
         <span className="video-badge">
           {side === "left" ? "LEFT" : "RIGHT"}
           {sideDur > 0 ? ` · ${fmtMs(sideDur)}` : ""}
+          {selected ? " · ACTIVE" : ""}
         </span>
         {playable ? (
           <>
             <video
+              key={`${event.event_id}-${side}`}
               ref={ref}
               src={url}
               preload="auto"
               playsInline
               muted
-              onLoadedMetadata={onLoadedMeta(side)}
-              onClick={togglePlay}
+              onLoadedMetadata={() => {
+                setMediaErrors((prev) => (prev[side] ? { ...prev, [side]: null } : prev));
+                onLoadedMeta(side)();
+              }}
+              onLoadedData={onLoadedData(side)}
+              onProgress={onVideoProgress(side)}
+              onError={() => {
+                const el = videoForSide(side);
+                const code = el?.error?.code;
+                const detail = code ? `Media error code ${code}` : "Media failed to load";
+                setMediaErrors((prev) => ({ ...prev, [side]: detail }));
+                setSidePlaying(side, false);
+              }}
+              onTimeUpdate={() => {
+                const el = videoForSide(side);
+                if (!el || !playingSidesRef.current[side]) return;
+                setSideTime(side, timelineMsFromVideo(side, el.currentTime * 1000));
+              }}
+              onPlay={() => setSidePlaying(side, true)}
+              onPause={() => setSidePlaying(side, false)}
+              onEnded={() => {
+                setSideTime(side, sideTimelineDurMs(side) || sideTimesRef.current[side]);
+                setSidePlaying(side, false);
+              }}
               style={{ width: "100%", height: "100%", objectFit: "contain" }}
             />
+            {equipmentBoxes.map((box, i) => {
+              const [cx, cy, w, h] = box.xywh_norm;
+              return (
+                <div
+                  key={`${box.frame_index}-${i}`}
+                  className="equipment-bbox"
+                  style={{
+                    left: `${(cx - w / 2) * 100}%`,
+                    top: `${(cy - h / 2) * 100}%`,
+                    width: `${w * 100}%`,
+                    height: `${h * 100}%`,
+                  }}
+                >
+                  <span className="equipment-bbox-label">
+                    {box.class_name} {(box.confidence * 100).toFixed(0)}%
+                  </span>
+                </div>
+              );
+            })}
             {finished && (
               <div className="video-ended-overlay">
                 <Tag color="default" style={{ margin: 0 }}>
                   Clip ended
                 </Tag>
+              </div>
+            )}
+            {mediaError && (
+              <div className="video-ended-overlay">
+                <Space direction="vertical" align="center" size={4}>
+                  <Tag color="error" style={{ margin: 0 }}>
+                    Media error
+                  </Tag>
+                  <Typography.Text style={{ color: "#fff", fontSize: 12 }}>
+                    {mediaError}
+                  </Typography.Text>
+                </Space>
               </div>
             )}
           </>
@@ -611,19 +1055,21 @@ export function Verification() {
               style={{
                 display: "flex",
                 alignItems: "center",
+                flexWrap: "wrap",
                 gap: 12,
                 margin: "12px 0 6px",
               }}
             >
               <Button
                 type="primary"
-                shape="circle"
                 size="large"
                 icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
                 onClick={togglePlay}
-              />
+              >
+                {playing ? "Pause" : "Play both"}
+              </Button>
               <Typography.Text strong style={{ fontVariantNumeric: "tabular-nums" }}>
-                {fmtMs(currentMs)} / {fmtMs(durationMs)}
+                Active {activeSide}: {fmtMs(activeMs)} / {fmtMs(timelineDurationMs(activeSide))}
               </Typography.Text>
               {leftPlayable && rightPlayable && leftDurationMs > 0 && rightDurationMs > 0 && (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -633,16 +1079,20 @@ export function Verification() {
               <Divider type="vertical" />
               <Space size={4}>
                 <Tooltip title="Mark in (i / [)">
-                  <Button size="small" onClick={() => setInMark(currentMs)}>
-                    Mark in
+                  <Button size="small" onClick={() => markIn(activeSide)}>
+                    Mark in {activeSide}
                   </Button>
                 </Tooltip>
                 <Tooltip title="Mark out (o / ])">
-                  <Button size="small" onClick={() => commitOut(currentMs)}>
-                    Mark out
+                  <Button size="small" onClick={() => commitOut(activeSide)}>
+                    Mark out {activeSide}
                   </Button>
                 </Tooltip>
-                {inMark !== null && <Tag color="blue">in @ {fmtMs(inMark)}</Tag>}
+                {activeInMark !== null && (
+                  <Tag color="blue">
+                    {activeSide} in @ {fmtMs(activeInMark)}
+                  </Tag>
+                )}
               </Space>
               <Divider type="vertical" />
               <Tooltip title="Loop the selected arc segment">
@@ -657,25 +1107,96 @@ export function Verification() {
               </Tooltip>
             </div>
 
-            <ArcTimeline
-              durationMs={durationMs}
-              currentMs={currentMs}
-              segments={segments}
-              activeSegmentId={activeSegId}
-              brightness={brightness}
+            <Space direction="vertical" size={14} style={{ width: "100%", marginTop: 10 }}>
+              {SIDES.map((side) => {
+                const playable = isSidePlayable(side);
+                const duration = timelineDurationMs(side);
+                const selected = activeSide === side;
+                return (
+                  <div
+                    key={side}
+                    onClick={() => selectSide(side)}
+                    style={{
+                      border: `1px solid ${selected ? "#1677ff" : dark ? "#303030" : "#f0f0f0"}`,
+                      borderRadius: 8,
+                      padding: 10,
+                    }}
+                  >
+                    <Space
+                      size={8}
+                      wrap
+                      align="center"
+                      style={{ width: "100%", marginBottom: 6 }}
+                    >
+                      <Tag color={side === "left" ? "cyan" : "purple"}>{side.toUpperCase()}</Tag>
+                      {selected && <Tag color="blue">Active for marks</Tag>}
+                      <Button
+                        size="small"
+                        icon={playingSides[side] ? <PauseCircleFilled /> : <PlayCircleFilled />}
+                        disabled={!playable}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSidePlay(side);
+                        }}
+                      >
+                        {playingSides[side] ? "Pause" : "Play side"}
+                      </Button>
+                      <Typography.Text strong style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {fmtMs(sideTimes[side])} / {fmtMs(duration)}
+                      </Typography.Text>
+                    </Space>
+                    {playable ? (
+                      <ArcTimeline
+                        durationMs={duration}
+                        currentMs={sideTimes[side]}
+                        segments={segmentsForSide(side)}
+                        eventId={event.event_id}
+                        newSegmentView={side}
+                        existingSegmentIds={segments.map((s) => s.segment_id)}
+                        activeSegmentId={activeSegId}
+                        brightness={brightness}
+                        dark={dark}
+                        onSeek={(ms) => {
+                          selectSide(side);
+                          seekSide(side, ms);
+                        }}
+                        onChange={(next) => updateSegmentsForSide(side, next)}
+                        onSelectSegment={setActiveSegId}
+                        onScrubStart={() => {
+                          selectSide(side);
+                          pauseSide(side);
+                        }}
+                      />
+                    ) : (
+                      <Typography.Text type="secondary">No playable {side} video.</Typography.Text>
+                    )}
+                  </div>
+                );
+              })}
+            </Space>
+
+            <Divider orientation="left" plain style={{ marginTop: 18 }}>
+              Overhead line equipment timeline
+            </Divider>
+            <DetectionTimeline
+              durationsMs={{
+                left: timelineDurationMs("left"),
+                right: timelineDurationMs("right"),
+              }}
+              currentMs={sideTimes}
+              segments={normalizedDetectionSegments}
               dark={dark}
-              clipEndMarkers={clipEndMarkers}
-              onSeek={seekTo}
-              onChange={updateSegments}
-              onSelectSegment={setActiveSegId}
-              onScrubStart={pausePlayback}
+              onSeek={(side, ms) => {
+                selectSide(side);
+                seekSide(side, ms);
+              }}
             />
 
             <Alert
               style={{ marginTop: 18 }}
               type="info"
               showIcon
-              message="Drag the red marker to scrub through the clip. Drag on the timeline to mark an arc range, and drag handles to fine-tune. Click a segment then enable Loop to replay it. The faint blue line is a heuristic brightness envelope, not ground truth."
+              message="Left and right have separate scrub timelines. Click a side to make mark in/out apply to that video, use Play both for synchronized review from the active side time, or Play side for single-video inspection. Equipment boxes render from each video element's own frame time."
             />
 
             {/* JPG key-frame quick reference */}
@@ -787,6 +1308,154 @@ export function Verification() {
                   <Typography.Text type="secondary" style={{ fontSize: 11 }}>
                     {event.model_prediction.model_version} · decision-support only, not
                     confirmed truth.
+                  </Typography.Text>
+                </Space>
+              )}
+            </Card>
+
+            <Card
+              size="small"
+              title="Overhead line equipment detection"
+              extra={
+                event.equipment_detection.status === "analyzed" && (
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<ExperimentOutlined />}
+                    loading={detectingEquipment}
+                    onClick={handleRunEquipmentDetection}
+                  >
+                    Re-run
+                  </Button>
+                )
+              }
+            >
+              {event.equipment_detection.status === "not_analyzed" ? (
+                <Space direction="vertical" style={{ width: "100%" }}>
+                  <Typography.Text type="secondary">
+                    Run the section-insulator YOLO detector on the uploaded left/right clips.
+                    Detections are smoothed over time so short flicker gaps do not fragment the
+                    timeline.
+                  </Typography.Text>
+                  <Space direction="vertical" size={4} style={{ width: "100%" }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Confidence threshold
+                    </Typography.Text>
+                    <InputNumber
+                      min={1}
+                      max={99}
+                      step={5}
+                      value={Math.round(equipmentConfThreshold * 100)}
+                      formatter={(value) => `${value}%`}
+                      parser={(value) => Number(value?.replace("%", "") ?? 35)}
+                      onChange={(value) => {
+                        if (typeof value === "number" && Number.isFinite(value)) {
+                          setEquipmentConfThreshold(Math.max(1, Math.min(99, value)) / 100);
+                        }
+                      }}
+                      style={{ width: "100%" }}
+                    />
+                  </Space>
+                  <Button
+                    type="primary"
+                    icon={<ExperimentOutlined />}
+                    loading={detectingEquipment}
+                    onClick={handleRunEquipmentDetection}
+                    block
+                  >
+                    Analyze OHL equipment
+                  </Button>
+                </Space>
+              ) : event.equipment_detection.status === "error" ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="Equipment detection failed"
+                  description={event.equipment_detection.error}
+                />
+              ) : (
+                <Space direction="vertical" style={{ width: "100%" }}>
+                  <Space wrap>
+                    <Tag color={event.equipment_detection.summary.detected ? "green" : "default"}>
+                      {event.equipment_detection.summary.detected ? "Detected" : "No detection"}
+                    </Tag>
+                    <Statistic
+                      valueStyle={{ fontSize: 16 }}
+                      value={event.equipment_detection.summary.segment_count}
+                      suffix="segment(s)"
+                    />
+                    <Statistic
+                      valueStyle={{ fontSize: 16 }}
+                      value={event.equipment_detection.summary.max_confidence * 100}
+                      precision={0}
+                      suffix="% max"
+                    />
+                    <Tag>Threshold {(detectionThreshold * 100).toFixed(0)}%</Tag>
+                  </Space>
+                  <Space direction="vertical" size={4} style={{ width: "100%" }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Re-run confidence threshold
+                    </Typography.Text>
+                    <InputNumber
+                      min={1}
+                      max={99}
+                      step={5}
+                      value={Math.round(equipmentConfThreshold * 100)}
+                      formatter={(value) => `${value}%`}
+                      parser={(value) => Number(value?.replace("%", "") ?? 35)}
+                      onChange={(value) => {
+                        if (typeof value === "number" && Number.isFinite(value)) {
+                          setEquipmentConfThreshold(Math.max(1, Math.min(99, value)) / 100);
+                        }
+                      }}
+                      style={{ width: "100%" }}
+                    />
+                  </Space>
+                  {detectionSegments.length > 0 ? (
+                    <List
+                      size="small"
+                      dataSource={detectionSegments}
+                      renderItem={(seg) => (
+                        <List.Item
+                          onClick={() => {
+                            selectSide(seg.side);
+                            seekSide(
+                              seg.side,
+                              timelineMsFromVideo(seg.side, seg.start_ms),
+                            );
+                          }}
+                          style={{ cursor: "pointer" }}
+                        >
+                          <Space direction="vertical" size={0}>
+                            <Space>
+                              <Tag color={seg.side === "left" ? "cyan" : "purple"}>
+                                {seg.side}
+                              </Tag>
+                              <Typography.Text strong>{seg.class_name}</Typography.Text>
+                              <Typography.Text type="secondary">
+                                {(seg.max_confidence * 100).toFixed(0)}%
+                              </Typography.Text>
+                            </Space>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {fmtMs(seg.start_ms)} - {fmtMs(seg.end_ms)} · {seg.box_count} box(es)
+                            </Typography.Text>
+                          </Space>
+                        </List.Item>
+                      )}
+                    />
+                  ) : (
+                    <Typography.Text type="secondary">No smoothed detection ranges.</Typography.Text>
+                  )}
+                  <Button
+                    icon={<DownloadOutlined />}
+                    href={equipmentExportUrl}
+                    target="_blank"
+                    block
+                  >
+                    Download bounding boxes JSON
+                  </Button>
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                    {event.equipment_detection.model_version} · boxes are model predictions.
                   </Typography.Text>
                 </Space>
               )}

@@ -35,6 +35,117 @@ export interface ModelPrediction {
   analyzed_at: string | null;
 }
 
+export interface EquipmentDetectionBox {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  class_name: string;
+  confidence: number;
+  xyxy_px: [number, number, number, number];
+  xywh_norm: [number, number, number, number];
+  track_id?: string | null;
+}
+
+export interface EquipmentDetectionSegment {
+  side: "left" | "right";
+  class_name: string;
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  max_confidence: number;
+  mean_confidence: number;
+  frame_count: number;
+  box_count: number;
+}
+
+export interface EquipmentDetectionResult {
+  event_id: string;
+  status: "not_analyzed" | "analyzed" | "error";
+  model_version: string;
+  confidence_threshold?: number | null;
+  analyzed_at: string | null;
+  error: string | null;
+  sides: {
+    left?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      boxes: EquipmentDetectionBox[];
+      segments: EquipmentDetectionSegment[];
+    };
+    right?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      boxes: EquipmentDetectionBox[];
+      segments: EquipmentDetectionSegment[];
+    };
+  };
+  summary: {
+    box_count: number;
+    segment_count: number;
+    detected: boolean;
+    max_confidence: number;
+  };
+}
+
+export interface EquipmentDetectionStatus {
+  running: boolean;
+  total: number;
+  processed: number;
+  lastEvent: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+  modelState: "cold" | "loading" | "ready" | "error";
+  modelError: string | null;
+  pending: number;
+}
+
+export interface UploadStagedFile {
+  file_id: string;
+  original_name: string;
+  stored_path: string;
+  media_type: "video" | "image";
+  size_bytes: number;
+  inferred_side: "left" | "right" | "unknown";
+  proposed_event_id: string;
+  confidence: number;
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  status: "staged" | "imported";
+}
+
+export interface UploadGroup {
+  event_id: string;
+  left_video?: UploadStagedFile;
+  right_video?: UploadStagedFile;
+  left_image?: UploadStagedFile;
+  right_image?: UploadStagedFile;
+  unmatched: UploadStagedFile[];
+  warnings: string[];
+}
+
+export interface UploadBatch {
+  batch_id: string;
+  created_at: string;
+  files: UploadStagedFile[];
+  groups: UploadGroup[];
+}
+
+export interface UploadImportRequest {
+  batch_id: string;
+  groups: Array<{
+    event_id: string;
+    context_label?: string;
+    left_video_id?: string;
+    right_video_id?: string;
+    left_image_id?: string;
+    right_image_id?: string;
+  }>;
+}
+
 export interface VlmStatus {
   running: boolean;
   total: number;
@@ -71,6 +182,7 @@ export interface EventView {
   media_complete: boolean;
   metadata: { overlay_arc_duration_ms: number | null; [k: string]: unknown };
   model_prediction: ModelPrediction;
+  equipment_detection: EquipmentDetectionResult;
   human_label: string | null;
   arc_segments: ArcSegment[];
   comments: Comment[];
@@ -104,6 +216,9 @@ export interface Stats {
   arc_footage_seconds: number;
   raw_alarms: number;
   ai_filtered_candidates: number;
+  equipment_analyzed_events: number;
+  equipment_detected_events: number;
+  equipment_detection_segments: number;
   by_context: Pair[];
   verified_by_context: Pair[];
   human_label_counts: Pair[];
@@ -240,6 +355,41 @@ export const fetchVlmStatus = () =>
 /** Analyze a single event with the resident VLM worker; returns the updated event. */
 export const runEventVlm = (id: string) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/run-vlm`, { method: "POST" });
+
+export const runEventEquipmentDetection = (id: string, confidenceThreshold?: number) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/run-equipment-detection`, {
+    method: "POST",
+    body: JSON.stringify({ confidenceThreshold }),
+  });
+
+export const runEquipmentDetection = (reanalyze = false, confidenceThreshold?: number) =>
+  jsonFetch<{ ok: boolean; started: boolean; total: number; message?: string }>(
+    `${BASE}/admin/run-equipment-detection`,
+    { method: "POST", body: JSON.stringify({ reanalyze, confidenceThreshold }) },
+  );
+
+export const fetchEquipmentDetectionStatus = () =>
+  jsonFetch<EquipmentDetectionStatus>(`${BASE}/admin/equipment-detection-status`);
+
+export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
+  const form = new FormData();
+  for (const file of files) form.append("media", file);
+  const res = await fetch(`${BASE}/uploads/demo-media`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText} ${text}`);
+  }
+  return res.json() as Promise<UploadBatch>;
+}
+
+export const importDemoMedia = (payload: UploadImportRequest) =>
+  jsonFetch<{ ok: boolean; imported: number; event_ids: string[] }>(
+    `${BASE}/uploads/demo-media/import`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
 
 /**
  * Next still-unverified (complete-media) event for fast review.

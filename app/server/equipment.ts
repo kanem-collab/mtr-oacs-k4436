@@ -1,0 +1,202 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import readline from "node:readline";
+import {
+  OHL_DETECT_PYTHON,
+  OHL_DETECT_SERVER_SCRIPT,
+  OHL_SECTION_INSULATOR_WEIGHTS,
+  REPO_ROOT,
+} from "./config.js";
+import type { EquipmentDetectionResult } from "./types.js";
+
+export type EquipmentModelState = "cold" | "loading" | "ready" | "error";
+
+interface PendingReq {
+  resolve: (rec: EquipmentDetectionResult) => void;
+  reject: (err: Error) => void;
+}
+
+class EquipmentManager {
+  private child: ChildProcess | null = null;
+  private rl: readline.Interface | null = null;
+  state: EquipmentModelState = "cold";
+  error: string | null = null;
+  private nextId = 1;
+  private pending = new Map<number, PendingReq>();
+  private readyWaiters: Array<() => void> = [];
+  private stderrTail = "";
+  private cleanupRegistered = false;
+
+  isAvailable(): boolean {
+    return (
+      fs.existsSync(OHL_DETECT_PYTHON) &&
+      fs.existsSync(OHL_DETECT_SERVER_SCRIPT) &&
+      fs.existsSync(OHL_SECTION_INSULATOR_WEIGHTS)
+    );
+  }
+
+  status() {
+    return {
+      modelState: this.state,
+      modelError: this.error,
+      pending: this.pending.size,
+    };
+  }
+
+  shutdown(): void {
+    if (this.child) {
+      try {
+        this.child.kill("SIGKILL");
+      } catch {
+        /* ignore */
+      }
+      this.child = null;
+    }
+  }
+
+  private registerCleanup(): void {
+    if (this.cleanupRegistered) return;
+    this.cleanupRegistered = true;
+    process.once("exit", () => this.shutdown());
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      process.once(sig, () => {
+        this.shutdown();
+        process.exit(sig === "SIGINT" ? 130 : 143);
+      });
+    }
+  }
+
+  private ensureStarted(): void {
+    if (this.child) return;
+    this.registerCleanup();
+    this.state = "loading";
+    this.error = null;
+    const child = spawn(
+      OHL_DETECT_PYTHON,
+      [OHL_DETECT_SERVER_SCRIPT, "--weights", OHL_SECTION_INSULATOR_WEIGHTS],
+      {
+        cwd: REPO_ROOT,
+        env: { ...process.env },
+      },
+    );
+    this.child = child;
+
+    const rl = readline.createInterface({ input: child.stdout! });
+    this.rl = rl;
+    rl.on("line", (line) => this.onLine(line));
+
+    child.stderr?.on("data", (d) => {
+      const text = d.toString();
+      this.stderrTail = (this.stderrTail + text).slice(-1000);
+      process.stderr.write(`[ohl] ${text}`);
+    });
+
+    child.on("exit", (code) => {
+      const err = new Error(
+        `OHL detector exited (code ${code}). ${this.stderrTail.trim().slice(-300)}`,
+      );
+      for (const [, p] of this.pending) p.reject(err);
+      this.pending.clear();
+      this.readyWaiters = [];
+      this.child = null;
+      this.rl = null;
+      if (this.state === "loading") {
+        this.state = "error";
+        this.error = err.message;
+      } else {
+        this.state = "cold";
+      }
+    });
+
+    child.on("error", (e) => {
+      this.state = "error";
+      this.error = String(e);
+    });
+  }
+
+  private onLine(line: string): void {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let msg: any;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (msg.event === "ready") {
+      this.state = "ready";
+      for (const w of this.readyWaiters) w();
+      this.readyWaiters = [];
+      return;
+    }
+    if (msg.event === "error") {
+      this.state = "error";
+      this.error = msg.error ?? "detector load failed";
+      return;
+    }
+    if (typeof msg.id === "number") {
+      const p = this.pending.get(msg.id);
+      if (!p) return;
+      this.pending.delete(msg.id);
+      if (msg.error) {
+        p.reject(new Error(msg.error));
+      } else {
+        const { id: _id, ...rest } = msg;
+        p.resolve(rest as EquipmentDetectionResult);
+      }
+    }
+  }
+
+  async analyze(
+    eventId: string,
+    videos: Partial<Record<"left" | "right", string>>,
+    options: { confidenceThreshold?: number } = {},
+  ): Promise<EquipmentDetectionResult> {
+    if (!this.isAvailable()) {
+      throw new Error(
+        `OHL detector unavailable. Expected python at ${OHL_DETECT_PYTHON}, ` +
+          `script at ${OHL_DETECT_SERVER_SCRIPT}, and weights at ${OHL_SECTION_INSULATOR_WEIGHTS}.`,
+      );
+    }
+    this.ensureStarted();
+
+    const id = this.nextId++;
+    const promise = new Promise<EquipmentDetectionResult>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+    });
+
+    if (this.state === "error") {
+      this.pending.delete(id);
+      throw new Error(this.error ?? "OHL detector error");
+    }
+    if (this.state !== "ready") {
+      await new Promise<void>((res, rej) => {
+        this.readyWaiters.push(res);
+        const pend = this.pending.get(id);
+        if (pend) {
+          const origReject = pend.reject;
+          pend.reject = (e) => {
+            origReject(e);
+            rej(e);
+          };
+        }
+      });
+    }
+
+    if (!this.child?.stdin) {
+      this.pending.delete(id);
+      throw new Error("OHL detector not running");
+    }
+    this.child.stdin.write(
+      JSON.stringify({
+        id,
+        event_id: eventId,
+        videos,
+        conf: options.confidenceThreshold,
+      }) + "\n",
+    );
+    return promise;
+  }
+}
+
+export const equipment = new EquipmentManager();

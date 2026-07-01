@@ -13,6 +13,9 @@ export function buildStats(views: EventView[]) {
   let withSegments = 0;
   let arcDurationMs = 0;
   let modelCandidatePositives = 0;
+  let equipmentAnalyzed = 0;
+  let equipmentDetected = 0;
+  let equipmentSegments = 0;
 
   const byContext: Record<string, number> = {};
   const verifiedByContext: Record<string, number> = {};
@@ -27,6 +30,11 @@ export function buildStats(views: EventView[]) {
     inc(byContext, v.context_label);
 
     if (modelIsArcPositive(v.model_prediction)) modelCandidatePositives++;
+    if (v.equipment_detection.status === "analyzed") {
+      equipmentAnalyzed++;
+      equipmentSegments += v.equipment_detection.summary.segment_count;
+      if (v.equipment_detection.summary.detected) equipmentDetected++;
+    }
 
     if (v.human_label) {
       inc(humanLabelCounts, v.human_label);
@@ -63,6 +71,9 @@ export function buildStats(views: EventView[]) {
     arc_footage_seconds: Math.round(arcDurationMs / 100) / 10,
     raw_alarms: total,
     ai_filtered_candidates: modelCandidatePositives,
+    equipment_analyzed_events: equipmentAnalyzed,
+    equipment_detected_events: equipmentDetected,
+    equipment_detection_segments: equipmentSegments,
     by_context: toPairs(byContext),
     verified_by_context: toPairs(verifiedByContext),
     human_label_counts: toPairs(humanLabelCounts),

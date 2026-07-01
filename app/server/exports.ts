@@ -21,7 +21,9 @@ export type ExportName =
   | "arc_segments.jsonl"
   | "true_arc_clips.csv"
   | "training_manifest.jsonl"
-  | "human_labels.csv";
+  | "human_labels.csv"
+  | "equipment_detections.jsonl"
+  | "equipment_detection_segments.csv";
 
 export interface ExportResult {
   filename: string;
@@ -41,6 +43,53 @@ export function generateExport(
         for (const s of v.arc_segments) lines.push(JSON.stringify(s));
       }
       return jsonl("arc_segments.jsonl", lines);
+    }
+    case "equipment_detections.jsonl": {
+      const lines = views
+        .filter((v) => v.equipment_detection.status === "analyzed")
+        .map((v) => JSON.stringify(v.equipment_detection));
+      return jsonl("equipment_detections.jsonl", lines);
+    }
+    case "equipment_detection_segments.csv": {
+      const rows: Record<string, unknown>[] = [];
+      for (const v of views) {
+        for (const side of ["left", "right"] as const) {
+          for (const s of v.equipment_detection.sides[side]?.segments ?? []) {
+            rows.push({
+              event_id: v.event_id,
+              event_date: v.event_date,
+              context_label: v.context_label,
+              side,
+              class_name: s.class_name,
+              start_ms: s.start_ms,
+              end_ms: s.end_ms,
+              duration_ms: s.duration_ms,
+              max_confidence: s.max_confidence,
+              mean_confidence: s.mean_confidence,
+              frame_count: s.frame_count,
+              box_count: s.box_count,
+            });
+          }
+        }
+      }
+      return {
+        filename: "equipment_detection_segments.csv",
+        contentType: "text/csv",
+        body: toCsv(rows, [
+          "event_id",
+          "event_date",
+          "context_label",
+          "side",
+          "class_name",
+          "start_ms",
+          "end_ms",
+          "duration_ms",
+          "max_confidence",
+          "mean_confidence",
+          "frame_count",
+          "box_count",
+        ]),
+      };
     }
     case "human_labels.csv": {
       const rows = views

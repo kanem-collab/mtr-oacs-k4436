@@ -52,6 +52,16 @@ const EXPORTS = [
     title: "Training manifest (JSONL)",
     desc: "Clip + segment manifest for later model experiments.",
   },
+  {
+    name: "equipment_detections.jsonl",
+    title: "OHL equipment detections (JSONL)",
+    desc: "Raw section-insulator frame boxes plus smoothed left/right detection ranges.",
+  },
+  {
+    name: "equipment_detection_segments.csv",
+    title: "OHL detection segments (CSV)",
+    desc: "Flattened event/side/start/end summary for demo review and reporting.",
+  },
 ];
 
 export function AdminPage() {

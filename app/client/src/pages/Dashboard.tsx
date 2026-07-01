@@ -6,10 +6,12 @@ import {
   FieldTimeOutlined,
   FilterOutlined,
   ThunderboltOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { Alert, Card, Col, Empty, Row, Tag } from "antd";
+import { Alert, Button, Card, Col, Empty, Row, Tag } from "antd";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Area,
   AreaChart,
@@ -26,6 +28,7 @@ import {
   YAxis,
 } from "recharts";
 import { fetchStats, type Stats } from "../api";
+import { UploadDemoMediaModal } from "../components/UploadDemoMediaModal";
 import { StatCard } from "../components/StatCard";
 import { useThemeMode } from "../main";
 import { chartColors } from "../theme";
@@ -33,12 +36,19 @@ import { chartColors } from "../theme";
 export function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const navigate = useNavigate();
   const { dark } = useThemeMode();
 
-  useEffect(() => {
+  const loadStats = () => {
+    setLoading(true);
     fetchStats()
       .then(setStats)
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadStats();
   }, []);
 
   const cardStyle = {
@@ -54,6 +64,16 @@ export function Dashboard() {
       header={{
         title: "Dashboard",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Dashboard" }] },
+        extra: [
+          <Button
+            key="upload"
+            type="primary"
+            icon={<UploadOutlined />}
+            onClick={() => setUploadOpen(true)}
+          >
+            Upload demo media
+          </Button>,
+        ],
       }}
       content="OPMS alarm volume, media completeness, verification progress, and labelled arc-footage discovery for the demo dataset."
     >
@@ -135,6 +155,38 @@ export function Dashboard() {
             value={loading ? "" : stats?.events_with_segments.toLocaleString()}
             loading={loading}
             icon={<ThunderboltOutlined />}
+          />
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} sm={12} lg={8}>
+          <StatCard
+            label="OHL detector analyzed"
+            value={loading ? "" : stats?.equipment_analyzed_events.toLocaleString()}
+            suffix="events"
+            loading={loading}
+            accent="#52C41A"
+            icon={<CheckCircleOutlined />}
+          />
+        </Col>
+        <Col xs={24} sm={12} lg={8}>
+          <StatCard
+            label="Equipment detected"
+            value={loading ? "" : stats?.equipment_detected_events.toLocaleString()}
+            suffix="events"
+            loading={loading}
+            accent="#52C41A"
+            icon={<DatabaseOutlined />}
+          />
+        </Col>
+        <Col xs={24} sm={12} lg={8}>
+          <StatCard
+            label="OHL detection segments"
+            value={loading ? "" : stats?.equipment_detection_segments.toLocaleString()}
+            loading={loading}
+            accent="#52C41A"
+            icon={<FieldTimeOutlined />}
           />
         </Col>
       </Row>
@@ -278,6 +330,15 @@ export function Dashboard() {
           </Card>
         </Col>
       </Row>
+
+      <UploadDemoMediaModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onImported={(eventIds) => {
+          loadStats();
+          if (eventIds[0]) navigate(`/verify/${eventIds[0]}`);
+        }}
+      />
     </PageContainer>
   );
 }

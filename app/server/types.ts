@@ -45,6 +45,60 @@ export interface ModelPrediction {
   analyzed_at: string | null;
 }
 
+export interface EquipmentDetectionBox {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  class_name: string;
+  confidence: number;
+  xyxy_px: [number, number, number, number];
+  xywh_norm: [number, number, number, number];
+  track_id?: string | null;
+}
+
+export interface EquipmentDetectionSegment {
+  side: "left" | "right";
+  class_name: string;
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  max_confidence: number;
+  mean_confidence: number;
+  frame_count: number;
+  box_count: number;
+}
+
+export interface EquipmentDetectionResult {
+  event_id: string;
+  status: "not_analyzed" | "analyzed" | "error";
+  model_version: string;
+  confidence_threshold?: number | null;
+  analyzed_at: string | null;
+  error: string | null;
+  sides: {
+    left?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      boxes: EquipmentDetectionBox[];
+      segments: EquipmentDetectionSegment[];
+    };
+    right?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      boxes: EquipmentDetectionBox[];
+      segments: EquipmentDetectionSegment[];
+    };
+  };
+  summary: {
+    box_count: number;
+    segment_count: number;
+    detected: boolean;
+    max_confidence: number;
+  };
+}
+
 export interface ArcSegment {
   event_id: string;
   segment_id: string;
@@ -74,6 +128,7 @@ export interface LabelState {
 
 export interface EventView extends CatalogRecord {
   model_prediction: ModelPrediction;
+  equipment_detection: EquipmentDetectionResult;
   human_label: string | null;
   arc_segments: ArcSegment[];
   comments: Comment[];

@@ -4,6 +4,7 @@ import {
   ACTIVITY_LOG_JSONL,
   ARC_SEGMENTS_JSONL,
   COMMENTS_JSONL,
+  EQUIPMENT_DETECTIONS_JSONL,
   EVENTS_JSONL,
   HUMAN_LABELS_JSONL,
   LABELS_DIR,
@@ -15,10 +16,27 @@ import type {
   ArcSegment,
   CatalogRecord,
   Comment,
+  EquipmentDetectionResult,
   EventView,
   LabelState,
   ModelPrediction,
 } from "./types.js";
+
+export const NOT_ANALYZED_EQUIPMENT: EquipmentDetectionResult = {
+  event_id: "",
+  status: "not_analyzed",
+  model_version: "yolo-section-insulator-v1",
+  confidence_threshold: null,
+  analyzed_at: null,
+  error: null,
+  sides: {},
+  summary: {
+    box_count: 0,
+    segment_count: 0,
+    detected: false,
+    max_confidence: 0,
+  },
+};
 
 function readJsonl<T>(file: string): T[] {
   if (!fs.existsSync(file)) return [];
@@ -43,6 +61,7 @@ class Store {
   segments = new Map<string, ArcSegment[]>();
   comments = new Map<string, Comment[]>();
   predictions = new Map<string, ModelPrediction>();
+  equipment = new Map<string, EquipmentDetectionResult>();
   activity: ActivityEntry[] = [];
 
   load(): void {
@@ -56,6 +75,7 @@ class Store {
     }
     this.loadLabels();
     this.loadPredictions();
+    this.loadEquipmentDetections();
   }
 
   /** (Re)load VLM predictions written by scripts/arc_vlm_batch.py. */
@@ -66,6 +86,13 @@ class Store {
     )) {
       const { event_id, ...rest } = row;
       this.predictions.set(event_id, rest as ModelPrediction);
+    }
+  }
+
+  loadEquipmentDetections(): void {
+    this.equipment.clear();
+    for (const row of readJsonl<EquipmentDetectionResult>(EQUIPMENT_DETECTIONS_JSONL)) {
+      if (row.event_id) this.equipment.set(row.event_id, row);
     }
   }
 
@@ -116,6 +143,10 @@ class Store {
     return {
       ...rec,
       model_prediction: this.predictions.get(rec.event_id) ?? NOT_ANALYZED,
+      equipment_detection: this.equipment.get(rec.event_id) ?? {
+        ...NOT_ANALYZED_EQUIPMENT,
+        event_id: rec.event_id,
+      },
       human_label: label?.human_label ?? null,
       arc_segments: segs,
       comments: this.comments.get(rec.event_id) ?? [],
@@ -198,6 +229,26 @@ class Store {
     return this.getView(eventId);
   }
 
+  async upsertEquipmentDetection(
+    eventId: string,
+    result: EquipmentDetectionResult,
+  ): Promise<EventView | null> {
+    if (!this.catalog.has(eventId)) return null;
+    this.equipment.set(eventId, { ...result, event_id: eventId });
+    await this.persistEquipmentDetections();
+    return this.getView(eventId);
+  }
+
+  async addCatalogRecords(records: CatalogRecord[]): Promise<void> {
+    for (const rec of records) {
+      this.catalog.set(rec.event_id, rec);
+    }
+    this.order = Array.from(this.catalog.values())
+      .sort((a, b) => (a.sort_key < b.sort_key ? 1 : -1))
+      .map((r) => r.event_id);
+    await this.persistCatalog();
+  }
+
   async addComment(
     eventId: string,
     author: string,
@@ -266,6 +317,29 @@ class Store {
     );
   }
 
+  private async persistEquipmentDetections(): Promise<void> {
+    await fs_p.mkdir(LABELS_DIR, { recursive: true });
+    const lines: string[] = [];
+    for (const result of this.equipment.values()) {
+      lines.push(JSON.stringify(result));
+    }
+    await fs_p.writeFile(
+      EQUIPMENT_DETECTIONS_JSONL,
+      lines.join("\n") + (lines.length ? "\n" : ""),
+    );
+  }
+
+  private async persistCatalog(): Promise<void> {
+    await fs_p.mkdir(pathDir(EVENTS_JSONL), { recursive: true });
+    const records = Array.from(this.catalog.values()).sort((a, b) =>
+      a.sort_key < b.sort_key ? 1 : -1,
+    );
+    await fs_p.writeFile(
+      EVENTS_JSONL,
+      records.map((r) => JSON.stringify(r)).join("\n") + (records.length ? "\n" : ""),
+    );
+  }
+
   private async persistComments(): Promise<void> {
     await fs_p.mkdir(LABELS_DIR, { recursive: true });
     const lines: string[] = [];
@@ -277,6 +351,10 @@ class Store {
       lines.join("\n") + (lines.length ? "\n" : ""),
     );
   }
+}
+
+function pathDir(file: string): string {
+  return file.replace(/[/\\][^/\\]+$/, "");
 }
 
 export const store = new Store();

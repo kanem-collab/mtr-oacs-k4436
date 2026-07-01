@@ -6,6 +6,9 @@ interface Props {
   durationMs: number;
   currentMs: number;
   segments: ArcSegment[];
+  eventId?: string;
+  newSegmentView?: ArcSegment["view"];
+  existingSegmentIds?: string[];
   activeSegmentId?: string | null;
   brightness?: number[];
   dark?: boolean;
@@ -33,6 +36,9 @@ export function ArcTimeline({
   durationMs,
   currentMs,
   segments,
+  eventId,
+  newSegmentView = "both",
+  existingSegmentIds,
   activeSegmentId,
   brightness,
   dark,
@@ -127,7 +133,7 @@ export function ArcTimeline({
 
   const nextSegId = () => {
     let n = 1;
-    const ids = new Set(segmentsRef.current.map((s) => s.segment_id));
+    const ids = new Set(existingSegmentIds ?? segmentsRef.current.map((s) => s.segment_id));
     while (ids.has(`seg-${n}`)) n++;
     return `seg-${n}`;
   };
@@ -138,9 +144,9 @@ export function ArcTimeline({
     const ms = msFromX(e.clientX);
     const id = nextSegId();
     const newSeg: ArcSegment = {
-      event_id: segments[0]?.event_id ?? "",
+      event_id: eventId ?? segments[0]?.event_id ?? "",
       segment_id: id,
-      view: "both",
+      view: newSegmentView,
       start_ms: ms,
       end_ms: ms,
       duration_ms: 0,

@@ -16,6 +16,16 @@ app/client/dist/
 # Logs
 *.log
 
+# Local caches / downloaded binaries
+.cache/
+yolo*.pt
+tools/ffmpeg
+tools/ffprobe
+*.db
+labelstudio/yolo_ml_backend/tests/*.jpg
+labelstudio/yolo_ml_backend/tests/*.mp4
+labelstudio/yolo_ml_backend/tests/*.pickle
+
 # Local datasets and model artifacts (not part of this push)
 data/
 models/

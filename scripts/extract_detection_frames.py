@@ -391,6 +391,12 @@ def main() -> int:
     p.add_argument("--skip-existing", action="store_true", help="Skip clips with all target frames present.")
     p.add_argument("--limit", type=int, default=0, help="Process only the first N videos (0 = all).")
     p.add_argument(
+        "--category",
+        type=str,
+        default="",
+        help="Only extract this output category (overlap, phase break, section insulator).",
+    )
+    p.add_argument(
         "--backend",
         choices=("auto", "ffmpeg", "opencv"),
         default="auto",
@@ -411,6 +417,8 @@ def main() -> int:
         return 1
 
     jobs = discover_jobs(raw_root, out_root)
+    if args.category:
+        jobs = [j for j in jobs if j.label == args.category]
     if args.limit > 0:
         jobs = jobs[: args.limit]
 

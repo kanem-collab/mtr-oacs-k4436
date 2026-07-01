@@ -1,7 +1,7 @@
 <View>
-  <Header value="Section insulator — verify or fix Gemini pre-label"/>
+  <Header value="Section insulator — verify or fix YOLO pre-label"/>
   <Image name="image" value="$image" zoom="true" zoomControl="true" rotateControl="false"/>
-  <RectangleLabels name="label" toName="image">
-    <Label value="section insulator" background="#FF0000"/>
+  <RectangleLabels name="label" toName="image" model_path="best.pt" model_score_threshold="0.25">
+    <Label value="section insulator" background="#FF0000" selected="true" hotkey="1"/>
   </RectangleLabels>
 </View>

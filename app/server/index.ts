@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import cors from "cors";
 import express from "express";
+import multer from "multer";
 import {
+  DEMO_UPLOADS_DIR,
   IMPORTER_SCRIPT,
   MEDIA_ISSUES_CSV,
   PORT,
@@ -11,10 +13,17 @@ import {
   SERVE_ROOTS,
 } from "./config.js";
 import { buildModelPerformance, buildStats } from "./analytics.js";
+import { equipment } from "./equipment.js";
 import { generateExport, persistExport, type ExportName } from "./exports.js";
 import { store } from "./store.js";
+import {
+  buildCatalogRecords,
+  getUploadBatch,
+  stageUploads,
+  type UploadImportGroup,
+} from "./uploads.js";
 import { vlm } from "./vlm.js";
-import type { ArcSegment, EventView } from "./types.js";
+import type { ArcSegment, EquipmentDetectionResult, EventView } from "./types.js";
 
 store.load();
 console.log(`[oacs] loaded ${store.catalog.size} events`);
@@ -24,6 +33,21 @@ app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
 const DEFAULT_REVIEWER = "demo-user";
+const uploadTmpDir = path.join(DEMO_UPLOADS_DIR, "_tmp");
+fs.mkdirSync(uploadTmpDir, { recursive: true });
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadTmpDir),
+    filename: (_req, file, cb) => {
+      const safe = file.originalname.replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, "_");
+      cb(null, `${Date.now()}_${Math.random().toString(16).slice(2)}_${safe}`);
+    },
+  }),
+  limits: {
+    fileSize: 2 * 1024 * 1024 * 1024,
+    files: 80,
+  },
+});
 
 // ---------------- filtering ----------------
 
@@ -160,6 +184,46 @@ app.get("/api/activity", (_req, res) => {
   res.json({ entries: [...store.activity].reverse().slice(0, 500) });
 });
 
+// ---------------- demo media uploads ----------------
+
+app.post("/api/uploads/demo-media", upload.array("media"), async (req, res) => {
+  const files = (req.files ?? []) as Express.Multer.File[];
+  if (!files.length) return res.status(400).json({ error: "No media files uploaded" });
+  try {
+    const batch = await stageUploads(files);
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "stage_upload",
+      detail: `${batch.files.length} file(s) in ${batch.batch_id}`,
+    });
+    res.json(batch);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+app.post("/api/uploads/demo-media/import", async (req, res) => {
+  const { batch_id, groups } = req.body ?? {};
+  if (!batch_id || !Array.isArray(groups)) {
+    return res.status(400).json({ error: "batch_id and groups[] are required" });
+  }
+  const batch = getUploadBatch(batch_id);
+  if (!batch) return res.status(404).json({ error: "upload batch not found" });
+  const records = buildCatalogRecords(batch, groups as UploadImportGroup[]);
+  if (!records.length) return res.status(400).json({ error: "No importable groups" });
+  const duplicates = records.filter((r) => store.catalog.has(r.event_id)).map((r) => r.event_id);
+  if (duplicates.length) {
+    return res.status(409).json({ error: `Duplicate event id(s): ${duplicates.join(", ")}` });
+  }
+  await store.addCatalogRecords(records);
+  await store.log({
+    actor: DEFAULT_REVIEWER,
+    action: "import_upload",
+    detail: `${records.length} event(s) from ${batch_id}`,
+  });
+  res.json({ ok: true, imported: records.length, event_ids: records.map((r) => r.event_id) });
+});
+
 // ---------------- VLM analysis (persistent in-memory worker) ----------------
 
 interface VlmJob {
@@ -192,6 +256,27 @@ function analyzableClip(view: EventView | null): string | null {
   return null;
 }
 
+function analyzableVideos(view: EventView | null): Partial<Record<"left" | "right", string>> {
+  const videos: Partial<Record<"left" | "right", string>> = {};
+  if (!view) return videos;
+  if (view.assets.left_mp4.exists && !view.assets.left_mp4.is_zero_byte && view.left_mp4) {
+    videos.left = path.resolve(REPO_ROOT, view.left_mp4);
+  }
+  if (view.assets.right_mp4.exists && !view.assets.right_mp4.is_zero_byte && view.right_mp4) {
+    videos.right = path.resolve(REPO_ROOT, view.right_mp4);
+  }
+  return videos;
+}
+
+function confidenceThresholdFromBody(body: unknown): number | undefined {
+  const raw = (body as { confidenceThreshold?: unknown; conf?: unknown } | null)?.confidenceThreshold ??
+    (body as { conf?: unknown } | null)?.conf;
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return undefined;
+  return Math.max(0.01, Math.min(0.99, value));
+}
+
 // Analyze a single event through the resident worker and persist the result.
 async function analyzeOne(view: EventView): Promise<EventView | null> {
   const clip = analyzableClip(view);
@@ -199,6 +284,33 @@ async function analyzeOne(view: EventView): Promise<EventView | null> {
   const pred = await vlm.analyze(view.event_id, path.resolve(REPO_ROOT, clip));
   const { event_id: _e, ...modelPrediction } = pred;
   return store.upsertPrediction(view.event_id, modelPrediction);
+}
+
+async function analyzeEquipmentOne(
+  view: EventView,
+  options: { confidenceThreshold?: number } = {},
+): Promise<EventView | null> {
+  const videos = analyzableVideos(view);
+  if (!videos.left && !videos.right) throw new Error("No playable media to analyze");
+  const result = await equipment.analyze(view.event_id, videos, options);
+  const relResult: EquipmentDetectionResult = {
+    ...result,
+    sides: {
+      left: result.sides.left
+        ? {
+            ...result.sides.left,
+            video: view.left_mp4,
+          }
+        : undefined,
+      right: result.sides.right
+        ? {
+            ...result.sides.right,
+            video: view.right_mp4,
+          }
+        : undefined,
+    },
+  };
+  return store.upsertEquipmentDetection(view.event_id, relResult);
 }
 
 // Run the VLM on a single event (from the verification page).
@@ -289,6 +401,117 @@ app.get("/api/admin/vlm-status", (_req, res) => {
   res.json({ ...vlmJob, ...vlm.status() });
 });
 
+// ---------------- OHL equipment detection (resident YOLO worker) ----------------
+
+interface EquipmentJob {
+  running: boolean;
+  total: number;
+  processed: number;
+  lastEvent: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+const equipmentJob: EquipmentJob = {
+  running: false,
+  total: 0,
+  processed: 0,
+  lastEvent: null,
+  startedAt: null,
+  finishedAt: null,
+  error: null,
+};
+
+app.post("/api/events/:id/run-equipment-detection", async (req, res) => {
+  const view = store.getView(req.params.id);
+  if (!view) return res.status(404).json({ error: "not found" });
+  if (!equipment.isAvailable()) {
+    return res.status(500).json({
+      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure yolo-section-insulator/best.pt exists.",
+    });
+  }
+  try {
+    const confidenceThreshold = confidenceThresholdFromBody(req.body);
+    const updated = await analyzeEquipmentOne(view, { confidenceThreshold });
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "run_equipment_detection_event",
+      event_id: view.event_id,
+      detail:
+        `${updated?.equipment_detection.summary.segment_count ?? 0} segment(s)` +
+        (confidenceThreshold !== undefined
+          ? ` @ conf ${Math.round(confidenceThreshold * 100)}%`
+          : ""),
+    });
+    res.json(updated);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+app.post("/api/admin/run-equipment-detection", (req, res) => {
+  if (equipmentJob.running) {
+    return res.status(409).json({ ok: false, error: "Equipment detection already running" });
+  }
+  if (!equipment.isAvailable()) {
+    return res.status(500).json({
+      ok: false,
+      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure yolo-section-insulator/best.pt exists.",
+    });
+  }
+
+  const reanalyze = req.body?.reanalyze === true;
+  const confidenceThreshold = confidenceThresholdFromBody(req.body);
+  const targets: EventView[] = [];
+  for (const view of store.allViews()) {
+    if (!reanalyze && view.equipment_detection.status === "analyzed") continue;
+    const videos = analyzableVideos(view);
+    if (!videos.left && !videos.right) continue;
+    targets.push(view);
+  }
+
+  if (targets.length === 0) {
+    return res.json({ ok: true, started: false, total: 0, message: "Nothing to analyze" });
+  }
+
+  equipmentJob.running = true;
+  equipmentJob.total = targets.length;
+  equipmentJob.processed = 0;
+  equipmentJob.lastEvent = null;
+  equipmentJob.startedAt = new Date().toISOString();
+  equipmentJob.finishedAt = null;
+  equipmentJob.error = null;
+
+  res.json({ ok: true, started: true, total: targets.length });
+
+  void (async () => {
+    let lastError: string | null = null;
+    for (let i = 0; i < targets.length; i++) {
+      const view = targets[i];
+      try {
+        await analyzeEquipmentOne(view, { confidenceThreshold });
+      } catch (e) {
+        lastError = `${view.event_id}: ${(e as Error).message}`;
+      }
+      equipmentJob.processed = i + 1;
+      equipmentJob.lastEvent = view.event_id;
+    }
+    equipmentJob.running = false;
+    equipmentJob.finishedAt = new Date().toISOString();
+    equipmentJob.error = lastError;
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "run_equipment_detection",
+      detail: `analyzed ${equipmentJob.processed}/${equipmentJob.total} events`,
+    });
+  })();
+});
+
+app.get("/api/admin/equipment-detection-status", (_req, res) => {
+  res.json({ ...equipmentJob, ...equipment.status() });
+});
+
 app.post("/api/admin/rescan", (_req, res) => {
   const py = spawn("python3", [IMPORTER_SCRIPT], { cwd: REPO_ROOT });
   let out = "";
@@ -316,6 +539,8 @@ app.get("/api/exports/:name", async (req, res) => {
     "true_arc_clips.csv",
     "training_manifest.jsonl",
     "human_labels.csv",
+    "equipment_detections.jsonl",
+    "equipment_detection_segments.csv",
   ];
   if (!valid.includes(name)) return res.status(404).json({ error: "unknown export" });
   const filter = req.query.filter as
@@ -334,6 +559,23 @@ app.get("/api/exports/:name", async (req, res) => {
   res.send(result.body);
 });
 
+app.get("/api/events/:id/equipment-detections/export", async (req, res) => {
+  const view = store.getView(req.params.id);
+  if (!view) return res.status(404).json({ error: "not found" });
+  const body = JSON.stringify(view.equipment_detection, null, 2) + "\n";
+  await store.log({
+    actor: DEFAULT_REVIEWER,
+    action: "export_equipment_detection",
+    event_id: view.event_id,
+  });
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${view.event_id}_equipment_detections.json"`,
+  );
+  res.send(body);
+});
+
 // ---------------- media streaming (range requests) ----------------
 
 const MIME: Record<string, string> = {
@@ -350,12 +592,128 @@ function resolveSafe(relPath: string): string | null {
   return abs;
 }
 
-app.get("/api/media", (req, res) => {
+const browserSidecarJobs = new Map<string, Promise<string | null>>();
+
+function browserSidecarPath(abs: string): string | null {
+  if (path.extname(abs).toLowerCase() !== ".mp4") return null;
+  const parsed = path.parse(abs);
+  if (parsed.name.endsWith(".browser")) return null;
+  return path.join(parsed.dir, `${parsed.name}.browser${parsed.ext}`);
+}
+
+function isUsableFile(abs: string): boolean {
+  return fs.existsSync(abs) && fs.statSync(abs).isFile() && fs.statSync(abs).size > 0;
+}
+
+function runMediaTool(command: string, args: string[]): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd: REPO_ROOT });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr = (stderr + chunk.toString()).slice(-4000);
+    });
+    child.on("error", (err) => {
+      resolve({ code: -1, stderr: String(err) });
+    });
+    child.on("close", (code) => {
+      resolve({ code, stderr });
+    });
+  });
+}
+
+async function validateBrowserSidecar(abs: string): Promise<boolean> {
+  if (!isUsableFile(abs)) return false;
+  const probe = await runMediaTool("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=duration",
+    "-of",
+    "json",
+    abs,
+  ]);
+  return probe.code === 0;
+}
+
+async function createBrowserSidecar(source: string, sidecar: string): Promise<string | null> {
+  const tmp = `${sidecar}.${process.pid}.${Date.now()}.tmp.mp4`;
+  await fs.promises.rm(tmp, { force: true }).catch(() => {});
+  const transcode = await runMediaTool("ffmpeg", [
+    "-y",
+    "-v",
+    "error",
+    "-fflags",
+    "+genpts",
+    "-err_detect",
+    "ignore_err",
+    "-i",
+    source,
+    "-an",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    "-vsync",
+    "cfr",
+    tmp,
+  ]);
+
+  if (!(await validateBrowserSidecar(tmp))) {
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    console.warn(
+      `[media] failed to normalize ${path.relative(REPO_ROOT, source)}: ${transcode.stderr.trim()}`,
+    );
+    return null;
+  }
+
+  await fs.promises.rename(tmp, sidecar);
+  if (transcode.code !== 0) {
+    console.warn(
+      `[media] normalized ${path.relative(REPO_ROOT, source)} despite ffmpeg warnings: ${transcode.stderr.trim()}`,
+    );
+  }
+  return sidecar;
+}
+
+async function browserSafeMediaPath(abs: string): Promise<string> {
+  const sidecar = browserSidecarPath(abs);
+  if (!sidecar) return abs;
+  if (isUsableFile(sidecar)) return sidecar;
+
+  const existingJob = browserSidecarJobs.get(abs);
+  if (existingJob) return (await existingJob) ?? abs;
+
+  const job = createBrowserSidecar(abs, sidecar).finally(() => {
+    browserSidecarJobs.delete(abs);
+  });
+  browserSidecarJobs.set(abs, job);
+  return (await job) ?? abs;
+}
+
+app.get("/api/media", async (req, res) => {
   const rel = req.query.path as string;
   if (!rel) return res.status(400).send("path required");
-  const abs = resolveSafe(rel);
-  if (!abs || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+  const originalAbs = resolveSafe(rel);
+  if (!originalAbs || !fs.existsSync(originalAbs) || !fs.statSync(originalAbs).isFile()) {
     return res.status(404).send("not found");
+  }
+  if (fs.statSync(originalAbs).size === 0) return res.status(409).send("zero-byte file");
+
+  let abs = originalAbs;
+  try {
+    abs = await browserSafeMediaPath(originalAbs);
+  } catch (err) {
+    console.warn(
+      `[media] normalization error for ${path.relative(REPO_ROOT, originalAbs)}: ${(err as Error).message}`,
+    );
   }
   const stat = fs.statSync(abs);
   if (stat.size === 0) return res.status(409).send("zero-byte file");
@@ -379,11 +737,13 @@ app.get("/api/media", (req, res) => {
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Content-Length", end - start + 1);
     res.setHeader("Content-Type", contentType);
+    res.setHeader("Cache-Control", "no-store");
     fs.createReadStream(abs, { start, end }).pipe(res);
   } else {
     res.setHeader("Content-Length", stat.size);
     res.setHeader("Content-Type", contentType);
     res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Cache-Control", "no-store");
     fs.createReadStream(abs).pipe(res);
   }
 });

@@ -21,6 +21,7 @@ import argparse
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRAMES_ROOT = REPO_ROOT / "data" / "curated" / "frames"
@@ -59,7 +60,7 @@ def discover_tasks(frames_root: Path, fps_default: float, category: str = "") ->
                 tasks.append(
                     {
                         "data": {
-                            "image": f"/data/local-files/?d={rel}",
+                            "image": f"/data/local-files/?d={quote(rel, safe='/')}",
                         },
                         "meta": {
                             "category": cat,

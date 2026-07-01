@@ -224,6 +224,97 @@ body,
   z-index: 1;
 }
 
+.equipment-bbox {
+  position: absolute;
+  border: 2px solid #52c41a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 3;
+}
+.equipment-bbox-label {
+  position: absolute;
+  left: -2px;
+  top: -22px;
+  background: rgba(82, 196, 26, 0.92);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px 3px 3px 0;
+  white-space: nowrap;
+}
+
+.detection-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.detection-row {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.detection-label {
+  text-transform: capitalize;
+}
+.detection-rail {
+  position: relative;
+  height: 28px;
+  border-radius: 5px;
+  background: #f0f0f0;
+  overflow: hidden;
+}
+.detection-rail-dark {
+  background: #262626;
+}
+.detection-empty {
+  position: absolute;
+  left: 8px;
+  top: 5px;
+  font-size: 12px;
+}
+.detection-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 5px;
+  border: 0;
+  border-left: 2px solid #52c41a;
+  border-right: 2px solid #52c41a;
+  background: rgba(82, 196, 26, 0.32);
+  cursor: pointer;
+}
+.detection-segment.active {
+  background: rgba(82, 196, 26, 0.58);
+}
+.detection-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ff4d4f;
+  pointer-events: none;
+}
+
+.upload-drop {
+  border: 1px dashed #91caff;
+  border-radius: 8px;
+  background: #f0f5ff;
+  padding: 24px;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: center;
+}
+.upload-drop:hover {
+  border-color: #1677ff;
+}
+
 .confusion-cell {
   text-align: center;
   padding: 18px 8px;
