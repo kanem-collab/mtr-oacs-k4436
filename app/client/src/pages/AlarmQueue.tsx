@@ -1,7 +1,6 @@
 import {
-  CheckCircleTwoTone,
-  CloseCircleTwoTone,
   CommentOutlined,
+  DeleteOutlined,
   ExperimentOutlined,
   ReloadOutlined,
   ThunderboltFilled,
@@ -15,6 +14,8 @@ import {
   Col,
   DatePicker,
   Input,
+  InputNumber,
+  Popconfirm,
   Progress,
   Row,
   Select,
@@ -27,27 +28,41 @@ import {
 } from "antd";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table/interface";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Key, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  deleteEvent,
   fetchEvents,
   fetchVlmStatus,
-  runVlm,
+  runEventEquipmentDetection,
+  runEventVlm,
   type EventQuery,
   type EventView,
   type VlmStatus,
 } from "../api";
 import {
-  CONTEXTS,
   HUMAN_LABELS,
   MODEL_LABELS,
-  contextColor,
   humanLabelColor,
   modelArcText,
   modelLabelColor,
 } from "../constants";
+import {
+  clampEquipmentConfThreshold,
+  getSavedEquipmentConfThreshold,
+  saveEquipmentConfThreshold,
+} from "../settings";
 
 const { RangePicker } = DatePicker;
+
+interface BulkProgressState {
+  kind: "vlm" | "equipment";
+  total: number;
+  processed: number;
+  ok: number;
+  failed: number;
+  currentId: string | null;
+}
 
 export function AlarmQueue() {
   const navigate = useNavigate();
@@ -64,6 +79,15 @@ export function AlarmQueue() {
 
   const [filters, setFilters] = useState<EventQuery>({});
   const [vlm, setVlm] = useState<VlmStatus | null>(null);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
+  const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "delete" | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null);
+  const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(
+    getSavedEquipmentConfThreshold,
+  );
+  const [savedEquipmentConfThreshold, setSavedEquipmentConfThreshold] = useState(
+    getSavedEquipmentConfThreshold,
+  );
   const pollRef = useRef<number | null>(null);
 
   const load = useCallback(() => {
@@ -102,8 +126,8 @@ export function AlarmQueue() {
         if (!status.running) {
           stopPolling();
           load();
-          if (status.error) message.error(`VLM analysis failed: ${status.error}`);
-          else message.success(`VLM analysis complete (${status.processed} events)`);
+          if (status.error) message.error(`AI spark detection failed: ${status.error}`);
+          else message.success(`AI spark detection complete (${status.processed} events)`);
         }
       } catch {
         /* keep polling */
@@ -122,33 +146,197 @@ export function AlarmQueue() {
     return stopPolling;
   }, [pollVlm, stopPolling]);
 
-  const handleRunVlm = async () => {
+  const vlmRunning = vlm?.running ?? false;
+  const selectedEventIds = selectedRowKeys.map(String);
+  const bulkProgressPercent = bulkProgress?.total
+    ? Math.round((bulkProgress.processed / bulkProgress.total) * 100)
+    : 0;
+  const equipmentConfDirty =
+    Math.round(equipmentConfThreshold * 100) !== Math.round(savedEquipmentConfThreshold * 100);
+
+  const replaceEvent = (updated: EventView) => {
+    setData((rows) => rows.map((row) => (row.event_id === updated.event_id ? updated : row)));
+  };
+
+  const removeEventsFromTable = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setData((rows) => rows.filter((row) => !idSet.has(row.event_id)));
+    setTotal((value) => Math.max(0, value - idSet.size));
+    setSelectedRowKeys((keys) => keys.filter((key) => !idSet.has(String(key))));
+  };
+
+  const runSelectedVlm = async () => {
+    if (!selectedEventIds.length) return;
+    const ids = selectedEventIds;
+    setBulkRunning("vlm");
+    setBulkProgress({
+      kind: "vlm",
+      total: ids.length,
+      processed: 0,
+      ok: 0,
+      failed: 0,
+      currentId: null,
+    });
+    let ok = 0;
+    let failed = 0;
     try {
-      const res = await runVlm(false);
-      if (!res.started) {
-        message.info(res.message ?? "Nothing to analyze");
-        return;
+      for (const id of ids) {
+        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
+        try {
+          replaceEvent(await runEventVlm(id));
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+        setBulkProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                processed: ok + failed,
+                ok,
+                failed,
+                currentId: ok + failed >= ids.length ? null : prev.currentId,
+              }
+            : prev,
+        );
       }
-      message.success(`Started VLM analysis on ${res.total} unverified event(s)`);
-      setVlm({
-        running: true,
-        total: res.total,
-        processed: 0,
-        lastEvent: null,
-        startedAt: new Date().toISOString(),
-        finishedAt: null,
-        error: null,
-        modelState: "loading",
-        modelError: null,
-        pending: 0,
-      });
-      pollVlm();
-    } catch (e) {
-      message.error(`Could not start VLM analysis: ${(e as Error).message}`);
+      if (failed) message.warning(`AI spark detection finished: ${ok} updated, ${failed} failed`);
+      else message.success(`AI spark detection finished for ${ok} selected event(s)`);
+      setSelectedRowKeys([]);
+    } finally {
+      setBulkRunning(null);
     }
   };
 
-  const vlmRunning = vlm?.running ?? false;
+  const runSelectedEquipmentDetection = async () => {
+    if (!selectedEventIds.length) return;
+    const ids = selectedEventIds;
+    setBulkRunning("equipment");
+    setBulkProgress({
+      kind: "equipment",
+      total: ids.length,
+      processed: 0,
+      ok: 0,
+      failed: 0,
+      currentId: null,
+    });
+    let ok = 0;
+    let failed = 0;
+    try {
+      for (const id of ids) {
+        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
+        try {
+          replaceEvent(await runEventEquipmentDetection(id, equipmentConfThreshold));
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+        setBulkProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                processed: ok + failed,
+                ok,
+                failed,
+                currentId: ok + failed >= ids.length ? null : prev.currentId,
+              }
+            : prev,
+        );
+      }
+      const pct = Math.round(equipmentConfThreshold * 100);
+      if (failed) {
+        message.warning(`OHL detection @ ${pct}% finished: ${ok} updated, ${failed} failed`);
+      } else {
+        message.success(`OHL detection @ ${pct}% finished for ${ok} selected event(s)`);
+      }
+      setSelectedRowKeys([]);
+    } finally {
+      setBulkRunning(null);
+    }
+  };
+
+  const deleteEvents = async (ids: string[]) => {
+    if (!ids.length) return;
+    setBulkRunning("delete");
+    let ok = 0;
+    let failed = 0;
+    const deletedIds: string[] = [];
+    try {
+      for (const id of ids) {
+        try {
+          await deleteEvent(id);
+          ok += 1;
+          deletedIds.push(id);
+        } catch {
+          failed += 1;
+        }
+      }
+      if (deletedIds.length) removeEventsFromTable(deletedIds);
+      if (failed) {
+        message.warning(`Deleted ${ok} event(s), ${failed} failed`);
+      } else {
+        message.success(`Deleted ${ok} event(s)`);
+      }
+      load();
+    } finally {
+      setBulkRunning(null);
+    }
+  };
+
+  const saveEquipmentConfidence = () => {
+    const saved = saveEquipmentConfThreshold(equipmentConfThreshold);
+    setEquipmentConfThreshold(saved);
+    setSavedEquipmentConfThreshold(saved);
+    message.success(`Saved OHL confidence at ${Math.round(saved * 100)}%`);
+  };
+
+  const renderOhlStatus = (event: EventView) => {
+    const detection = event.equipment_detection;
+    if (detection.status === "not_analyzed") {
+      return <Tag>Not run</Tag>;
+    }
+
+    if (detection.status === "error") {
+      return (
+        <Tooltip title={detection.error ?? "OHL detection failed"}>
+          <Tag color="error">Error</Tag>
+        </Tooltip>
+      );
+    }
+
+    const maxConfidence =
+      Math.max(
+        detection.summary.max_confidence,
+        detection.summary.max_neutral_confidence ?? 0,
+      ) * 100;
+    const threshold =
+      detection.confidence_threshold == null
+        ? null
+        : Math.round(detection.confidence_threshold * 100);
+    const tooltip = [
+      `${detection.summary.segment_count} segment(s)`,
+      `${detection.summary.box_count + (detection.summary.neutral_box_count ?? 0)} box(es)`,
+      `max ${maxConfidence.toFixed(0)}%`,
+      threshold == null ? null : `threshold ${threshold}%`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return (
+      <Tooltip title={tooltip}>
+        <Space size={4}>
+          <Tag color={detection.summary.detected ? "green" : "default"}>
+            {detection.summary.detected ? "Detected" : "No OHL"}
+          </Tag>
+          {detection.summary.segment_count > 0 && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {detection.summary.segment_count}
+            </Typography.Text>
+          )}
+        </Space>
+      </Tooltip>
+    );
+  };
 
   const patch = (p: Partial<EventQuery>) => {
     setPage(1);
@@ -171,41 +359,6 @@ export function AlarmQueue() {
       sorter: true,
       width: 120,
       render: (d: string | null) => d ?? <Typography.Text type="secondary">—</Typography.Text>,
-    },
-    {
-      title: "Context",
-      dataIndex: "context_label",
-      key: "context_label",
-      width: 150,
-      render: (c: string) => <Tag color={contextColor(c)}>{c}</Tag>,
-    },
-    {
-      title: "Media",
-      key: "media",
-      width: 130,
-      render: (_, r) => (
-        <Space size={4}>
-          <Tooltip title="Left view">
-            {r.assets.left_mp4.exists && !r.assets.left_mp4.is_zero_byte ? (
-              <CheckCircleTwoTone twoToneColor="#52c41a" />
-            ) : (
-              <CloseCircleTwoTone twoToneColor="#ff4d4f" />
-            )}
-          </Tooltip>
-          <Tooltip title="Right view">
-            {r.assets.right_mp4.exists && !r.assets.right_mp4.is_zero_byte ? (
-              <CheckCircleTwoTone twoToneColor="#52c41a" />
-            ) : (
-              <CloseCircleTwoTone twoToneColor="#ff4d4f" />
-            )}
-          </Tooltip>
-          {r.media_complete ? (
-            <Tag color="green">Complete</Tag>
-          ) : (
-            <Tag color="error">Incomplete</Tag>
-          )}
-        </Space>
-      ),
     },
     {
       title: "Status",
@@ -232,7 +385,7 @@ export function AlarmQueue() {
         ),
     },
     {
-      title: "Arc? (VLM)",
+      title: "AI spark",
       key: "model",
       width: 150,
       render: (_, r) => {
@@ -251,6 +404,12 @@ export function AlarmQueue() {
           </Tooltip>
         );
       },
+    },
+    {
+      title: "OHL",
+      key: "ohl",
+      width: 130,
+      render: (_, r) => renderOhlStatus(r),
     },
     {
       title: "Arc",
@@ -282,6 +441,33 @@ export function AlarmQueue() {
           <Typography.Text type="secondary">—</Typography.Text>
         ),
     },
+    {
+      title: "Actions",
+      key: "actions",
+      width: 90,
+      align: "center",
+      render: (_, r) => (
+        <Popconfirm
+          title="Delete event from queue?"
+          description={`Remove event ${r.event_id} and its saved labels/detections.`}
+          okText="Delete"
+          okButtonProps={{ danger: true }}
+          onConfirm={(event) => {
+            event?.stopPropagation();
+            void deleteEvents([r.event_id]);
+          }}
+          onCancel={(event) => event?.stopPropagation()}
+        >
+          <Button
+            danger
+            type="text"
+            icon={<DeleteOutlined />}
+            loading={bulkRunning === "delete"}
+            onClick={(event: MouseEvent<HTMLElement>) => event.stopPropagation()}
+          />
+        </Popconfirm>
+      ),
+    },
   ];
 
   const onTableChange = (
@@ -304,28 +490,119 @@ export function AlarmQueue() {
       }}
       content="Filter the OPMS event queue, then open an event to review synchronized media and capture verification labels."
       extra={[
-        <Tooltip
-          key="run-vlm"
-          title="Run the MiniCPM-V arc detector on every unverified event with playable media"
-        >
-          <Button
-            type="primary"
-            icon={<ExperimentOutlined />}
-            loading={vlmRunning}
-            onClick={handleRunVlm}
-          >
-            {vlmRunning ? "Analyzing…" : "Run VLM on unverified"}
-          </Button>
-        </Tooltip>,
+        <Space key="queue-actions" direction="vertical" align="end" size={6}>
+          <Space wrap>
+            <Popconfirm
+              title="Delete selected events?"
+              description={`Remove ${selectedRowKeys.length} selected event(s) and their saved labels/detections.`}
+              okText="Delete"
+              okButtonProps={{ danger: true }}
+              disabled={!selectedRowKeys.length || !!bulkRunning}
+              onConfirm={() => void deleteEvents(selectedEventIds)}
+            >
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                disabled={!selectedRowKeys.length || !!bulkRunning}
+                loading={bulkRunning === "delete"}
+              >
+                Delete selected
+              </Button>
+            </Popconfirm>
+            <Tooltip title="Run AI spark detection on the selected events">
+              <Button
+                icon={<ExperimentOutlined />}
+                disabled={!selectedRowKeys.length || !!bulkRunning || vlmRunning}
+                loading={bulkRunning === "vlm"}
+                onClick={runSelectedVlm}
+              >
+                Run AI spark detection
+              </Button>
+            </Tooltip>
+            <Tooltip title="Run overhead line equipment detection on the selected events">
+              <Button
+                icon={<ThunderboltFilled />}
+                disabled={!selectedRowKeys.length || !!bulkRunning}
+                loading={bulkRunning === "equipment"}
+                onClick={runSelectedEquipmentDetection}
+              >
+                Run OHL selected
+              </Button>
+            </Tooltip>
+          </Space>
+          <Space size={8}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              OHL confidence
+            </Typography.Text>
+            <InputNumber
+              min={1}
+              max={99}
+              step={5}
+              value={Math.round(equipmentConfThreshold * 100)}
+              formatter={(value) => `${value}%`}
+              parser={(value) => Number(value?.replace("%", "") ?? 35)}
+              disabled={!!bulkRunning}
+              onChange={(value) => {
+                if (typeof value === "number" && Number.isFinite(value)) {
+                  setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
+                }
+              }}
+              style={{ width: 86 }}
+            />
+            <Button
+              disabled={!equipmentConfDirty || !!bulkRunning}
+              onClick={saveEquipmentConfidence}
+            >
+              Save
+            </Button>
+          </Space>
+        </Space>,
       ]}
     >
+      {bulkProgress && (
+        <Card size="small" style={{ marginBottom: 16 }}>
+          <Space direction="vertical" style={{ width: "100%" }} size={4}>
+            <Space wrap>
+              {bulkProgress.kind === "vlm" ? (
+                <ExperimentOutlined style={{ color: "#1677ff" }} />
+              ) : (
+                <ThunderboltFilled style={{ color: "#fa8c16" }} />
+              )}
+              <Typography.Text strong>
+                {bulkProgress.kind === "vlm"
+                  ? "AI spark detection"
+                  : "OHL equipment detection"}
+                {bulkRunning === bulkProgress.kind ? " running" : " complete"}
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                {bulkProgress.processed}/{bulkProgress.total} events
+                {bulkProgress.currentId ? ` · current ${bulkProgress.currentId}` : ""}
+              </Typography.Text>
+              <Tag color="success">{bulkProgress.ok} updated</Tag>
+              {bulkProgress.failed > 0 && <Tag color="error">{bulkProgress.failed} failed</Tag>}
+            </Space>
+            <Progress
+              percent={bulkProgressPercent}
+              status={
+                bulkProgress.failed > 0
+                  ? "exception"
+                  : bulkRunning === bulkProgress.kind
+                    ? "active"
+                    : "success"
+              }
+              size="small"
+            />
+          </Space>
+        </Card>
+      )}
+
       {vlm && (vlmRunning || vlm.finishedAt) && (
         <Card size="small" style={{ marginBottom: 16 }}>
           <Space direction="vertical" style={{ width: "100%" }} size={4}>
             <Space>
               <ExperimentOutlined style={{ color: "#1677ff" }} />
               <Typography.Text strong>
-                {vlmRunning ? "VLM arc analysis running" : "Last VLM analysis"}
+                {vlmRunning ? "AI spark detection running" : "Last AI spark detection"}
               </Typography.Text>
               <Typography.Text type="secondary">
                 {vlm.processed}/{vlm.total} events
@@ -335,7 +612,7 @@ export function AlarmQueue() {
                 <Tag color="processing">loading model…</Tag>
               )}
               {vlm.modelState === "ready" && (
-                <Tag color="success">model resident</Tag>
+                <Tag color="success">AI engine ready</Tag>
               )}
             </Space>
             <Progress
@@ -361,17 +638,6 @@ export function AlarmQueue() {
               onSearch={(v) => patch({ search: v })}
             />
           </Col>
-          <Col xs={24} md={8} lg={5}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Context"
-              options={CONTEXTS.map((c) => ({ label: c, value: c }))}
-              onChange={(v) => patch({ context: v })}
-              maxTagCount="responsive"
-            />
-          </Col>
           <Col xs={12} md={8} lg={4}>
             <Select
               allowClear
@@ -394,6 +660,20 @@ export function AlarmQueue() {
                 { label: "Incomplete", value: "incomplete" },
               ]}
               onChange={(v) => patch({ completeness: v })}
+            />
+          </Col>
+          <Col xs={12} md={8} lg={4}>
+            <Select
+              allowClear
+              style={{ width: "100%" }}
+              placeholder="OHL"
+              options={[
+                { label: "Not run", value: "not_analyzed" },
+                { label: "Detected", value: "detected" },
+                { label: "No OHL", value: "none" },
+                { label: "Error", value: "error" },
+              ]}
+              onChange={(v) => patch({ ohl: v })}
             />
           </Col>
           <Col xs={24} md={8} lg={5}>
@@ -447,11 +727,16 @@ export function AlarmQueue() {
       <Card size="small" styles={{ body: { padding: 0 } }}>
         <Table<EventView>
           rowKey="event_id"
+          rowSelection={{
+            selectedRowKeys,
+            preserveSelectedRowKeys: true,
+            onChange: setSelectedRowKeys,
+          }}
           columns={columns}
           dataSource={data}
           loading={loading}
           size="middle"
-          scroll={{ x: 1180 }}
+          scroll={{ x: 1080 }}
           onChange={onTableChange}
           onRow={(record) => ({
             onClick: () => navigate(`/verify/${record.event_id}`),

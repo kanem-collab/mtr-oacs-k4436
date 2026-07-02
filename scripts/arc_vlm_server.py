@@ -2,13 +2,14 @@
 """Persistent MiniCPM-V arc-detection worker.
 
 Loads the model once and then serves analysis requests over stdin/stdout as JSON
-lines, so the OACS server can analyze many clips (single events or whole batches)
-without paying the model-load cost each time.
+lines. Each request analyzes exactly ONE clip — run left and right as separate
+requests if you need both cameras.
 
 Protocol (one JSON object per line):
-    stdin :  {"id": 1, "event_id": "501673", "video": "/abs/path/501673_right.mp4"}
+    stdin :  {"id": 1, "event_id": "501673", "side": "right",
+              "video": "/abs/path/501673_right.mp4"}
     stdout:  {"event": "ready"}                            # once, after model load
-             {"id": 1, "event_id": "501673", "arc": true, "label": "Arc", ...}
+             {"id": 1, "event_id": "501673", "side": "right", "arc": true, ...}
              {"id": 1, "event_id": "501673", "error": "..."}   # on failure
 
 Run with the isolated env created by scripts/setup_arc_vlm.sh:
@@ -25,9 +26,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from arc_vlm import DEFAULT_MODEL, analyze_frames, load_model, parse_arc_result  # noqa: E402
-
-MODEL_VERSION = "minicpm-v-4.6-arc-v1"
+from arc_vlm import (  # noqa: E402
+    DEFAULT_MODEL,
+    MODEL_VERSION,
+    analyze_frames,
+    brightness_isolation_signal,
+    load_model,
+    parse_arc_result,
+)
 
 
 def emit(obj: dict) -> None:
@@ -35,11 +41,21 @@ def emit(obj: dict) -> None:
     sys.stdout.flush()
 
 
-def make_record(event_id: str, parsed: dict) -> dict:
+def make_clip_record(event_id: str, side: str | None, parsed: dict, signal: dict) -> dict:
     arc = parsed.get("arc")
     conf = parsed.get("confidence")
+    review = None
+    if arc is True:
+        if signal.get("strong_isolated_peak"):
+            review = "strong_positive"
+        else:
+            review = "weak_positive"
+            arc = False
+    elif arc is False:
+        review = "negative"
     return {
         "event_id": event_id,
+        "side": side,
         "arc": arc,
         "label": "Arc" if arc else ("No Arc" if arc is False else "Not analyzed"),
         "confidence": (conf / 100.0) if isinstance(conf, int) else None,
@@ -47,7 +63,20 @@ def make_record(event_id: str, parsed: dict) -> dict:
         "evidence": parsed.get("evidence"),
         "model_version": MODEL_VERSION,
         "analyzed_at": datetime.now(timezone.utc).isoformat(),
+        "signal": signal,
+        "review": review,
     }
+
+
+def infer_side(video: Path, side: str | None) -> str | None:
+    if side in ("left", "right"):
+        return side
+    name = video.name.lower()
+    if "_left" in name:
+        return "left"
+    if "_right" in name:
+        return "right"
+    return side
 
 
 def main() -> int:
@@ -83,9 +112,12 @@ def main() -> int:
         event_id = str(req.get("event_id", ""))
         video = req.get("video")
         try:
+            if not video:
+                raise ValueError("video path required")
             vp = Path(video)
             if not vp.exists():
                 raise FileNotFoundError(str(video))
+            side = infer_side(vp, req.get("side"))
             text = analyze_frames(
                 model,
                 processor,
@@ -95,7 +127,12 @@ def main() -> int:
                 detail=args.detail,
                 max_new_tokens=args.max_new_tokens,
             )
-            rec = make_record(event_id, parse_arc_result(text))
+            rec = make_clip_record(
+                event_id,
+                side,
+                parse_arc_result(text),
+                brightness_isolation_signal(vp),
+            )
             rec["id"] = req_id
             emit(rec)
         except Exception as exc:  # noqa: BLE001 - keep worker alive on per-clip errors

@@ -30,7 +30,7 @@ export function DetectionTimeline({ durationsMs, currentMs, segments, dark, onSe
             <div className={dark ? "detection-rail detection-rail-dark" : "detection-rail"}>
               {sideSegments.length === 0 && (
                 <Typography.Text type="secondary" className="detection-empty">
-                  No detections
+                  No smoothed range
                 </Typography.Text>
               )}
               {sideSegments.map((seg, i) => {

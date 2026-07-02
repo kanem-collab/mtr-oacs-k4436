@@ -45,6 +45,9 @@ export const OHL_DETECT_SERVER_SCRIPT = path.join(REPO_ROOT, "scripts", "ohl_det
 export const OHL_SECTION_INSULATOR_WEIGHTS =
   process.env.OHL_SECTION_INSULATOR_WEIGHTS ??
   path.join(REPO_ROOT, "models", "yolo-section-insulator", "best.pt");
+export const OHL_NEUTRAL_SECTION_WEIGHTS =
+  process.env.OHL_NEUTRAL_SECTION_WEIGHTS ??
+  path.join(REPO_ROOT, "models", "yolo-neutral-section-crop", "best.pt");
 
 export const PORT = Number(process.env.PORT ?? 8787);
 

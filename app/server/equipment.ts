@@ -4,6 +4,7 @@ import readline from "node:readline";
 import {
   OHL_DETECT_PYTHON,
   OHL_DETECT_SERVER_SCRIPT,
+  OHL_NEUTRAL_SECTION_WEIGHTS,
   OHL_SECTION_INSULATOR_WEIGHTS,
   REPO_ROOT,
 } from "./config.js";
@@ -31,7 +32,8 @@ class EquipmentManager {
     return (
       fs.existsSync(OHL_DETECT_PYTHON) &&
       fs.existsSync(OHL_DETECT_SERVER_SCRIPT) &&
-      fs.existsSync(OHL_SECTION_INSULATOR_WEIGHTS)
+      fs.existsSync(OHL_SECTION_INSULATOR_WEIGHTS) &&
+      fs.existsSync(OHL_NEUTRAL_SECTION_WEIGHTS)
     );
   }
 
@@ -73,7 +75,13 @@ class EquipmentManager {
     this.error = null;
     const child = spawn(
       OHL_DETECT_PYTHON,
-      [OHL_DETECT_SERVER_SCRIPT, "--weights", OHL_SECTION_INSULATOR_WEIGHTS],
+      [
+        OHL_DETECT_SERVER_SCRIPT,
+        "--weights",
+        OHL_SECTION_INSULATOR_WEIGHTS,
+        "--neutral-weights",
+        OHL_NEUTRAL_SECTION_WEIGHTS,
+      ],
       {
         cwd: REPO_ROOT,
         env: { ...process.env },
@@ -155,7 +163,8 @@ class EquipmentManager {
     if (!this.isAvailable()) {
       throw new Error(
         `OHL detector unavailable. Expected python at ${OHL_DETECT_PYTHON}, ` +
-          `script at ${OHL_DETECT_SERVER_SCRIPT}, and weights at ${OHL_SECTION_INSULATOR_WEIGHTS}.`,
+          `script at ${OHL_DETECT_SERVER_SCRIPT}, section weights at ${OHL_SECTION_INSULATOR_WEIGHTS}, ` +
+          `and neutral weights at ${OHL_NEUTRAL_SECTION_WEIGHTS}.`,
       );
     }
     this.ensureStarted();

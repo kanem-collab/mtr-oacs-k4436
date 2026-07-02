@@ -12,6 +12,7 @@ export function buildStats(views: EventView[]) {
   let trueArc = 0;
   let withSegments = 0;
   let arcDurationMs = 0;
+  let aiSparkAnalyzed = 0;
   let modelCandidatePositives = 0;
   let equipmentAnalyzed = 0;
   let equipmentDetected = 0;
@@ -30,6 +31,7 @@ export function buildStats(views: EventView[]) {
     inc(byContext, v.context_label);
 
     if (modelIsArcPositive(v.model_prediction)) modelCandidatePositives++;
+    if (v.model_prediction.arc !== null) aiSparkAnalyzed++;
     if (v.equipment_detection.status === "analyzed") {
       equipmentAnalyzed++;
       equipmentSegments += v.equipment_detection.summary.segment_count;
@@ -70,6 +72,7 @@ export function buildStats(views: EventView[]) {
     arc_footage_ms: arcDurationMs,
     arc_footage_seconds: Math.round(arcDurationMs / 100) / 10,
     raw_alarms: total,
+    ai_spark_analyzed_events: aiSparkAnalyzed,
     ai_filtered_candidates: modelCandidatePositives,
     equipment_analyzed_events: equipmentAnalyzed,
     equipment_detected_events: equipmentDetected,

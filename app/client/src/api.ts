@@ -25,6 +25,21 @@ export interface Comment {
   created_at: string;
 }
 
+export interface VlmSidePrediction {
+  arc: boolean | null;
+  confidence: number | null;
+  when: string | null;
+  evidence: string | null;
+  signal?: {
+    peak_time: number | null;
+    peak_hot_pct: number;
+    neighbor_hot_pct: number;
+    isolation_ratio: number;
+    strong_isolated_peak: boolean;
+  };
+  review?: "strong_positive" | "weak_positive" | "negative" | null;
+}
+
 export interface ModelPrediction {
   label: string;
   arc: boolean | null;
@@ -33,6 +48,7 @@ export interface ModelPrediction {
   evidence: string | null;
   model_version: string;
   analyzed_at: string | null;
+  sides?: Partial<Record<"left" | "right", VlmSidePrediction>>;
 }
 
 export interface EquipmentDetectionBox {
@@ -44,6 +60,7 @@ export interface EquipmentDetectionBox {
   xyxy_px: [number, number, number, number];
   xywh_norm: [number, number, number, number];
   track_id?: string | null;
+  source_box_index?: number;
 }
 
 export interface EquipmentDetectionSegment {
@@ -58,11 +75,21 @@ export interface EquipmentDetectionSegment {
   box_count: number;
 }
 
+export interface EquipmentAnnotatedFrame {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  image_path: string;
+  box_count: number;
+  neutral_box_count?: number;
+}
+
 export interface EquipmentDetectionResult {
   event_id: string;
   status: "not_analyzed" | "analyzed" | "error";
   model_version: string;
   confidence_threshold?: number | null;
+  neutral_confidence_threshold?: number | null;
   analyzed_at: string | null;
   error: string | null;
   sides: {
@@ -71,6 +98,8 @@ export interface EquipmentDetectionResult {
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
+      neutral_boxes?: EquipmentDetectionBox[];
+      annotated_frames?: EquipmentAnnotatedFrame[];
       segments: EquipmentDetectionSegment[];
     };
     right?: {
@@ -78,14 +107,19 @@ export interface EquipmentDetectionResult {
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
+      neutral_boxes?: EquipmentDetectionBox[];
+      annotated_frames?: EquipmentAnnotatedFrame[];
       segments: EquipmentDetectionSegment[];
     };
   };
   summary: {
     box_count: number;
+    neutral_box_count?: number;
+    annotated_frame_count?: number;
     segment_count: number;
     detected: boolean;
     max_confidence: number;
+    max_neutral_confidence?: number;
   };
 }
 
@@ -215,6 +249,7 @@ export interface Stats {
   arc_footage_ms: number;
   arc_footage_seconds: number;
   raw_alarms: number;
+  ai_spark_analyzed_events: number;
   ai_filtered_candidates: number;
   equipment_analyzed_events: number;
   equipment_detected_events: number;
@@ -275,6 +310,7 @@ export interface EventQuery {
   context?: string[];
   status?: string;
   completeness?: string;
+  ohl?: string;
   prediction?: string[];
   human_label?: string[];
   hasArc?: boolean;
@@ -292,6 +328,7 @@ export function fetchEvents(q: EventQuery): Promise<EventsResponse> {
   if (q.context?.length) params.set("context", q.context.join(","));
   if (q.status) params.set("status", q.status);
   if (q.completeness) params.set("completeness", q.completeness);
+  if (q.ohl) params.set("ohl", q.ohl);
   if (q.prediction?.length) params.set("prediction", q.prediction.join(","));
   if (q.human_label?.length) params.set("human_label", q.human_label.join(","));
   if (q.hasArc) params.set("hasArc", "true");
@@ -330,6 +367,11 @@ export const addComment = (id: string, text: string, author: string) =>
     body: JSON.stringify({ text, author }),
   });
 
+export const deleteEvent = (id: string) =>
+  jsonFetch<{ ok: boolean; event_id: string }>(`${BASE}/events/${id}`, {
+    method: "DELETE",
+  });
+
 export const fetchIssues = () =>
   jsonFetch<{ rows: Record<string, string>[] }>(`${BASE}/issues`);
 
@@ -352,7 +394,7 @@ export const runVlm = (reanalyze = false) =>
 export const fetchVlmStatus = () =>
   jsonFetch<VlmStatus>(`${BASE}/admin/vlm-status`);
 
-/** Analyze a single event with the resident VLM worker; returns the updated event. */
+/** Analyze a single event with the resident AI spark detection worker; returns the updated event. */
 export const runEventVlm = (id: string) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/run-vlm`, { method: "POST" });
 
@@ -411,13 +453,14 @@ export async function fetchNextUnverified(current?: {
     sortField: "sort_key",
     sortOrder: "descend",
   });
-  const items = res.items.filter((i) => i.event_id !== current?.event_id);
-  if (items.length === 0) return null;
   if (current) {
-    const next = items.find((i) => i.sort_key < current.sort_key);
-    if (next) return next.event_id;
+    const currentIndex = res.items.findIndex((i) => i.event_id === current.event_id);
+    if (currentIndex >= 0) {
+      const next = res.items.slice(currentIndex + 1).find((i) => i.event_id !== current.event_id);
+      if (next) return next.event_id;
+    }
   }
-  return items[0].event_id;
+  return res.items.find((i) => i.event_id !== current?.event_id)?.event_id ?? null;
 }
 
 export const mediaUrl = (path: string | null) =>

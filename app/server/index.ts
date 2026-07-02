@@ -61,6 +61,7 @@ function applyFilters(views: EventView[], q: express.Request["query"]): EventVie
   const contexts = splitCsv(q.context);
   const status = q.status as string | undefined;
   const completeness = q.completeness as string | undefined;
+  const ohl = q.ohl as string | undefined;
   const predictions = splitCsv(q.prediction);
   const humanLabels = splitCsv(q.human_label);
   const hasArc = q.hasArc === "true";
@@ -74,6 +75,20 @@ function applyFilters(views: EventView[], q: express.Request["query"]): EventVie
     if (status === "unverified" && v.verification_status !== "unverified") return false;
     if (completeness === "complete" && !v.media_complete) return false;
     if (completeness === "incomplete" && v.media_complete) return false;
+    if (ohl === "not_analyzed" && v.equipment_detection.status !== "not_analyzed") return false;
+    if (ohl === "error" && v.equipment_detection.status !== "error") return false;
+    if (
+      ohl === "detected" &&
+      (v.equipment_detection.status !== "analyzed" || !v.equipment_detection.summary.detected)
+    ) {
+      return false;
+    }
+    if (
+      ohl === "none" &&
+      (v.equipment_detection.status !== "analyzed" || v.equipment_detection.summary.detected)
+    ) {
+      return false;
+    }
     if (predictions.length && !predictions.includes(v.model_prediction.label)) return false;
     if (humanLabels.length) {
       if (!v.human_label || !humanLabels.includes(v.human_label)) return false;
@@ -83,6 +98,14 @@ function applyFilters(views: EventView[], q: express.Request["query"]): EventVie
     if (dateTo && (!v.event_date || v.event_date > dateTo)) return false;
     return true;
   });
+}
+
+function queueSortValue(view: EventView, sortField: string): unknown {
+  if (sortField === "event_date" || sortField === "sort_key") {
+    const uploadRank = view.source_group === "demo_upload" ? "1" : "0";
+    return `${uploadRank}_${(view as any)[sortField] ?? ""}`;
+  }
+  return (view as any)[sortField];
 }
 
 // ---------------- routes ----------------
@@ -97,8 +120,8 @@ app.get("/api/events", (req, res) => {
   const sortField = (req.query.sortField as string) || "sort_key";
   const sortOrder = (req.query.sortOrder as string) === "ascend" ? 1 : -1;
   views.sort((a, b) => {
-    const av = (a as any)[sortField];
-    const bv = (b as any)[sortField];
+    const av = queueSortValue(a, sortField);
+    const bv = queueSortValue(b, sortField);
     if (av === bv) return 0;
     if (av === null || av === undefined) return 1;
     if (bv === null || bv === undefined) return -1;
@@ -117,6 +140,12 @@ app.get("/api/events/:id", (req, res) => {
   const view = store.getView(req.params.id);
   if (!view) return res.status(404).json({ error: "not found" });
   res.json(view);
+});
+
+app.delete("/api/events/:id", async (req, res) => {
+  const deleted = await store.deleteEvent(req.params.id, DEFAULT_REVIEWER);
+  if (!deleted) return res.status(404).json({ error: "not found" });
+  res.json({ ok: true, event_id: req.params.id });
 });
 
 app.put("/api/events/:id/label", async (req, res) => {
@@ -279,9 +308,9 @@ function confidenceThresholdFromBody(body: unknown): number | undefined {
 
 // Analyze a single event through the resident worker and persist the result.
 async function analyzeOne(view: EventView): Promise<EventView | null> {
-  const clip = analyzableClip(view);
-  if (!clip) throw new Error("No playable media to analyze");
-  const pred = await vlm.analyze(view.event_id, path.resolve(REPO_ROOT, clip));
+  const videos = analyzableVideos(view);
+  if (!videos.left && !videos.right) throw new Error("No playable media to analyze");
+  const pred = await vlm.analyzeEvent(view.event_id, videos);
   const { event_id: _e, ...modelPrediction } = pred;
   return store.upsertPrediction(view.event_id, modelPrediction);
 }
@@ -355,7 +384,7 @@ app.post("/api/admin/run-vlm", (req, res) => {
   for (const view of store.allViews()) {
     if (view.verification_status !== "unverified") continue;
     if (!reanalyze && view.model_prediction.arc !== null) continue;
-    if (!analyzableClip(view)) continue;
+    if (!analyzableVideos(view).left && !analyzableVideos(view).right) continue;
     targets.push(view);
   }
 
@@ -428,7 +457,7 @@ app.post("/api/events/:id/run-equipment-detection", async (req, res) => {
   if (!view) return res.status(404).json({ error: "not found" });
   if (!equipment.isAvailable()) {
     return res.status(500).json({
-      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure yolo-section-insulator/best.pt exists.",
+      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
     });
   }
   try {
@@ -457,7 +486,7 @@ app.post("/api/admin/run-equipment-detection", (req, res) => {
   if (!equipment.isAvailable()) {
     return res.status(500).json({
       ok: false,
-      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure yolo-section-insulator/best.pt exists.",
+      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
     });
   }
 

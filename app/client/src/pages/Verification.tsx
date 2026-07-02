@@ -48,6 +48,7 @@ import {
   saveLabel,
   saveSegments,
   type ArcSegment,
+  type EquipmentAnnotatedFrame,
   type EquipmentDetectionBox,
   type EquipmentDetectionSegment,
   type EventView,
@@ -66,6 +67,10 @@ import {
   modelLabelColor,
 } from "../constants";
 import { useReviewer, useThemeMode } from "../main";
+import {
+  clampEquipmentConfThreshold,
+  getSavedEquipmentConfThreshold,
+} from "../settings";
 
 function brightnessEnvelope(seed: string): number[] {
   let h = 2166136261;
@@ -89,7 +94,6 @@ const SIDES: Side[] = ["left", "right"];
 const ZERO_SIDE_TIMES: Record<Side, number> = { left: 0, right: 0 };
 const ZERO_SIDE_PLAYING: Record<Side, boolean> = { left: false, right: false };
 const EMPTY_IN_MARKS: Record<Side, number | null> = { left: null, right: null };
-const DEFAULT_EQUIPMENT_CONF_THRESHOLD = 0.35;
 
 export function Verification() {
   const { id } = useParams();
@@ -114,7 +118,7 @@ export function Verification() {
   const [analyzing, setAnalyzing] = useState(false);
   const [detectingEquipment, setDetectingEquipment] = useState(false);
   const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(
-    DEFAULT_EQUIPMENT_CONF_THRESHOLD,
+    getSavedEquipmentConfThreshold,
   );
   const [commentText, setCommentText] = useState("");
   const [leftDurationMs, setLeftDurationMs] = useState(0);
@@ -292,9 +296,7 @@ export function Verification() {
           setEvent(ev);
           setSegments(ev.arc_segments.map((s) => ({ ...s })));
           setHumanLabel(ev.human_label);
-          setEquipmentConfThreshold(
-            ev.equipment_detection.confidence_threshold ?? DEFAULT_EQUIPMENT_CONF_THRESHOLD,
-          );
+          setEquipmentConfThreshold(getSavedEquipmentConfThreshold());
           setActiveSegId(null);
           activeSideRef.current = "left";
           setActiveSide("left");
@@ -332,6 +334,10 @@ export function Verification() {
       });
     }
   }, [id, loadEvent, navigate]);
+
+  useEffect(() => {
+    if (event?.event_id) setEquipmentConfThreshold(getSavedEquipmentConfThreshold());
+  }, [event?.event_id]);
 
   const brightness = useMemo(
     () => (event ? brightnessEnvelope(event.event_id) : []),
@@ -717,16 +723,33 @@ export function Verification() {
   const handleRunVlm = async () => {
     if (!event) return;
     setAnalyzing(true);
-    message.loading({ content: "Running VLM…", key: "vlm", duration: 0 });
+    message.loading({
+      content: "Running AI spark detection on each camera…",
+      key: "vlm",
+      duration: 0,
+    });
     try {
       const updated = await runEventVlm(event.event_id);
       setEvent(updated);
+      const sides = updated.model_prediction.sides;
+      const parts = (["left", "right"] as const)
+        .map((side) => {
+          const s = sides?.[side];
+          if (!s) return null;
+          return `${side}: ${s.arc ? "arc" : "no arc"}`;
+        })
+        .filter(Boolean);
       message.success({
-        content: `VLM: arc ${updated.model_prediction.arc ? "detected" : "not detected"}`,
+        content: parts.length
+          ? parts.join(" · ")
+          : `AI spark detection: ${updated.model_prediction.label}`,
         key: "vlm",
       });
     } catch (e) {
-      message.error({ content: `VLM failed: ${(e as Error).message}`, key: "vlm" });
+      message.error({
+        content: `AI spark detection failed: ${(e as Error).message}`,
+        key: "vlm",
+      });
     } finally {
       setAnalyzing(false);
     }
@@ -744,7 +767,11 @@ export function Verification() {
       const updated = await runEventEquipmentDetection(event.event_id, equipmentConfThreshold);
       setEvent(updated);
       message.success({
-        content: `OHL detector: ${updated.equipment_detection.summary.segment_count} segment(s) at ${Math.round(equipmentConfThreshold * 100)}%`,
+        content:
+          `OHL detector: ${updated.equipment_detection.summary.segment_count} segment(s), ` +
+          `${updated.equipment_detection.summary.neutral_box_count ?? 0} neutral section prediction(s) ` +
+          `${updated.equipment_detection.summary.annotated_frame_count ?? 0} saved frame(s) ` +
+          `at ${Math.round(equipmentConfThreshold * 100)}%`,
         key: "ohl",
       });
     } catch (e) {
@@ -758,12 +785,82 @@ export function Verification() {
     ? `/api/events/${event.event_id}/equipment-detections/export`
     : "#";
 
-  const detectionSegments = (event
-    ? [
-        ...(event.equipment_detection.sides.left?.segments ?? []),
-        ...(event.equipment_detection.sides.right?.segments ?? []),
-      ]
-    : []) as EquipmentDetectionSegment[];
+  const buildSegmentsFromBoxes = (
+    boxes: EquipmentDetectionBox[],
+    side: Side,
+  ): EquipmentDetectionSegment[] => {
+    if (!boxes.length) return [];
+    const timestamps = [...new Set(boxes.map((box) => box.timestamp_ms))].sort((a, b) => a - b);
+    const groups: number[][] = [];
+    let current = [timestamps[0]];
+    for (const ts of timestamps.slice(1)) {
+      if (ts - current[current.length - 1] <= 250) {
+        current.push(ts);
+      } else {
+        groups.push(current);
+        current = [ts];
+      }
+    }
+    groups.push(current);
+
+    return groups.flatMap((group) => {
+      if (group.length < 2) return [];
+      const groupTs = new Set(group);
+      const groupBoxes = boxes.filter((box) => groupTs.has(box.timestamp_ms));
+      const startMs = Math.max(0, group[0] - 80);
+      const endMs = group[group.length - 1] + 120;
+      const durationMs = Math.max(0, endMs - startMs);
+      if (durationMs < 120) return [];
+      const confidences = groupBoxes.map((box) => box.confidence);
+      return [
+        {
+          side,
+          class_name: boxes[0].class_name,
+          start_ms: startMs,
+          end_ms: endMs,
+          duration_ms: durationMs,
+          max_confidence: Math.max(...confidences),
+          mean_confidence:
+            confidences.reduce((sum, confidence) => sum + confidence, 0) /
+            Math.max(1, confidences.length),
+          frame_count: group.length,
+          box_count: groupBoxes.length,
+        },
+      ];
+    });
+  };
+
+  const detectionSegments = event
+    ? (["left", "right"] as const).flatMap((side) => {
+        const sideDetection = event.equipment_detection.sides[side];
+        const storedSegments = sideDetection?.segments ?? [];
+        const hasStoredNeutralSegments = storedSegments.some(
+          (seg) => seg.class_name === "neutral section",
+        );
+        return [
+          ...storedSegments,
+          ...(hasStoredNeutralSegments
+            ? []
+            : buildSegmentsFromBoxes(sideDetection?.neutral_boxes ?? [], side)),
+        ];
+      })
+    : [];
+  const neutralSectionSegmentCount = detectionSegments.filter(
+    (seg) => seg.class_name === "neutral section",
+  ).length;
+  const annotatedDetectionFrames = event
+    ? (["left", "right"] as const).flatMap((side) =>
+        (event.equipment_detection.sides[side]?.annotated_frames ?? []).map((frame) => ({
+          ...frame,
+          side,
+        })),
+      ).sort(
+        (a, b) =>
+          a.timestamp_ms - b.timestamp_ms ||
+          a.side.localeCompare(b.side) ||
+          a.frame_index - b.frame_index,
+      )
+    : ([] as EquipmentAnnotatedFrame[]);
   const detectionThreshold =
     event?.equipment_detection.confidence_threshold ?? equipmentConfThreshold;
 
@@ -784,36 +881,74 @@ export function Verification() {
     });
   }, [detectionSegments, mediaStartOffsets]);
 
-  const equipmentFrameWindowMs = (boxes: EquipmentDetectionBox[]) => {
-    const sorted = [...boxes].sort(
-      (a, b) => a.timestamp_ms - b.timestamp_ms || a.frame_index - b.frame_index,
+  const sortBoxesForPairing = (boxes: EquipmentDetectionBox[]) =>
+    [...boxes].sort(
+      (a, b) =>
+        a.xywh_norm[0] - b.xywh_norm[0] ||
+        a.xywh_norm[1] - b.xywh_norm[1] ||
+        b.confidence - a.confidence,
     );
-    const samples: number[] = [];
-    for (let i = 1; i < sorted.length; i++) {
-      const frameDelta = sorted[i].frame_index - sorted[i - 1].frame_index;
-      const timeDelta = sorted[i].timestamp_ms - sorted[i - 1].timestamp_ms;
-      if (frameDelta > 0 && timeDelta > 0) samples.push(timeDelta / frameDelta);
-    }
-    if (samples.length === 0) return 50;
-    samples.sort((a, b) => a - b);
-    const median = samples[Math.floor(samples.length / 2)];
-    return Math.max(16, Math.min(80, median * 1.25));
+
+  const interpolateBox = (
+    from: EquipmentDetectionBox,
+    to: EquipmentDetectionBox,
+    ratio: number,
+    timestampMs: number,
+  ): EquipmentDetectionBox => {
+    const lerp = (a: number, b: number) => a + (b - a) * ratio;
+    return {
+      ...from,
+      frame_index: Math.round(lerp(from.frame_index, to.frame_index)),
+      timestamp_ms: Math.round(timestampMs),
+      confidence: lerp(from.confidence, to.confidence),
+      xyxy_px: from.xyxy_px.map((v, i) => lerp(v, to.xyxy_px[i])) as EquipmentDetectionBox["xyxy_px"],
+      xywh_norm: from.xywh_norm.map((v, i) =>
+        Math.max(0, Math.min(1, lerp(v, to.xywh_norm[i]))),
+      ) as EquipmentDetectionBox["xywh_norm"],
+      track_id: from.track_id ?? to.track_id ?? null,
+    };
   };
 
-  const nearestEquipmentBoxes = (side: Side): EquipmentDetectionBox[] => {
+  const smoothedBoxes = (side: Side, boxes: EquipmentDetectionBox[]): EquipmentDetectionBox[] => {
+    if (detectingEquipment) return [];
     if (!event) return [];
-    const boxes = event.equipment_detection.sides[side]?.boxes ?? [];
+    const className = boxes[0]?.class_name;
+    if (!className) return [];
     const sideMs = sidePlaybackMs(side);
-    const frameWindowMs = equipmentFrameWindowMs(boxes);
     const timestamps = [...new Set(boxes.map((box) => box.timestamp_ms))].sort((a, b) => a - b);
-    let bestTs: number | null = null;
-    for (const ts of timestamps) {
-      // Do not render boxes for a future frame; that was the visual lead bug.
-      if (sideMs + 4 >= ts && sideMs < ts + frameWindowMs) bestTs = ts;
-      if (ts > sideMs + 4) break;
+    const boxesAt = (ts: number) =>
+      sortBoxesForPairing(boxes.filter((box) => box.timestamp_ms === ts));
+
+    const activeSegment = detectionSegments.find(
+      (seg) =>
+        seg.side === side &&
+        seg.class_name === className &&
+        sideMs >= seg.start_ms &&
+        sideMs <= seg.end_ms,
+    );
+    if (!activeSegment) return [];
+
+    const segmentTimestamps = timestamps.filter(
+      (ts) => ts >= activeSegment.start_ms && ts <= activeSegment.end_ms,
+    );
+    if (segmentTimestamps.length > 0) {
+      const prevTs = [...segmentTimestamps].reverse().find((ts) => ts <= sideMs);
+      const nextTs = segmentTimestamps.find((ts) => ts >= sideMs);
+      if (prevTs === undefined) return boxesAt(segmentTimestamps[0]);
+      if (nextTs === undefined) return boxesAt(segmentTimestamps[segmentTimestamps.length - 1]);
+      if (prevTs === nextTs) return boxesAt(prevTs);
+
+      const prevBoxes = boxesAt(prevTs);
+      const nextBoxes = boxesAt(nextTs);
+      const pairCount = Math.min(prevBoxes.length, nextBoxes.length);
+      if (pairCount > 0) {
+        const ratio = (sideMs - prevTs) / Math.max(1, nextTs - prevTs);
+        return Array.from({ length: pairCount }, (_, i) =>
+          interpolateBox(prevBoxes[i], nextBoxes[i], ratio, sideMs),
+        );
+      }
     }
-    if (bestTs === null) return [];
-    return boxes.filter((box) => box.timestamp_ms === bestTs);
+    return [];
   };
 
   const handleComment = async () => {
@@ -888,7 +1023,10 @@ export function Verification() {
     const ref = side === "left" ? leftRef : rightRef;
     const sideDur = sideTimelineDurMs(side);
     const finished = sideFinished(side);
-    const equipmentBoxes = nearestEquipmentBoxes(side);
+    const sideDetection = event.equipment_detection.sides[side];
+    const equipmentBoxes = smoothedBoxes(side, sideDetection?.boxes ?? []);
+    const neutralBoxes = smoothedBoxes(side, sideDetection?.neutral_boxes ?? []);
+    const renderedBoxes = [...equipmentBoxes, ...neutralBoxes];
     const selected = activeSide === side;
     const mediaError = mediaErrors[side];
     return (
@@ -942,12 +1080,13 @@ export function Verification() {
               }}
               style={{ width: "100%", height: "100%", objectFit: "contain" }}
             />
-            {equipmentBoxes.map((box, i) => {
+            {renderedBoxes.map((box, i) => {
               const [cx, cy, w, h] = box.xywh_norm;
+              const isNeutral = box.class_name === "neutral section";
               return (
                 <div
-                  key={`${box.frame_index}-${i}`}
-                  className="equipment-bbox"
+                  key={`${event.equipment_detection.analyzed_at}-${box.class_name}-${box.frame_index}-${i}`}
+                  className={isNeutral ? "equipment-bbox neutral-bbox" : "equipment-bbox"}
                   style={{
                     left: `${(cx - w / 2) * 100}%`,
                     top: `${(cy - h / 2) * 100}%`,
@@ -955,7 +1094,13 @@ export function Verification() {
                     height: `${h * 100}%`,
                   }}
                 >
-                  <span className="equipment-bbox-label">
+                  <span
+                    className={
+                      isNeutral
+                        ? "equipment-bbox-label neutral-bbox-label"
+                        : "equipment-bbox-label"
+                    }
+                  >
                     {box.class_name} {(box.confidence * 100).toFixed(0)}%
                   </span>
                 </div>
@@ -1014,9 +1159,6 @@ export function Verification() {
               onClick={() => navigate("/queue")}
             />
             <span>Event {event.event_id}</span>
-            <Tag color={contextColor(event.context_label)}>
-              {contextSectionTitle(event.context_label)}
-            </Tag>
             {event.verification_status === "verified" ? (
               <Badge
                 status="success"
@@ -1192,11 +1334,65 @@ export function Verification() {
               }}
             />
 
+            {annotatedDetectionFrames.length > 0 && (
+              <>
+                <Divider orientation="left" plain style={{ marginTop: 16 }}>
+                  Saved detection frames
+                </Divider>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Exact decoded inference frames with boxes burned into the JPG, saved when the
+                  OHL detector ran.
+                </Typography.Text>
+                <Row gutter={[12, 12]} style={{ marginTop: 8, maxHeight: 360, overflowY: "auto" }}>
+                  {annotatedDetectionFrames.map((frame) => (
+                    <Col xs={12} md={8} lg={6} key={`${frame.side}-${frame.frame_index}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectSide(frame.side);
+                          seekSide(frame.side, timelineMsFromVideo(frame.side, frame.timestamp_ms));
+                        }}
+                        style={{
+                          width: "100%",
+                          padding: 0,
+                          border: "1px solid #d9d9d9",
+                          borderRadius: 8,
+                          overflow: "hidden",
+                          background: "transparent",
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        <img
+                          src={mediaUrl(frame.image_path)}
+                          alt={`${frame.side} detection frame ${frame.frame_index}`}
+                          style={{ width: "100%", display: "block" }}
+                        />
+                        <div style={{ padding: "4px 6px" }}>
+                          <Space size={4} wrap>
+                            <Tag color={frame.side === "left" ? "cyan" : "purple"}>
+                              {frame.side}
+                            </Tag>
+                            <Typography.Text style={{ fontSize: 12 }}>
+                              {fmtMs(frame.timestamp_ms)}
+                            </Typography.Text>
+                            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                              {frame.box_count} section · {frame.neutral_box_count ?? 0} neutral
+                            </Typography.Text>
+                          </Space>
+                        </div>
+                      </button>
+                    </Col>
+                  ))}
+                </Row>
+              </>
+            )}
+
             <Alert
               style={{ marginTop: 18 }}
               type="info"
               showIcon
-              message="Left and right have separate scrub timelines. Click a side to make mark in/out apply to that video, use Play both for synchronized review from the active side time, or Play side for single-video inspection. Equipment boxes render from each video element's own frame time."
+              message="Left and right have separate scrub timelines. Equipment overlays follow video playback for review, while saved detection frames are exact inference-frame JPGs with boxes burned in."
             />
 
             {/* JPG key-frame quick reference */}
@@ -1245,7 +1441,7 @@ export function Verification() {
               title={
                 <Space>
                   <ThunderboltFilled style={{ color: "#fa8c16" }} />
-                  VLM arc prediction
+                  AI spark detection
                 </Space>
               }
               extra={
@@ -1262,11 +1458,13 @@ export function Verification() {
                 )
               }
             >
-              {event.model_prediction.arc === null ? (
+              {event.model_prediction.arc === null &&
+              !event.model_prediction.sides?.left &&
+              !event.model_prediction.sides?.right ? (
                 <Space direction="vertical" style={{ width: "100%" }}>
                   <Typography.Text type="secondary">
-                    Not analyzed yet. Run the MiniCPM-V arc detector on this clip — the
-                    model stays loaded so later runs are fast.
+                    Not analyzed yet. Run AI spark detection on both camera views.
+                    The AI engine stays loaded so later runs are fast.
                   </Typography.Text>
                   <Button
                     type="primary"
@@ -1275,40 +1473,132 @@ export function Verification() {
                     onClick={handleRunVlm}
                     block
                   >
-                    Analyze this clip with VLM
+                    Run AI spark detection
                   </Button>
                 </Space>
               ) : (
                 <Space direction="vertical" style={{ width: "100%" }}>
-                  <Space wrap align="center">
-                    <Typography.Text type="secondary">Arc detected:</Typography.Text>
-                    <Tag
-                      color={modelLabelColor(event.model_prediction.label)}
-                      style={{ fontSize: 14, padding: "2px 10px" }}
-                    >
-                      {modelArcText(event.model_prediction.arc)}
-                    </Tag>
-                    <Statistic
-                      valueStyle={{ fontSize: 16 }}
-                      value={event.model_prediction.confidence * 100}
-                      precision={0}
-                      suffix="% conf."
-                    />
-                  </Space>
-                  {event.model_prediction.when && (
-                    <Typography.Text style={{ fontSize: 12 }}>
-                      <strong>When:</strong> {event.model_prediction.when}
-                    </Typography.Text>
+                  {event.model_prediction.sides?.left || event.model_prediction.sides?.right ? (
+                    (["left", "right"] as const).map((side) => {
+                      const s = event.model_prediction.sides?.[side];
+                      const playable =
+                        side === "left" ? leftPlayable : rightPlayable;
+                      if (!s && !playable) return null;
+                      return (
+                        <div
+                          key={side}
+                          style={{
+                            padding: "8px 10px",
+                            borderRadius: 6,
+                            background: dark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
+                          }}
+                        >
+                          <Space wrap align="center" style={{ marginBottom: 4 }}>
+                            <Typography.Text strong style={{ textTransform: "capitalize" }}>
+                              {side} camera
+                            </Typography.Text>
+                            {s ? (
+                              <>
+                                <Tag
+                                  color={
+                                    s.review === "weak_positive"
+                                      ? "gold"
+                                      : modelLabelColor(
+                                          s.arc ? "Arc" : s.arc === false ? "No Arc" : "Not analyzed",
+                                        )
+                                  }
+                                >
+                                  {modelArcText(s.arc)}
+                                </Tag>
+                                {s.review === "weak_positive" && (
+                                  <Tag color="gold" style={{ margin: 0 }}>
+                                    Needs review
+                                  </Tag>
+                                )}
+                                {s.review === "strong_positive" && (
+                                  <Tag color="red" style={{ margin: 0 }}>
+                                    Isolated flash
+                                  </Tag>
+                                )}
+                                {typeof s.confidence === "number" && (
+                                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                    {Math.round(s.confidence * 100)}% conf.
+                                  </Typography.Text>
+                                )}
+                              </>
+                            ) : (
+                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                Not analyzed
+                              </Typography.Text>
+                            )}
+                          </Space>
+                          {s?.when && (
+                            <Typography.Text style={{ fontSize: 12, display: "block" }}>
+                              <strong>When:</strong> {s.when}
+                            </Typography.Text>
+                          )}
+                          {s?.evidence && (
+                            <Typography.Text
+                              type="secondary"
+                              style={{ fontSize: 12, display: "block" }}
+                            >
+                              {s.evidence}
+                            </Typography.Text>
+                          )}
+                          {s?.signal && (
+                            <Typography.Text
+                              type="secondary"
+                              style={{ fontSize: 11, display: "block", marginTop: 4 }}
+                            >
+                              Peak {s.signal.peak_hot_pct.toFixed(3)}% at{" "}
+                              {s.signal.peak_time?.toFixed(2) ?? "—"}s · isolation{" "}
+                              {s.signal.isolation_ratio.toFixed(1)}x
+                            </Typography.Text>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <Space wrap align="center">
+                      <Typography.Text type="secondary">Arc detected:</Typography.Text>
+                      <Tag color={modelLabelColor(event.model_prediction.label)}>
+                        {modelArcText(event.model_prediction.arc)}
+                      </Tag>
+                      <Statistic
+                        valueStyle={{ fontSize: 16 }}
+                        value={event.model_prediction.confidence * 100}
+                        precision={0}
+                        suffix="% conf."
+                      />
+                    </Space>
                   )}
-                  {event.model_prediction.evidence && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {event.model_prediction.evidence}
+                  {event.model_prediction.sides?.left || event.model_prediction.sides?.right ? (
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      Event summary:{" "}
+                      <Tag
+                        color={modelLabelColor(event.model_prediction.label)}
+                        style={{ fontSize: 11, margin: 0 }}
+                      >
+                        {modelArcText(event.model_prediction.arc)}
+                      </Tag>
+                      {event.model_prediction.arc !== null && (
+                        <> · arc if either camera reports one</>
+                      )}
                     </Typography.Text>
+                  ) : (
+                    <>
+                      {event.model_prediction.when && (
+                        <Typography.Text style={{ fontSize: 12 }}>
+                          <strong>When:</strong> {event.model_prediction.when}
+                        </Typography.Text>
+                      )}
+                      {event.model_prediction.evidence && (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {event.model_prediction.evidence}
+                        </Typography.Text>
+                      )}
+                    </>
                   )}
-                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                    {event.model_prediction.model_version} · decision-support only, not
-                    confirmed truth.
-                  </Typography.Text>
                 </Space>
               )}
             </Card>
@@ -1350,7 +1640,7 @@ export function Verification() {
                       parser={(value) => Number(value?.replace("%", "") ?? 35)}
                       onChange={(value) => {
                         if (typeof value === "number" && Number.isFinite(value)) {
-                          setEquipmentConfThreshold(Math.max(1, Math.min(99, value)) / 100);
+                          setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
                         }
                       }}
                       style={{ width: "100%" }}
@@ -1381,14 +1671,29 @@ export function Verification() {
                     </Tag>
                     <Statistic
                       valueStyle={{ fontSize: 16 }}
-                      value={event.equipment_detection.summary.segment_count}
+                      value={detectionSegments.length}
                       suffix="segment(s)"
                     />
                     <Statistic
                       valueStyle={{ fontSize: 16 }}
-                      value={event.equipment_detection.summary.max_confidence * 100}
+                      value={
+                        Math.max(
+                          event.equipment_detection.summary.max_confidence,
+                          event.equipment_detection.summary.max_neutral_confidence ?? 0,
+                        ) * 100
+                      }
                       precision={0}
                       suffix="% max"
+                    />
+                    <Statistic
+                      valueStyle={{ fontSize: 16 }}
+                      value={neutralSectionSegmentCount}
+                      suffix="neutral section segment(s)"
+                    />
+                    <Statistic
+                      valueStyle={{ fontSize: 16 }}
+                      value={event.equipment_detection.summary.annotated_frame_count ?? 0}
+                      suffix="saved frame(s)"
                     />
                     <Tag>Threshold {(detectionThreshold * 100).toFixed(0)}%</Tag>
                   </Space>
@@ -1405,7 +1710,7 @@ export function Verification() {
                       parser={(value) => Number(value?.replace("%", "") ?? 35)}
                       onChange={(value) => {
                         if (typeof value === "number" && Number.isFinite(value)) {
-                          setEquipmentConfThreshold(Math.max(1, Math.min(99, value)) / 100);
+                          setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
                         }
                       }}
                       style={{ width: "100%" }}

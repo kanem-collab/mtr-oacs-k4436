@@ -10,7 +10,7 @@ import {
   LABELS_DIR,
   VLM_PREDICTIONS_JSONL,
 } from "./config.js";
-import { NOT_ANALYZED } from "./model.js";
+import { mergeVlmSideResults, NOT_ANALYZED } from "./model.js";
 import type {
   ActivityEntry,
   ArcSegment,
@@ -27,14 +27,18 @@ export const NOT_ANALYZED_EQUIPMENT: EquipmentDetectionResult = {
   status: "not_analyzed",
   model_version: "yolo-section-insulator-v1",
   confidence_threshold: null,
+  neutral_confidence_threshold: null,
   analyzed_at: null,
   error: null,
   sides: {},
   summary: {
     box_count: 0,
+    neutral_box_count: 0,
+    annotated_frame_count: 0,
     segment_count: 0,
     detected: false,
     max_confidence: 0,
+    max_neutral_confidence: 0,
   },
 };
 
@@ -140,9 +144,12 @@ class Store {
     const arcDuration = segs.length
       ? segs.reduce((sum, s) => sum + Math.max(0, s.duration_ms), 0)
       : null;
+    const prediction = this.predictions.get(rec.event_id);
     return {
       ...rec,
-      model_prediction: this.predictions.get(rec.event_id) ?? NOT_ANALYZED,
+      model_prediction: prediction?.sides
+        ? mergeVlmSideResults(prediction.sides, prediction.analyzed_at ?? new Date().toISOString())
+        : prediction ?? NOT_ANALYZED,
       equipment_detection: this.equipment.get(rec.event_id) ?? {
         ...NOT_ANALYZED_EQUIPMENT,
         event_id: rec.event_id,
@@ -247,6 +254,32 @@ class Store {
       .sort((a, b) => (a.sort_key < b.sort_key ? 1 : -1))
       .map((r) => r.event_id);
     await this.persistCatalog();
+  }
+
+  async deleteEvent(eventId: string, actor: string): Promise<boolean> {
+    if (!this.catalog.has(eventId)) return false;
+    this.catalog.delete(eventId);
+    this.order = this.order.filter((id) => id !== eventId);
+    this.labels.delete(eventId);
+    this.segments.delete(eventId);
+    this.comments.delete(eventId);
+    this.predictions.delete(eventId);
+    this.equipment.delete(eventId);
+
+    await Promise.all([
+      this.persistCatalog(),
+      this.persistLabels(),
+      this.persistSegments(),
+      this.persistComments(),
+      this.persistPredictions(),
+      this.persistEquipmentDetections(),
+    ]);
+    await this.log({
+      actor,
+      action: "delete_event",
+      event_id: eventId,
+    });
+    return true;
   }
 
   async addComment(

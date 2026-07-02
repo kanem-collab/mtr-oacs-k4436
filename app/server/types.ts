@@ -32,6 +32,21 @@ export interface CatalogRecord {
   };
 }
 
+export interface VlmSidePrediction {
+  arc: boolean | null;
+  confidence: number | null;
+  when: string | null;
+  evidence: string | null;
+  signal?: {
+    peak_time: number | null;
+    peak_hot_pct: number;
+    neighbor_hot_pct: number;
+    isolation_ratio: number;
+    strong_isolated_peak: boolean;
+  };
+  review?: "strong_positive" | "weak_positive" | "negative" | null;
+}
+
 export interface ModelPrediction {
   /** "Arc" | "No Arc" | "Not analyzed" */
   label: string;
@@ -43,6 +58,8 @@ export interface ModelPrediction {
   evidence: string | null;
   model_version: string;
   analyzed_at: string | null;
+  /** Per-camera results when both views were analyzed. */
+  sides?: Partial<Record<"left" | "right", VlmSidePrediction>>;
 }
 
 export interface EquipmentDetectionBox {
@@ -54,6 +71,7 @@ export interface EquipmentDetectionBox {
   xyxy_px: [number, number, number, number];
   xywh_norm: [number, number, number, number];
   track_id?: string | null;
+  source_box_index?: number;
 }
 
 export interface EquipmentDetectionSegment {
@@ -68,11 +86,21 @@ export interface EquipmentDetectionSegment {
   box_count: number;
 }
 
+export interface EquipmentAnnotatedFrame {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  image_path: string;
+  box_count: number;
+  neutral_box_count?: number;
+}
+
 export interface EquipmentDetectionResult {
   event_id: string;
   status: "not_analyzed" | "analyzed" | "error";
   model_version: string;
   confidence_threshold?: number | null;
+  neutral_confidence_threshold?: number | null;
   analyzed_at: string | null;
   error: string | null;
   sides: {
@@ -81,6 +109,8 @@ export interface EquipmentDetectionResult {
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
+      neutral_boxes?: EquipmentDetectionBox[];
+      annotated_frames?: EquipmentAnnotatedFrame[];
       segments: EquipmentDetectionSegment[];
     };
     right?: {
@@ -88,14 +118,19 @@ export interface EquipmentDetectionResult {
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
+      neutral_boxes?: EquipmentDetectionBox[];
+      annotated_frames?: EquipmentAnnotatedFrame[];
       segments: EquipmentDetectionSegment[];
     };
   };
   summary: {
     box_count: number;
+    neutral_box_count?: number;
+    annotated_frame_count?: number;
     segment_count: number;
     detected: boolean;
     max_confidence: number;
+    max_neutral_confidence?: number;
   };
 }
 

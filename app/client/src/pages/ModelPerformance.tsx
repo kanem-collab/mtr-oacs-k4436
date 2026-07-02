@@ -57,7 +57,7 @@ export function ModelPerformancePage() {
         title: "Model Performance",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Model Performance" }] },
       }}
-      content="Predictions come from the MiniCPM-V arc detector (minicpm-v-4.6-arc-v1). TP/FP/FN/TN, precision, recall and F1 are computed only by comparing the VLM's arc Yes/No predictions against human labels — they are never assigned by hand."
+      content="Predictions come from the AI spark detection engine. TP/FP/FN/TN, precision, recall and F1 are computed by comparing AI spark Yes/No predictions against human labels."
     >
       {!loading && !perf?.has_ground_truth && (
         <Alert
@@ -65,7 +65,7 @@ export function ModelPerformancePage() {
           type="info"
           showIcon
           message="No human-labelled ground truth yet"
-          description="Confusion matrix and F1 below are placeholders. Once reviewers verify events (arc-positive = 'True Arc'), the demo recomputes TP/FP/FN/TN by comparing the VLM's arc 'Yes' predictions against confirmed labels, excluding 'Uncertain'."
+          description="Confusion matrix and F1 below are placeholders. Once reviewers verify events (arc-positive = 'True Arc'), the demo recomputes TP/FP/FN/TN by comparing AI spark 'Yes' predictions against confirmed labels, excluding 'Uncertain'."
         />
       )}
 
@@ -99,7 +99,7 @@ export function ModelPerformancePage() {
         <Col xs={24} lg={10}>
           <Card title="Confusion matrix" size="small">
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              Positive = arc present (human "True Arc" vs VLM arc "Yes")
+              Positive = arc present (human "True Arc" vs AI spark "Yes")
             </Typography.Text>
             <Row gutter={[10, 10]} style={{ marginTop: 12 }}>
               <Col span={12}>

@@ -243,6 +243,13 @@ body,
   border-radius: 3px 3px 3px 0;
   white-space: nowrap;
 }
+.neutral-bbox {
+  border-color: #faad14;
+  z-index: 4;
+}
+.neutral-bbox-label {
+  background: rgba(250, 173, 20, 0.95);
+}
 
 .detection-timeline {
   display: flex;
