@@ -1,66 +1,231 @@
 # Machine learning — Contract Q115388
 
-Scope: modelling, training, evaluation, and release of OPMS alarm classifiers for OACS on the Tuen Ma Line (TML) and Tung Chung Line (TCL). Sources: Particular Specification (PS, Issue 2, 24 Oct 2025), tender Q&A, and internal training records in `docs/models.mdc`. Clause references below are to the PS unless stated otherwise.
+**Master doc** for ML on OACS. PS §1.3: reduce OPMS false alarms using **statistics and AI**. Base delivery is a **pilot** (TML+TCL) with architecture **convertible** to other lines (§3.4). Scope: modelling, training, evaluation, release, MLOps, verification. Sources: PS (Issue 2, 24 Oct 2025), tender Q&A (`docs/tender/round_*_qa_*.pdf`), `docs/models.mdc`. Clause refs are PS unless stated.
+
+Working taxonomy below until Employer / Engineer approval of design and submissions (§4.1.1, §4.1.2, §13). PS §3.3.19: **≤10 identified data classes**, **≤10 false-positive classes**.
 
 ---
 
-## 1. Performance required by contract
+## Identified data classes (10)
+
+| # | Class | PS / source |
+|---|--------|-------------|
+| 1 | Normal spark | §3.3.19, App. D — size + OHL equipment (not EAL-only size) |
+| 2 | Spark | §3.3.19 |
+| 3 | Excessive spark | §3.3.19 |
+| 4 | Yellow flame | §3.3.19 — beat EAL on 1–4 |
+| 5 | Section insulator | App. D, §5.5.5 |
+| 6 | Overlap | App. D, §5.5.5 |
+| 7 | Phase break (neutral section) | App. D, §5.5.5 |
+| 8 | Arc — short duration | §3.3.19 — confirm 燃弧时长 with MTR |
+| 9 | Arc — long duration | §3.3.19 |
+| 10 | Other arc type (TBD) | §3.3.19 |
+
+## False-positive classes (10)
+
+| # | Class | PS / source |
+|---|--------|-------------|
+| 1 | Tunnel paint / label | App. H |
+| 2 | Ceiling grid | App. H |
+| 3 | Black | App. H |
+| 4 | Lighting | App. H |
+| 5 | Star | App. H |
+| 6 | Cloud | App. H |
+| 7 | Sky | App. H |
+| 8 | Building | App. H |
+| 9 | TBD | Employer |
+| 10 | TBD | Employer |
+
+Further identified classes may include other arc types, duration, and OHL equipment within the cap (§3.3.19). FP names are partly illustrative (App. H); names and approval sit with Employer and the verification workflow.
+
+---
+
+## 1. Model performance and acceptance
 
 | Requirement | PS clause | Detail |
 |-------------|-----------|--------|
-| Classification metric | §3.3.19(a), §5.5.3 | **F1 ≥ 0.80** for each class (training/classification model). |
-| East Rail benchmark | §3.3.19(a), §5.5.3 | On **normal spark, spark, excessive spark, yellow flame**, the delivered model shall **exceed EAL OACS** (same four classes). |
-| Alternative wording | §5.5.3 | F1 **> 0.80** on all lines in scope, **or** better than EAL on the common classes above, unless the Engineer agrees otherwise. |
-| Deployment verification | §5.5.6 | **Model Verification Record:** **F1 > 0.95** (stated as 95% accuracy) on **≥ 2 000** randomly selected **processed alarms per line** (TML and TCL), unless the Engineer agrees otherwise. Record includes predictions and human observation per fault ID. |
-| Video input | §5.5.4 | Classify from **source video**; do not rely on undersampled still frames alone. |
-| Equipment context | §5.5.5 | Spark typing shall use **nearby overhead-line equipment** (Appendix D; rule-based equipment naming from user mapping and detection). |
-| Modalities | §3.3.19 | **Two models:** visible-light footage and **infrared** footage (separate training). |
-| Labelling effort | §3.3.19 | Up to **10 identified data classes** and up to **10 false-positive classes**; up to **2 000 tagged samples per class** (Contractor performs tagging/labelling). |
-| Retrain | §3.3.19(b), §4.5.8 | Scheduled retrain; monitor data quality, drift, and model metrics. |
+| General performance data | §5.5.1 | Contractor submits general performance data unless Engineer agrees otherwise. |
+| Confusion semantics | §5.5.2 | TP/FP/FN/TN defined for predicted vs actual arc on overhead-line images. |
+| Classification metric | §3.3.19, §5.5.3 | **F1 ≥ 0.80** per class (also stated as F1 > 0.80 for all lines in scope). |
+| East Rail benchmark | §3.3.19, §5.5.3 | On **normal spark, spark, excessive spark, yellow flame**, exceed **EAL OACS**. |
+| Alternative gate | §5.5.3 | F1 > 0.80 on all in-scope lines **or** beat EAL on common spark classes, unless Engineer agrees otherwise. |
+| Deployment verification | §5.5.6 | **Model Verification Record:** **F1 > 0.95** on **≥ 2 000** random **processed alarms per line** (TML, TCL). Per sample: model prediction, human observation from source video, human observation from prediction inputs — all with fault ID. |
+| Video input | §5.5.4 | Use **source video**; avoid conclusions from undersampled stills (low fps / lost temporal info). |
+| Equipment context | §5.5.5, **App. D** | Spark type uses **OHL equipment** (incl. transition element, insulator, overlap, etc.). **EAL:** size only. **OACS:** size **and** equipment; **NormalSpark** includes small spark not covering OHL **or** normal-sized spark **near** OHL. **User-uploaded mapping table**, landmark section, detection. |
+| Modalities | §3.3.19 | **Visible light + infrared** — separate training **per model**. |
+| Models per line (tender) | R2 §3.3.19 | **One VL + one IR per in-scope line** (TML, TCL); datasets version-controlled per model version. |
+| Labelling effort | §3.3.19 | Contractor tagging/labelling; up to **2 000 samples per class**. |
+| False-alarm objective | §3.3.19, §5.5.3 | Models and algorithms shall **minimize OPMS fault alarm rate**. |
+| Promotion / deploy | R2 Q5(d) | **Held-out verified** eval; **no regression** vs in-service; **blue-green** + **one-click rollback**; per-class F1 (incl. beat EAL on 4 spark classes) before promote. |
+| Below-threshold F1 | R2 §3.3.19(a) | Per-class F1 below gate → **block release** / retrain before go-live. |
+| UI / API latency | §5.1.2 | Charts, dashboard, API responses **≤ 5 s** unless Engineer agrees otherwise. |
 
-**EAL reference numbers:** §5.5.3 states that EAL performance metrics are given in the specification (figure on printed **page 27** of the PS PDF). They do not extract reliably to text; read `docs/tender/particular_specification_for_q115388.pdf` at §5.5.3 or obtain the table from MTR. Until then, treat “beat EAL” as a **relative** gate on the four spark classes, not a fixed F1 in this repository.
+**EAL numbers:** table on printed **page 27** of the PS PDF — read `docs/tender/particular_specification_for_q115388.pdf` §5.5.3 or get from MTR.
 
-**Letter of Acceptance (LoA):** PS §12.7 defines **Date for Commencement** as the LoA date. That date is **not recorded in this repository**. Calendar targets are **LoA + N weeks** (see §12.1 below).
-
----
-
-## 2. Classes and labels
-
-### 2.1 Mandatory spark classes (EAL-aligned)
-
-These names appear in the PS and must be trained and evaluated:
-
-1. Normal spark  
-2. Spark  
-3. Excessive spark  
-4. Yellow flame  
-
-Further **identified data classes** may include other arc types, **arc duration**, and **OHL equipment**, within the cap of ten classes, subject to Employer approval of the labelling scheme (§3.3.19, §4.1.2).
-
-### 2.2 False-positive classes
-
-Up to **ten** false-positive types; names are **not** fully listed in the PS (see Appendix H for examples). Definition and approval sit with the Employer and the verification workflow.
-
-### 2.3 OPMS upstream
-
-- Example OPMS alarm type in Appendix B: **excessive electric arc** (燃弧时长 / duration-based arcing alarm).  
-- OACS ingests OPMS alarm media and applies ML; TP/FP/FN/TN are defined in §5.5.2 with respect to **predicted vs actual electric arc** on overhead-line images.
-
-### 2.4 Labels in this codebase (demo / verification)
-
-| Label set | Values | Where |
-|-----------|--------|--------|
-| Human verification (app) | `True Arc`, `No Arc`, `Uncertain` | `app/server/config.ts` |
-| ViViT clip context (tender demo) | Overlap, Phase Break, Section Insulator | `docs/models.mdc` |
-| Sample folder names | e.g. `Neutral Section`, `Overlap`, `Section Insulator` | **Context only** — not contract spark or FP ground truth |
-
-Contract acceptance requires **verifier-confirmed** labels aligned with the approved taxonomy, not folder names from the sample drop.
+**LoA:** §12.7 Date for Commencement; calendar = **LoA + N weeks** (§12.1). LoA not in this repo.
 
 ---
 
-## 3. Programme milestones (PS §12.1, base scope)
+## 2. ML service deliverable (§3.3.19)
 
-All dates are **Date for Commencement +** the offset below. Completion of the whole of the Works is **+ 52 weeks**.
+| Area | PS requirement |
+|------|----------------|
+| Supply | Configure **AWS services** for workflow, alarm notification, pipeline monitoring, **continuous model training**. |
+| Lifecycle | Design, implement, configure, test, commission; **training documentation** for ML models and related functions. |
+| Labelling platform | Part of ML service — tagging/labelling and prep for **≥2 models** (visible + IR). |
+| MLOps | Adopt MLOps to monitor pipeline and enable continuous training (§3.3.19, §5.4.1). |
+
+---
+
+## 3. Verification workflow and label store
+
+| Requirement | PS clause | Detail |
+|-------------|-----------|--------|
+| Acknowledge ML result | §3.3.19 | Users verify / acknowledge alarm records **interfered** (influenced) by each ML model. |
+| True labels for training | §3.3.19 | Verify default label; **confirm true label** for continuous training **per model**. |
+| Verification MMI | §4.2.1 | Query alarms; view/edit/tag; **manual label** alarm records. |
+| One-click inference label | §4.2.1 (ML admin) | Label selected records via **one-click ML inference**; batch inference admin and history (job id, time, duration, status, records, output). |
+| Centralized history | §5.4.1 | Centralize **all** data-science **models + training information**; **manual** and **inference** labels; automated monitored pipeline; retrain from verified records. |
+| Verification audit | §4.1.7; R2 Q5 | Immutable log: **operator ID**, **timestamp**, **action** per verification decision. |
+| MMI model charts | §4.2.2; R2 | Per-class **precision/recall/F1**, **confusion matrix**, **F1–confidence curve** — **EAL reference output format** (§5.5.3). |
+| Batch → verification | R2 Q5(a) | Nightly batch in Verification Module by **08:00** (hard deadline **noon** §4.5.9); operator reviews **class + confidence**; accept/reject/reclassify. |
+| Label store (tender) | R2 Q5 | Versioned labels (Feature Store + S3 snapshots); Model Registry ↔ dataset snapshot. |
+| Retrain triggers | R2 Q5(c) | **Configurable** verified-label count threshold, **monthly**, **drift alerts**, performance decline, **manual** from ML module. |
+
+**Codebase (interim):** `True Arc` / `No Arc` / `Uncertain` — `app/server/config.ts`. Demo ViViT OHL classes — `docs/models.mdc`. Sample folder names — context only, not contract ground truth.
+
+**OPMS context:** App. B example — excessive electric arc (燃弧时长). OACS classifies ingested alarm media.
+
+---
+
+## 4. ML-module alarm notifications (§3.3.19(c))
+
+Delivered system shall notify via **MMI pop-up** and **email**, including:
+
+| Notification type | Detail |
+|-------------------|--------|
+| True alarm follow-up | Notify users when verified alarm is true. |
+| Outstanding verification | Monthly reminder for unverified alarms. |
+| Location spike | Notify on increased alarm count at a location. |
+| Custom logic | User-defined custom alarms. |
+| Thresholds | User-configurable in MMI. |
+| Location accuracy | Occurrence location in alarm details. |
+| Custom rules (tender) | R2 Q2–Q3 | **Rule Builder**: parameters, **aggregations/expressions**, AND/OR; **preview** on history; **version/restore**; nightly **post-batch** + **on-demand** eval. |
+
+---
+
+## 5. Model design (§4.4)
+
+| Requirement | PS clause | Detail |
+|-------------|-----------|--------|
+| Architecture | §4.4.1 | Optimized **CNN or other**; hyperparameters; minimize false alarms per **Engineer-approved designed metrics**. |
+| Techniques | §4.4.2; R2 | **CNN**, **object detection** (incl. **arc localisation**), single/multi-step (**coarse-to-fine**), **stacking** + **learned VL+IR fusion**. |
+| Design approval | R2 §4.4.1; §4.1.5 | CV **architecture**, algorithm choice (classify/segment/detect), **designed metrics** — Engineer approval at **System Design**. |
+| Evaluation splits | §4.4.3; R2 | **Train / val / test**; **class-stratified**; monitor **per-class F1** during training; must meet §5.5.x. |
+
+---
+
+## 6. Pipeline, training, and algorithms
+
+| Requirement | PS clause | Detail |
+|-------------|-----------|--------|
+| Preprocessing | §4.5.8; R2 | Video → image sets before labelling; frames at **native OPMS frame rate**; IR **thermal calibration**. |
+| Feature engineering | §3.3.19(d), §4.5.8; R2 | **Padding**; augmentation incl. **jitter, crop, noise injection, rotation, colour jitter**. |
+| Algorithms (module) | §3.3.19(d), §4.5.5, §4.5.8 | **Classification**, **semantic segmentation**, **object detection** — minimize OPMS fault alarms. |
+| Auto retrain | §4.5.8, §5.4.1 | Routine update: **retrain from user-verified labels**. |
+| Dashboard analytics | §4.2.1 | F1 curves, confusion matrix, retrain necessity charts, operator labelling activity, exports. |
+
+### §4.5 pipeline (SageMaker-style)
+
+| Subclause | Requirement |
+|-----------|-------------|
+| §4.5.1 | Summary dashboards: defect alarm **counts and trends**. |
+| §4.5.2 | Workflow notifications: follow-up on detected alarms; **outstanding unverified** reminders; notification may attach **data-flow chart**. |
+| §4.5.3 | Training environment: **local workstation + SageMaker**; **Python SDK**; **notebooks**; pipeline **execution history**; **cached** pipeline steps. |
+| §4.5.4 | Processing jobs: feature engineering, **data validation**, model evaluation, **interpretation** in **containers**; custom images; **Spark** / prebuilt distributed processing images. |
+| §4.5.5 | Training jobs: **dockerized** CV training (classification / segmentation / detection). |
+| §4.5.6 | **Model registry**: version management, **approval status**, **CI/CD**; package groups **per line + modality (VL/IR)**. |
+| §4.5.7 | **Endpoints** + **batch transform** (R2): single-record; **VL + IR parallel**; variants/combinations; dataset-scale batch jobs. |
+| §4.5.8–9 | See preprocessing, retrain, and **§6 Batch inference** below. |
+| §4.5.10–11 | See **§8 Monitoring** and **§9 External API**. |
+
+---
+
+## 6a. ML module MMI (training and data IO)
+
+| Capability | PS clause | Detail |
+|------------|-----------|--------|
+| New training job | §4.2.1 | Train new model with **input data configuration**. |
+| Training results | §4.2.1 | Filter/sort training jobs: id/name, **model storage**, creation time, duration, status, **deployment status**; **deploy selected model**. |
+| Training analytics | §4.2.1 | F1 curve, confusion matrix on training-result datasets. |
+| Inference admin | §4.2.1 | One-click and batch inference labelling; historical inference jobs (see §3). |
+| Import / export | §4.2.1, §4.3.2 | Import/export alarms incl. **manual labels**, **inference labels**, and **images**. |
+
+---
+
+## 6b. Data path and downstream integration
+
+| Requirement | PS clause | Detail |
+|-------------|-----------|--------|
+| OPMS → cloud | §4.3.2 (import) | Automatic export of data and video from on-prem OPMS console to **MTR Data Studio AWS S3** data lake. |
+| Processed outputs | §3.3.17 | Integrate **processed alarm results and videos** into **MTR data warehouse**. |
+| Data Studio | §3.1.10, §5.3.3 | Landing-zone AWS account setup; dashboard/analytics compatible with Data Studio (**no negative impact** on existing Data Studio services). |
+| Dashboard platform | R2 §4.2.1 | **Tableau Enterprise**; Employer free-issue **Creator + Explorer** licences. |
+| Cloud-agnostic ML | §5.8.1–§5.8.5 | **Containerized** training/inference; portable cloud/on-prem; **on-prem migration** when Engineer confirms (App. I). |
+
+### Dashboard analytics (ML)
+
+| Capability | PS / tender |
+|------------|-------------|
+| False-alarm probability | §4.3.2 — statistical inference (Engineer-approved method) |
+| Label effort | §4.2.1 — dedicated page; daily/monthly; section/line/track filters |
+| Ground truth vs prediction | §4.2.1 — weekly/monthly predicted vs verified |
+| Retrain signals | §4.2.1 — spark correct/wrong, fault counts, verified-GT % trend |
+| Performance forecast | §4.2.1 — forecast **improve vs decline** from verified-GT % change |
+| Site adjustment | R2 Q4 — maintenance import (file/manual); **before/after arcing KPIs** (% change); chart reference lines; export |
+| FP rate trends | R2 Q5(e) — per line and class |
+
+---
+
+## 7. Batch inference (§4.5.9)
+
+| Step | Requirement |
+|------|-------------|
+| Ingest | Daily full traffic-day data; cut-off **no earlier than 01:00 next day**; **≥ 800** HD clips of **5 s** duration. |
+| Infer | Daily inference on full traffic-day; results in DB **by 08:00** (tender target); **no later than noon** (PS). |
+
+---
+
+## 8. Production monitoring (§4.5.10, §3.3.19(b))
+
+| Monitor | Required |
+|---------|----------|
+| Single model endpoint | Continuous production quality monitoring. |
+| Data quality | e.g. missing data |
+| Model quality metrics | e.g. accuracy monitoring |
+| Bias drift | Outlier / bias drift |
+| Feature attribution drift | Distribution shift |
+| Scheduled jobs | Job monitoring |
+| MMI reporting | Reports, charts, dashboard from data-science / modelling outputs |
+| Eval metrics (tender) | R2 §3.3.19(a) | **Precision, recall, per-class F1** on labelled evaluation set (Model Monitor). |
+
+Scheduled **model retrain** to maintain OACS accuracy (§3.3.19(b)).
+
+---
+
+## 9. External inference API (§4.5.11)
+
+| Requirement | Detail |
+|-------------|--------|
+| Context | OPMS alarm data may be shared; external parties may host ML endpoints. |
+| Contractor | Provide **data connection and API** for external endpoint inference. |
+| OACS | Incorporate external results in **Web UI**; ingest **class, confidence, bounding box** (R2 §4.5.11; RBAC/rate limits as designed). |
+
+---
+
+## 10. Programme (PS §12.1, base scope)
+
+Completion of the whole of the Works: **+ 52 weeks** from LoA.
 
 | Item | Milestone | Weeks from LoA |
 |------|-----------|----------------|
@@ -75,48 +240,62 @@ All dates are **Date for Commencement +** the offset below. Completion of the wh
 | 10 | Test and commissioning specification and record | +50 |
 | 11 | **Completion of the whole of the Works** | **+52** |
 
-Machine-learning deliverables (models, verification record, UAT evidence) align with the later items; **§5.5.6** verification is a acceptance gate, not a separate row in §12.1. Early submissions (e.g. Master Programme **7 days** from commencement, system design **45 days before** development) are listed in PS §13.
+§5.5.6 verification is an acceptance gate alongside later milestones. Early submissions: Master Programme **7 days** from commencement; system design **45 days before** development (§13).
 
 ---
 
-## 4. Operational ML requirements (selected)
+## 11. Contract options (not base TML+TCL unless exercised)
 
-From PS §4.5.9–§4.5.10 (paraphrased; see PDF for exact wording):
-
-- Daily ingestion of a full traffic day’s data (cut-off and volume thresholds stated in PS, including **≥ 800** five-second HD clips per day in §4.5.9).  
-- Daily batch inference with results by **no later than noon the next day**.  
-- Production monitoring: data quality, model accuracy, drift, scheduled jobs.
-
-Round 1/2 Q&A in `docs/tender/` describe Kodifly’s committed batch schedule, retrain triggers, and Tableau dashboard behaviour.
-
----
-
-## 5. Accuracy already achieved in this repository (tender work)
-
-These figures come from **internal training on sample/Label Studio data**. They support the **tender demo** (OHL equipment and clip context). They are **not** spark-classifier results and **do not** satisfy §5.5.3 or §5.5.6 for TML/TCL sign-off.
-
-| Model | Task | Reported metric | Notes |
-|-------|------|-----------------|--------|
-| `yolo-section-insulator` | Bbox: section insulator | mAP50 **0.926** (P 0.914, R 0.887) | 210 train / 52 val images |
-| `yolo-neutral-section-crop` | Bbox: neutral section on crops | mAP50 **0.919** (P 0.887, R 0.894) | 265 train / 66 val crops |
-| `vivit-ohl-v3` | Clip class: Overlap / Phase Break / Section Insulator | Test acc **0.957**, macro-F1 **0.958** (254 clips) | Val acc 0.980 on best run |
-| `vivit-side-v1` | Left vs right camera | Val acc **0.998** | Auxiliary |
-| MiniCPM-V-4.6, LocateAnything-3B | Arc / grounding experiments | Not used for contract metrics | Inference-only; see `docs/models.mdc` |
-
-**No trained production model** in the repository yet reports F1 on the four spark classes or on verification-module acceptance (F1 > 0.95 at 2k alarms/line).
+| Option | PS | ML note |
+|--------|-----|---------|
+| 1 | §3.4.1 | Expand OACS + ML to **Light Rail**. |
+| 2 | §3.4.2 | Expand to **Kwun Tong Line**. |
+| 3 | §3.4.3 | Other lines + migrate existing **East Rail** OACS. |
+| 4 | §3.4.4, §12.5 | **Mast-counting** model — optional; if exercised, design **+4w** … completion **+26w** from option confirmation. |
 
 ---
 
-## 6. Repository layout (ML)
+## 12. Deliverables adjacent to ML (base contract)
 
-- Scripts: `scripts/`  
-- Weights and artefacts: `models/` (gitignored; see `LOCAL-DATA.md`)  
-- OPMS media and `data/curated/labels/`: `data/` (gitignored)  
-- Application inference hooks: `app/server/model.ts`, `app/server/config.ts`  
-- Training inventory and procedures: `docs/models.mdc`  
-- Labelling plan: `docs/tp-sample-identification-plan.mdc`  
+| Item | PS clause | ML relevance |
+|------|-----------|--------------|
+| Plans / manuals / records | §3.3.15 | Training docs, verification record, commissioning evidence. |
+| MTR staff training | §3.3.16; §10 | **≥ 4 h** training; manual covers verification, labelling, ML module (§13 / §10.2 submission timings). |
+| Priced ML work (contract) | Schedule of Prices | TML/TCL: **train/eval/fine-tune**, deploy on satisfactory performance, **continuous-retrain** pipelines. |
+| Tool licences | §3.3.14 | ML libs / cloud tools through **DLP** (2 years). |
+| DLP | §3.3.18 | ML service in scope through **2-year DLP**; Contractor pays **cloud subscription + pay-as-you-go** through DLP. |
+| UAT / T&C | §7.1.1, §7.2.1 | Demonstrate PS **§4–§5** incl. F1 gates, daily inference SLA; witnessed UAT. |
+| Verification record submit | §13 | **Model Verification Record** due **7 days after all UAT** (approval submission). |
 
-**Contract PDFs:** `docs/tender/README.md`  
-**EAL background (non-contract):** `docs/reference/9.5_OHLMonitoring_v4.pdf`  
+---
 
-**Open work items:** `docs/AI/TODO.md`
+## 13. Accuracy in this repo (tender demo — not spark sign-off)
+
+Internal sample / Label Studio training only. **Does not** satisfy §5.5.3 or §5.5.6 for TML/TCL production.
+
+| Model | Task | Metric | Notes |
+|-------|------|--------|--------|
+| `yolo-section-insulator` | Bbox: section insulator | mAP50 **0.926** | 210 train / 52 val |
+| `yolo-neutral-section-crop` | Bbox: neutral section | mAP50 **0.919** | 265 train / 66 val |
+| `vivit-ohl-v3` | Overlap / Phase Break / Section Insulator | val acc **0.980** (current best) | Held-out **0.957 / F1 0.958** = `vivit-ohl-v2` test |
+| `vivit-side-v1` | Left vs right camera | val acc **0.998** | Auxiliary |
+| MiniCPM-V, LocateAnything-3B | Arc / grounding experiments | N/A for contract | `docs/models.mdc` |
+
+No production model here yet reports F1 on the four spark classes or §5.5.6 at 2k alarms/line.
+
+---
+
+## 14. Repo layout (ML)
+
+| Path | Purpose |
+|------|---------|
+| `scripts/` | Training / eval scripts |
+| `models/` | Weights (gitignored; `LOCAL-DATA.md`) |
+| `data/` | OPMS media, `data/curated/labels/` (gitignored) |
+| `app/server/model.ts`, `config.ts` | Inference hooks |
+| `labelstudio/` | Labelling projects |
+| `docs/models.mdc` | Training inventory |
+| `docs/tp-sample-identification-plan.mdc` | Labelling plan |
+| `docs/tender/README.md` | Contract PDF index |
+| `docs/reference/9.5_OHLMonitoring_v4.pdf` | EAL background (non-contract) |
+| `docs/AI/TODO.md` | Numbered work list |
