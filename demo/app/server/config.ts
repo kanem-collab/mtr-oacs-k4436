@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// app/server -> app -> repo root
-export const REPO_ROOT = path.resolve(__dirname, "..", "..");
+// demo/app/server -> demo/app -> demo -> repo root
+export const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
 
 export const DATA_DIR = path.join(REPO_ROOT, "data");
 export const RAW_DIR = path.join(DATA_DIR, "raw");

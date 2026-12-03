@@ -13,4 +13,4 @@ rsync -av gabriel_pc:/home/gabriel/mtr_demo/models/ ./models/
 
 Bulk was synced from `gabriel_pc:/home/gabriel/mtr_demo` on 2026-11-30 and placed under `./data/` and `./models/` after cloning `gc625-kodifly/mtr-oacs-k4436`.
 
-Run the app from `./app/`: `npm install && npm run dev` (see `app/README.md`).
+Run the demo WebMMI from `./demo/app/`: `npm install && npm run dev` (see [`demo/README.md`](demo/README.md)).

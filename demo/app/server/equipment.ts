@@ -25,6 +25,7 @@ class EquipmentManager {
   private nextId = 1;
   private pending = new Map<number, PendingReq>();
   private readyWaiters: Array<() => void> = [];
+  private readyRejectWaiters: Array<(err: Error) => void> = [];
   private stderrTail = "";
   private cleanupRegistered = false;
 
@@ -103,9 +104,23 @@ class EquipmentManager {
       const err = new Error(
         `OHL detector exited (code ${code}). ${this.stderrTail.trim().slice(-300)}`,
       );
-      for (const [, p] of this.pending) p.reject(err);
+      for (const [, p] of this.pending) {
+        try {
+          p.reject(err);
+        } catch {
+          /* keep API up */
+        }
+      }
       this.pending.clear();
+      for (const rej of this.readyRejectWaiters) {
+        try {
+          rej(err);
+        } catch {
+          /* ignore */
+        }
+      }
       this.readyWaiters = [];
+      this.readyRejectWaiters = [];
       this.child = null;
       this.rl = null;
       if (this.state === "loading") {
@@ -181,6 +196,7 @@ class EquipmentManager {
     if (this.state !== "ready") {
       await new Promise<void>((res, rej) => {
         this.readyWaiters.push(res);
+        this.readyRejectWaiters.push(rej);
         const pend = this.pending.get(id);
         if (pend) {
           const origReject = pend.reject;

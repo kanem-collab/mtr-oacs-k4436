@@ -46,6 +46,7 @@ class VlmManager {
   private nextId = 1;
   private pending = new Map<number, PendingReq>();
   private readyWaiters: Array<() => void> = [];
+  private readyRejectWaiters: Array<(err: Error) => void> = [];
   private stderrTail = "";
   private cleanupRegistered = false;
 
@@ -89,11 +90,13 @@ class VlmManager {
     this.registerCleanup();
     this.state = "loading";
     this.error = null;
+    const offline =
+      process.env.ARC_VLM_OFFLINE === "1" || process.env.HF_HUB_OFFLINE === "1";
     const child = spawn(ARC_VLM_PYTHON, [ARC_VLM_SERVER_SCRIPT], {
       cwd: REPO_ROOT,
       env: {
         ...process.env,
-        HF_HUB_OFFLINE: "1",
+        ...(offline ? { HF_HUB_OFFLINE: "1" } : {}),
         PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True",
       },
     });
@@ -113,9 +116,23 @@ class VlmManager {
       const err = new Error(
         `VLM worker exited (code ${code}). ${this.stderrTail.trim().slice(-300)}`,
       );
-      for (const [, p] of this.pending) p.reject(err);
+      for (const [, p] of this.pending) {
+        try {
+          p.reject(err);
+        } catch {
+          /* route must catch; never take down API */
+        }
+      }
       this.pending.clear();
+      for (const rej of this.readyRejectWaiters) {
+        try {
+          rej(err);
+        } catch {
+          /* ignore */
+        }
+      }
       this.readyWaiters = [];
+      this.readyRejectWaiters = [];
       this.child = null;
       this.rl = null;
       if (this.state === "loading") {
@@ -173,6 +190,7 @@ class VlmManager {
     if (this.state === "ready") return;
     await new Promise<void>((res, rej) => {
       this.readyWaiters.push(res);
+      this.readyRejectWaiters.push(rej);
       const pend = this.pending.get(reqId);
       if (pend) {
         const origReject = pend.reject;

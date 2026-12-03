@@ -47,7 +47,7 @@
 ## 5. Deployment and acceptance
 
 5.1. Provide a batch inference job suitable for scheduled runs (see Round 2 Q&A).  
-5.2. Align prediction storage with `app/server` expectations.  
+5.2. Align prediction storage with `demo/app/server` expectations.  
 5.3. Implement retraining on a label-count threshold and on a monthly schedule, as committed in tender Q&A.  
 5.4. Prepare the model verification record: at least two thousand processed alarms per line, F1 > 0.95 under §5.5.6.  
 5.5. Document each release: training data version, metrics, and known failure modes.

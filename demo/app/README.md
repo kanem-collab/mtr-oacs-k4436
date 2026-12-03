@@ -5,12 +5,12 @@ labels and **temporal arc annotations**, and presenting dashboards for false-ala
 reduction and model performance. Built to match the Kodifly Platform design language
 (Ant Design Pro shell, brand `#1677FF`, Plus Jakarta Sans).
 
-See [`../docs/prd.mdc`](../docs/prd.mdc) for the full product requirements.
+See [`../../docs/prd.mdc`](../../docs/prd.mdc) for the full product requirements.
 
 ## Architecture
 
 ```
-app/
+demo/app/
   server/            Express + TypeScript API (catalog, labels, media streaming)
     config.ts        Paths, ports, label vocabulary
     types.ts         Shared types
@@ -47,7 +47,7 @@ via the API, never duplicated.
 ## Setup
 
 ```bash
-# from app/
+# from demo/app/
 npm install
 npm --prefix client install
 

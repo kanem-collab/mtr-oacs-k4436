@@ -25,6 +25,13 @@ import {
 import { vlm } from "./vlm.js";
 import type { ArcSegment, EquipmentDetectionResult, EventView } from "./types.js";
 
+process.on("unhandledRejection", (reason) => {
+  console.error("[oacs] unhandled rejection:", reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[oacs] uncaught exception (server stays up):", err);
+});
+
 store.load();
 console.log(`[oacs] loaded ${store.catalog.size} events`);
 

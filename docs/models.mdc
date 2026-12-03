@@ -244,7 +244,7 @@ whether a visible electric arc occurs in a pantograph clip and roughly when.
 
 **Environment:** `.venv-arc-vlm` (`scripts/setup_arc_vlm.sh`).
 
-**Wiring:** `app/server/vlm.ts` spawns the worker; predictions loaded in `store.ts`.
+**Wiring:** `demo/app/server/vlm.ts` spawns the worker; predictions loaded in `store.ts`.
 
 See also PRD § Model Demo Module.
 
@@ -339,4 +339,4 @@ flowchart TB
 
 - `docs/prd.mdc` — product requirements, VLM demo module, data layout
 - `docs/tp-sample-identification-plan.mdc` — human arc labelling workflow
-- `app/README.md` — demo server and catalog paths
+- `demo/app/README.md` — demo server and catalog paths

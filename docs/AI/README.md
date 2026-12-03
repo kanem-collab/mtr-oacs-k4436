@@ -92,7 +92,7 @@ Further identified classes may include other arc types, duration, and OHL equipm
 | Label store (tender) | R2 Q5 | Versioned labels (Feature Store + S3 snapshots); Model Registry ↔ dataset snapshot. |
 | Retrain triggers | R2 Q5(c) | **Configurable** verified-label count threshold, **monthly**, **drift alerts**, performance decline, **manual** from ML module. |
 
-**Codebase (interim):** `True Arc` / `No Arc` / `Uncertain` — `app/server/config.ts`. Demo ViViT OHL classes — `docs/models.mdc`. Sample folder names — context only, not contract ground truth.
+**Codebase (interim):** `True Arc` / `No Arc` / `Uncertain` — `demo/app/server/config.ts`. Demo ViViT OHL classes — `docs/models.mdc`. Sample folder names — context only, not contract ground truth.
 
 **OPMS context:** App. B example — excessive electric arc (燃弧时长). OACS classifies ingested alarm media.
 
@@ -292,7 +292,7 @@ No production model here yet reports F1 on the four spark classes or §5.5.6 at 
 | `scripts/` | Training / eval scripts |
 | `models/` | Weights (gitignored; `LOCAL-DATA.md`) |
 | `data/` | OPMS media, `data/curated/labels/` (gitignored) |
-| `app/server/model.ts`, `config.ts` | Inference hooks |
+| `demo/app/server/model.ts`, `config.ts` | Inference hooks |
 | `labelstudio/` | Labelling projects |
 | `docs/models.mdc` | Training inventory |
 | `docs/tp-sample-identification-plan.mdc` | Labelling plan |
