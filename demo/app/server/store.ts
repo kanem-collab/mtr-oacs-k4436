@@ -82,7 +82,7 @@ class Store {
     this.loadEquipmentDetections();
   }
 
-  /** (Re)load VLM predictions written by scripts/arc_vlm_batch.py. */
+  /** (Re)load VLM predictions written by ai/scripts/arc_vlm_batch.py. */
   loadPredictions(): void {
     this.predictions.clear();
     for (const row of readJsonl<ModelPrediction & { event_id: string }>(

@@ -356,7 +356,7 @@ The system shall show an alarm/event list with:
 - Comments indicator
 
 The Alarm Queue shall include a **"Run VLM on unverified"** action that triggers the
-MiniCPM-V arc detector (`scripts/arc_vlm_batch.py`) on every `status=unverified`
+MiniCPM-V arc detector (`ai/scripts/arc_vlm_batch.py`) on every `status=unverified`
 event that has playable media. The run executes server-side as a background job;
 the UI shows live progress (processed / total) and refreshes predictions on
 completion. Re-running only analyzes events without a prediction unless an explicit
@@ -434,8 +434,8 @@ UI:
 ### Model Demo Module (VLM arc detector)
 
 The demo uses a vision-language model — **MiniCPM-V-4.6** — as the arc classifier
-(`model_version: minicpm-v-4.6-arc-v1`), wired in via `scripts/arc_vlm.py` /
-`scripts/arc_vlm_batch.py`.
+(`model_version: minicpm-v-4.6-arc-v1`), wired in via `ai/scripts/arc_vlm.py` /
+`ai/scripts/arc_vlm_batch.py`.
 
 How it works:
 
@@ -448,7 +448,7 @@ How it works:
 - Output is a binary **Arc / No Arc** prediction with a confidence, a predicted time,
   and a one-sentence evidence string.
 
-The model runs in an isolated environment created by `scripts/setup_arc_vlm.sh`
+The model runs in an isolated environment created by `ai/scripts/setup_arc_vlm.sh`
 (`.venv-arc-vlm`). The server launches it as a background job from the Alarm Queue.
 
 The UI must present these as model predictions (decision support), not confirmed truth.

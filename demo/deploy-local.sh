@@ -13,17 +13,17 @@ SETUP_ML="${SETUP_ML:-1}"
 if [[ "$SETUP_ML" == "1" ]]; then
   if [[ ! -d "$ROOT/.venv-yolo" ]]; then
     echo "[deploy] YOLO venv ..."
-    bash "$ROOT/scripts/setup_yolo.sh"
+    bash "$ROOT/ai/scripts/setup_yolo.sh"
   fi
   if [[ ! -d "$ROOT/.venv-arc-vlm" ]]; then
     echo "[deploy] Arc VLM venv (GPU, large download) ..."
-    bash "$ROOT/scripts/setup_arc_vlm.sh"
+    bash "$ROOT/ai/scripts/setup_arc_vlm.sh"
   fi
 fi
 
 if [[ ! -f "$ROOT/data/curated/catalog/events.jsonl" ]]; then
   echo "[deploy] building event catalog ..."
-  python3 "$ROOT/scripts/build_event_catalog.py"
+  python3 "$ROOT/ai/scripts/build_event_catalog.py"
 fi
 
 cd "$ROOT/demo/app"

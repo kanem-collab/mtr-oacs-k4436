@@ -26,22 +26,22 @@ export const VLM_MANIFEST_JSON = path.join(LABELS_DIR, "vlm_manifest.json");
 export const EQUIPMENT_DETECTIONS_JSONL = path.join(LABELS_DIR, "equipment_detections.jsonl");
 export const UPLOAD_BATCHES_JSONL = path.join(LABELS_DIR, "upload_batches.jsonl");
 
-export const IMPORTER_SCRIPT = path.join(REPO_ROOT, "scripts", "build_event_catalog.py");
+export const IMPORTER_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "build_event_catalog.py");
 
 // VLM arc detector (MiniCPM-V) wiring. The model runs in its own venv created by
-// scripts/setup_arc_vlm.sh; override with ARC_VLM_PYTHON if it lives elsewhere.
+// ai/scripts/setup_arc_vlm.sh; override with ARC_VLM_PYTHON if it lives elsewhere.
 export const ARC_VLM_PYTHON =
   process.env.ARC_VLM_PYTHON ??
   path.join(REPO_ROOT, ".venv-arc-vlm", "bin", "python");
-export const ARC_VLM_BATCH_SCRIPT = path.join(REPO_ROOT, "scripts", "arc_vlm_batch.py");
+export const ARC_VLM_BATCH_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "arc_vlm_batch.py");
 // Long-lived worker that loads the model once and serves analysis over stdio.
-export const ARC_VLM_SERVER_SCRIPT = path.join(REPO_ROOT, "scripts", "arc_vlm_server.py");
+export const ARC_VLM_SERVER_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "arc_vlm_server.py");
 
 // YOLO section-insulator detector wiring.
 export const OHL_DETECT_PYTHON =
   process.env.OHL_DETECT_PYTHON ??
   path.join(REPO_ROOT, ".venv-yolo", "bin", "python");
-export const OHL_DETECT_SERVER_SCRIPT = path.join(REPO_ROOT, "scripts", "ohl_detect_server.py");
+export const OHL_DETECT_SERVER_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "ohl_detect_server.py");
 export const OHL_SECTION_INSULATOR_WEIGHTS =
   process.env.OHL_SECTION_INSULATOR_WEIGHTS ??
   path.join(REPO_ROOT, "models", "yolo-section-insulator", "best.pt");

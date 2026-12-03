@@ -355,7 +355,7 @@ app.post("/api/events/:id/run-vlm", async (req, res) => {
   if (!view) return res.status(404).json({ error: "not found" });
   if (!vlm.isAvailable()) {
     return res.status(500).json({
-      error: "VLM worker unavailable. Run scripts/setup_arc_vlm.sh first.",
+      error: "VLM worker unavailable. Run ai/scripts/setup_arc_vlm.sh first.",
     });
   }
   try {
@@ -380,7 +380,7 @@ app.post("/api/admin/run-vlm", (req, res) => {
   if (!vlm.isAvailable()) {
     return res.status(500).json({
       ok: false,
-      error: "VLM worker unavailable. Run scripts/setup_arc_vlm.sh first.",
+      error: "VLM worker unavailable. Run ai/scripts/setup_arc_vlm.sh first.",
     });
   }
 
@@ -464,7 +464,7 @@ app.post("/api/events/:id/run-equipment-detection", async (req, res) => {
   if (!view) return res.status(404).json({ error: "not found" });
   if (!equipment.isAvailable()) {
     return res.status(500).json({
-      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
+      error: "OHL detector unavailable. Run ai/scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
     });
   }
   try {
@@ -493,7 +493,7 @@ app.post("/api/admin/run-equipment-detection", (req, res) => {
   if (!equipment.isAvailable()) {
     return res.status(500).json({
       ok: false,
-      error: "OHL detector unavailable. Run scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
+      error: "OHL detector unavailable. Run ai/scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
     });
   }
 

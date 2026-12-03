@@ -52,7 +52,7 @@ npm install
 npm --prefix client install
 
 # build / refresh the event catalog from the raw OPMS tree
-python3 ../scripts/build_event_catalog.py
+python3 ../../ai/scripts/build_event_catalog.py
 ```
 
 ## Run (development)

@@ -4,7 +4,7 @@ export const MODEL_VERSION = "minicpm-v-4.6-arc-v2";
 
 /**
  * Prediction shown before the VLM has analyzed an event. Real predictions are
- * produced by scripts/arc_vlm_batch.py (MiniCPM-V) and loaded from
+ * produced by ai/scripts/arc_vlm_batch.py (MiniCPM-V) and loaded from
  * data/curated/labels/vlm_predictions.jsonl — see store.ts.
  */
 export const NOT_ANALYZED: ModelPrediction = {

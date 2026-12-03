@@ -246,7 +246,7 @@ class VlmManager {
     if (!this.isAvailable()) {
       throw new Error(
         `VLM worker unavailable. Expected python at ${ARC_VLM_PYTHON} ` +
-          `and ${ARC_VLM_SERVER_SCRIPT}. Run scripts/setup_arc_vlm.sh first.`,
+          `and ${ARC_VLM_SERVER_SCRIPT}. Run ai/scripts/setup_arc_vlm.sh first.`,
       );
     }
 

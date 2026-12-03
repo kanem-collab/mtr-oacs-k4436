@@ -22,9 +22,9 @@ yolo*.pt
 tools/ffmpeg
 tools/ffprobe
 *.db
-labelstudio/yolo_ml_backend/tests/*.jpg
-labelstudio/yolo_ml_backend/tests/*.mp4
-labelstudio/yolo_ml_backend/tests/*.pickle
+ai/labelstudio/yolo_ml_backend/tests/*.jpg
+ai/labelstudio/yolo_ml_backend/tests/*.mp4
+ai/labelstudio/yolo_ml_backend/tests/*.pickle
 
 # Local datasets and model artifacts (Gabriel OPMS drop + trained weights — rsync locally)
 data/
