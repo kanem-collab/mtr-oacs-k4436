@@ -1,5 +1,7 @@
 # Internal huddle — 3 Dec 2026, 12:00 HKT
 
+**Purpose:** Align PK/Kane/Hira on 2 Dec submissions, 16 Dec prototype, roles, MTR blockers, and Jira/Drive.
+
 **Attendees (expected):** Hira Khan, Kane, Nafis Ul Islam, Zuha Umar (+ Hassan / PK as needed)  
 **Context:** [#mtr-oacs-k4436](https://kodiflylimited.slack.com/archives/C0CMU5VFRE2) — Saad asked for PK-led delivery, Jira/Drive, and clarity after kick-off (2 Dec thread).
 
@@ -66,5 +68,5 @@
 ## Reference (repo)
 
 - Contract handover: [`docs/contract/programme/handover-2026-11-30.md`](../../contract/programme/handover-2026-11-30.md)
-- Kick-off summary: [`docs/meetings/2026-12-01-kickoff/summary.md`](../2026-12-01-kickoff/summary.md)
+- Kick-off summary: [`../../external/2026-12-01-kickoff/summary.md`](../../external/2026-12-01-kickoff/summary.md)
 - Demo: `demo/app` · ML: `ai/README.md`

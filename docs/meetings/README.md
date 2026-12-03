@@ -1,10 +1,13 @@
-# Meetings (MTR OACS)
+# Meetings
 
-One folder per session: `YYYY-MM-DD-<slug>/` with `summary.md`, optional `minutes/`, optional `transcripts/`.
+MTR OACS meeting notes and agendas. Source thread: [#mtr-oacs-k4436](https://kodiflylimited.slack.com/archives/C0CMU5VFRE2).
 
-Synced from [#mtr-oacs-k4436](https://kodiflylimited.slack.com/archives/C0CMU5VFRE2).
+| Date | Type | Meeting | Purpose | Folder |
+|------|------|---------|---------|--------|
+| 2026-12-01 | External | MTR kick-off (Teams) | Contract scope, early MMI priority, submissions process, contacts, data/API expectations | [`external/2026-12-01-kickoff/`](external/2026-12-01-kickoff/README.md) |
+| 2026-12-03 | Internal | PK delivery huddle (12:00 HKT) | Submissions status, 16 Dec prototype scope, roles (PK/Kane/Hira), MTR blockers, Jira/Drive | [`internal/2026-12-03-huddle/`](internal/2026-12-03-huddle/agenda.md) |
 
-| Date | Slug | Notes |
-|------|------|--------|
-| 2026-12-01 | [`2026-12-01-kickoff/`](2026-12-01-kickoff/README.md) | Contract kick-off with MTR |
-| 2026-12-03 | [`2026-12-03-internal-huddle/`](2026-12-03-internal-huddle/agenda.md) | Internal 12:00 HKT — PK delivery, prototype, submissions |
+**Layout**
+
+- [`external/`](external/) — MTR and other client-facing sessions (minutes, transcripts).
+- [`internal/`](internal/) — Kodifly-only planning and stand-ups (agendas, decisions).

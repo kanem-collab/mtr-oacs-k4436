@@ -1,5 +1,7 @@
 # Kick-off — 1 Dec 2026
 
+**Purpose:** Align on OACS scope, early WebMMI, PS §13 submissions, MTR contacts, and OPMS data/API path.
+
 | | |
 |--|--|
 | **When** | Tue 1 Dec 2026, 16:00–17:00 HKT (Teams) |
