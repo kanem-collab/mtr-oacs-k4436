@@ -1,0 +1,213 @@
+{
+  "deck": "MTR-OACS-kickoff-1Dec2026-v4.pptx",
+  "slide_count": 29,
+  "slides": [
+    {
+      "slide": 1,
+      "media": [
+        "image-1-1.png"
+      ],
+      "speaker_notes": "Thank Wing, Eunice and the MTR team for the award and for setting up today's meeting. Kodifly is glad to be working with MTR again on the overhead line. Today Kodifly sets out the requirements as it reads them, its approach, the organisation on both sides, how we will correspond and report, the programme and the first submissions, and the data the team needs to start this month. The meeting follows MTR's agenda.1"
+    },
+    {
+      "slide": 2,
+      "media": [
+        "image-2-1.png"
+      ],
+      "speaker_notes": "Kodifly has followed MTR's fourteen agenda items. The slide numbers show where each item is covered. MTR leads on its own organisation.2"
+    },
+    {
+      "slide": 3,
+      "media": [
+        "image-3-1.png"
+      ],
+      "speaker_notes": "OPMS films the pantograph and contact wire from the train roof in passenger service and raises alarms for arc duration and high temperature. The built-in OPMS model is proprietary, and the alarms run to hundreds of clips a day, beyond what staff can check by hand. On East Rail Line, MTR Data Studio's classifier showed that from January to March 2025, 13,654 of 29,896 alarms had no visible spark, and of those with a spark, most were normal sparks; 638 were yellow flames. This contract brings the same capability to Tuen Ma Line and Tung Chung Line as a pilot, with options for Light Rail, Kwun Tong Line, migration of the East Rail system and mast counting.3"
+    },
+    {
+      "slide": 4,
+      "media": [
+        "image-4-1.png"
+      ],
+      "speaker_notes": "The PO serves as the Letter of Acceptance. Its Appendix lists the contract documents: the PO, the completed Form of Tender, the completed Schedule of Prices with its preamble, and the original tender documents, which are the Conditions of Contract for IT Projects with the amendments for the Security of Payment Ordinance, and the Particular Specification. PS 1.4.2 sets the order where they differ: the Conditions of Contract prevail over the specification. The next slides summarise what the specification requires.4"
+    },
+    {
+      "slide": 5,
+      "media": [
+        "image-5-1.png"
+      ],
+      "speaker_notes": "PS 3.3.19 requires Kodifly to label the data and train at least two models, one for visible-light and one for infrared footage, with up to 10 identified classes, including different electric arc types and their duration and overhead line equipment, and up to 10 false-positive classes, each tagged with up to 2,000 samples. PS 5.5.5 and Appendix D require the spark class to take account of the overhead line equipment near it, and the system to name the equipment by a rule using the user's mapping table, the landmark and the detected equipment. Alarm details must carry an accurate location. PS 5.5.4 asks the system to use the full source video so that no information is lost through low frame sampling.5"
+    },
+    {
+      "slide": 6,
+      "media": [
+        "image-6-1.png"
+      ],
+      "speaker_notes": "The arc type examples are the East Rail classes from MTR's IRSC 2025 paper. The false alarms are the eight cases in PS Appendix H, which the false-positive classes will start from. The infrared image is a high-temperature alarm from the same paper; it is the only infrared example in the documents Kodifly holds, so infrared footage is the first item in the data request.6"
+    },
+    {
+      "slide": 7,
+      "media": [
+        "image-7-1.png"
+      ],
+      "speaker_notes": "The MMI modules are listed in PS 4.2.1 and their technical requirements in PS 5.2: user login ready within 5 seconds, automatic time-out, access by role, and support for Chrome, Firefox and Edge. The dashboard also forecasts model performance from the change in verified ground truth. The backend requirements are in PS 4.3: secure web, application and database servers, a security module, data import and export including the automatic export script from the OPMS console to MTR's S3 data lake, a dashboard and analytics backend, a configuration module and the API. The notification requirements are in PS 3.3.19 c and 4.5.2.7"
+    },
+    {
+      "slide": 8,
+      "media": [
+        "image-8-1.png"
+      ],
+      "speaker_notes": "PS 5.5.3 publishes East Rail's results: an F1 of 0.91 across the four shared classes at its best confidence threshold, about 0.97 for excessive spark, 0.91 for yellow flame, 0.90 for spark and 0.87 for normal spark. These are scores of a frame-level detector on East Rail's own test set, so Kodifly compares its models with East Rail on that test set and scoring method, which MTR provides. The model verification record compares the model's prediction with the observed video for at least 2,000 random alarms per line, and it is the deployment check; 0.80 is the floor for every class.8"
+    },
+    {
+      "slide": 9,
+      "media": [
+        "image-9-1.png"
+      ],
+      "speaker_notes": "The MTR side follows the Purchase Order and the meeting invitation. On Kodifly's side, Leo Yu is project manager and oversees the project, and Kane Mak runs it day to day and leads quality assurance. Nafis Ul Islam leads the AI and vision work, Sarim Malik the MLOps pipeline, Zuha Umar and Umama Qasim the web application and backend, and Hira Khan coordination and data labelling. Saad Anwel handles commercial and finance matters, including insurance and invoicing, with Andy Huen. Henry Wong advises the team. The key personnel submission due on 2 December follows this chart.9"
+    },
+    {
+      "slide": 10,
+      "media": [
+        "image-10-1.png"
+      ],
+      "speaker_notes": "Kane sends formal letters and submissions to Wing by email after Leo has reviewed them, quoting the contract numbers and the PO. Each submission carries a transmittal that names its item in PS 13. Kane handles day-to-day matters with Wing's team and Data Studio, and Saad handles commercial matters with Andy Huen, as the PO Appendix names him for queries. Reporting is covered under item 11.10"
+    },
+    {
+      "slide": 11,
+      "media": [
+        "image-11-1.png"
+      ],
+      "speaker_notes": "The works safety classification is N/A under PS 8.1. The Quality Plan follows the structure in Appendix E. The Reliability Plan sets out how the system meets the 99% target and the recovery procedure for the defects liability period. The security design follows MTR standard S/CC-tel/DS/16(99), which MTR provides with Appendix G's data interface guide.11"
+    },
+    {
+      "slide": 12,
+      "media": [
+        "image-12-1.png"
+      ],
+      "speaker_notes": "PS 12.7 makes the date of the Letter of Acceptance the date for commencement. The PO serves as the Letter of Acceptance and is dated 25 November 2026, so Kodifly counts every milestone from that date. The PO, which comes first in the contract documents, gives a delivery date of 30 November 2027, six days after completion at 52 weeks, and Kodifly works to that date. The master programme due on 2 December will show the dates by which Kodifly needs information from MTR, as PS 12.8 requires.12"
+    },
+    {
+      "slide": 13,
+      "media": [
+        "image-13-1.png"
+      ],
+      "speaker_notes": "The scope follows sections 3 to 5 of the Particular Specification. A script exports each traffic day's alarm records and video from OPMS into MTR's data lake. Two models, one for visible-light and one for infrared footage, classify up to ten alarm classes and up to ten false-positive classes; Kodifly labels the samples. The machine learning pipeline runs on a local workstation or on SageMaker, with a model registry, data, bias and drift monitoring, and retraining from user-verified labels. The backend holds the database, security, configuration and the alarm rules, and exposes an API with authentication, protection against excessive calls and session timeouts. The web MMI has the verification, dashboard, admin and machine learning modules, with pop-up and email notifications. The system is containerised, so the same system runs on workstations, in the cloud or on an MTR server.13"
+    },
+    {
+      "slide": 14,
+      "media": [
+        "image-14-1.png"
+      ],
+      "speaker_notes": "Appendix D sets the rule: in the East Rail model a spark's class depends only on its size, and a normal spark is a small spark that does not cover the overhead line; in the delivered system the class also depends on the equipment in the picture, so a normal-sized spark near equipment is also a normal spark. MTR's own example on the right shows a spark that East Rail calls Spark and the new model calls NormalSpark. Spark, excessive spark and yellow flame follow the East Rail classes and MTR's examples of them. An alarm with no visible spark is labelled as one of the eight false-alarm cases in Appendix H: tunnel paint or label, ceiling grid, black frame, lighting, star, cloud, sky and building. The equipment types are those in Appendix D and MTR's label table: section insulator, neutral section or phase break, transition element and overlap. Each alarm takes one label, judged from both cameras, and infrared alarms are labelled for the infrared model. Kodifly reuses MTR's verified labels where they exist, and records these rules in the labelling guide.14"
+    },
+    {
+      "slide": 15,
+      "media": [
+        "image-15-1.png"
+      ],
+      "speaker_notes": "Kodifly first tested the simplest approach, finding the arc by brightness. On the 44 alarms it labelled for the July demonstration, the brightest frame fell on the hand-marked arc in only 7 of 19 cases, and at a threshold that finds 90 percent of arcs, 48 of 59 clips without an arc were just as bright: tunnel lights, sky and reflections look like arcs to a brightness measure. So the pipeline uses learned models. Step A takes the alarm record and both clips, with the alarm time and the OPMS snapshot as the anchor. Step B runs a small arc detector on every frame of both clips, about 250 frames per alarm, and turns its scores into the arc's start, end and peak; scoring every frame is how the system avoids the loss of information from sampled images that PS 5.5.4 warns about. Step C runs the RF-DETR detector with a DINOv2 backbone on the top frames to measure the arc and find the overhead line equipment beside it. Step D runs a video classifier on the whole clip for the arc type and the false-alarm class; a clip classifier of this type separated three equipment classes with a macro F1 of 0.96 on 254 test clips in the July demonstration. Step E fuses the results, applies the Appendix D rule, takes the duration from the OPMS record and names the equipment and location from the mapping table. One set of models serves visible-light footage and one infrared.15"
+    },
+    {
+      "slide": 16,
+      "media": [
+        "image-16-1.png"
+      ],
+      "speaker_notes": "Each model is trained on MTR footage split by date and location rather than at random, so no section or night appears in both training and test data, and a fixed test set is kept for every model version, with East Rail's test set used for the comparison under PS 5.5.3. The detector starts from the boxes Kodifly already holds, about 260 section insulator and 330 neutral section boxes from the demonstration test, and adds arc boxes on the peak frames. The arc timeline model learns from frames inside and outside the hand-marked arcs. The clip classifier learns one label per alarm, with rare classes such as yellow flame oversampled. Augmentation follows PS 4.5.8: padding to keep the frame's proportions, and changes of brightness, exposure and blur for tunnel and open sections. Every model is measured by F1 per class at alarm level, using the PS 5.5.2 definitions, with the confusion matrix and F1-confidence curve that the ML module shows. If a class misses its target, Kodifly adds a second detector, D-FINE or YOLO26, and fuses the two. The infrared models follow the same recipe on MTR's infrared clips, with classes to the agreed definitions.16"
+    },
+    {
+      "slide": 17,
+      "media": [
+        "image-17-1.png"
+      ],
+      "speaker_notes": "For the demonstration test on 2 July, Kodifly built a review app on the OPMS sample MTR provided: 1,702 alarm events from Tuen Ma Line, with left and right clips. The app has a dashboard, an alarm queue, a verification page, a model performance page and an admin page. The equipment detectors reached a mean average precision at 0.5 overlap of 0.93 for section insulators and 0.92 for neutral sections on held-out frames, and a clip classifier separated overlap, phase break and section insulator with a macro F1 of 0.96 on 254 test clips. The team is rebuilding the app to the Particular Specification now, and Kodifly submits it as the prototype on 16 December.17"
+    },
+    {
+      "slide": 18,
+      "media": [
+        "image-18-1.png",
+        "image-18-2.gif"
+      ],
+      "speaker_notes": "This is the verification module in PS 4.2.1, shown with real data: the alarms are from MTR's tender sample, the arc labels and arc segments were marked by a Kodifly engineer, and the equipment confidences are from the July demonstration detector. Alarm 501540 opens with the left camera frame at the arc, the arc box and the section insulator box, the arc segment of 2.33 to 2.48 seconds and its duration of 151 milliseconds; the reviewer confirms it. In the delivered system the class is the model's spark type, and staff confirm or correct it.18"
+    },
+    {
+      "slide": 19,
+      "media": [
+        "image-19-1.png",
+        "image-19-2.gif"
+      ],
+      "speaker_notes": "This is the dashboard module in PS 4.2.1, built into the web application and shown with MTR's sample: 999 alarm events at overlaps, 461 at neutral sections and 242 at section insulators, by month where the sample is dated, and the durations of the 19 arcs marked by hand. Opening the longest arc shows its frame. In the delivered system the same charts show the model's classes, and the maintenance view compares arcing before and after imported maintenance dates.19"
+    },
+    {
+      "slide": 20,
+      "media": [
+        "image-20-1.png"
+      ],
+      "speaker_notes": "PS 3.3.19 c requires users to set custom alarms on their own logic and thresholds in the MMI, and PS 4.2.1 requires a comparison of results before and after site adjustments. In its Round 2 and Round 3 replies Kodifly described how. Each night after the batch inference, the rule engine evaluates the users' rules on the classified alarms in the database: a parameter such as arcing count or duration, an aggregation, a window in days, weeks or calendar months that moves forward automatically, and a multiple or threshold; when a rule triggers, the system sends a pop-up and an email. Users can change any number in a rule in place, every change is versioned, and a preview shows when the amended rule would have triggered on past alarms before it goes live. For the before-and-after view, users import maintenance dates from CSV or XLSX, and the dashboard in the web MMI compares arcing on the chosen equipment before and after each date. These are application features; they need no separate model.20"
+    },
+    {
+      "slide": 21,
+      "media": [
+        "image-21-1.png",
+        "image-21-2.gif"
+      ],
+      "speaker_notes": "This meets PS 3.3.19 c in the form MTR asked about in Rounds 2 and 3: a parameter, a moving window and a multiple of the previous window, each editable, previewed on past alarms before the rule goes live. The preview here runs on the monthly counts in MTR's sample: the window from October to December 2025 has 915 alarm events against 739 for September to November, a ratio of 1.24, so the rule triggers at 1.2 times and not at 1.5 times. The rules themselves are examples.21"
+    },
+    {
+      "slide": 22,
+      "media": [
+        "image-22-1.png",
+        "image-22-2.gif"
+      ],
+      "speaker_notes": "These are the measured results of the July demonstration models: the section insulator detector reached precision 0.914, recall 0.887 and mAP50 0.926 on 52 validation frames; the neutral section detector precision 0.887, recall 0.894 and mAP50 0.919 on 66 validation crops; the clip classifier separated overlap, phase break and section insulator with a macro F1 of 0.958 and accuracy of 0.957 on 254 test clips. The ML module in PS 4.2.1 reports every new model the same way, with F1 by class, the F1 curve and the confusion matrix.22"
+    },
+    {
+      "slide": 23,
+      "media": [
+        "image-23-1.png"
+      ],
+      "speaker_notes": "The dates for the first submissions follow from commencement on 25 November. PS 13 asks for the system design 45 days, and the prototype 15 days, before design and development start, while PS 12.1 requires the TML system design to be complete four weeks after commencement. The two cannot both be met, PS 13 also puts the system design before the prototype. Kodifly submits the prototype on 16 December, built on the review app from the July demonstration test, and the system design on 23 December as the PS 12.1 milestone, and development starts on the Engineer's comments.23"
+    },
+    {
+      "slide": 24,
+      "media": [
+        "image-24-1.png"
+      ],
+      "speaker_notes": "These are the remaining submissions in PS 13 and PS 11.1. Their dates follow from the UAT, training and T&C dates, which Kodifly sets in the master programme for the Engineer's approval. The specification gives different dates for the manuals: PS 12.1 puts the operation manual at week 48, PS 13 asks for the O&M manual 7 days after completion of T&C, and PS 10 asks for the training and O&M manuals 14 days after T&C. Kodifly sets one date for each in the master programme.24"
+    },
+    {
+      "slide": 25,
+      "media": [
+        "image-25-1.png"
+      ],
+      "speaker_notes": "From the tender stage Kodifly holds MTR's sample of 1,702 Tuen Ma Line alarm events from September 2025 to February 2026, each with left and right clips, grouped by equipment: 999 at overlaps, 461 at neutral sections and 242 at section insulators. The sample has no spark-type labels, no infrared footage and no Tung Chung Line footage, and it was chosen by equipment, so it does not show the real alarm rate. The first two items let modelling and labelling start; the standards and the Appendix I specification are referred to in the Particular Specification but were not in the tender documents, and the system design due on 23 December depends on them.25"
+    },
+    {
+      "slide": 26,
+      "media": [
+        "image-26-1.png"
+      ],
+      "speaker_notes": "The pipeline must run on local workstations as well as SageMaker (PS 4.5.3), and PS 3.1.12 requires the production system to be on MTR Data Studio's platform before completion of the project. Kodifly develops, trains and tests on its own workstations, and moves production to MTR's platform as the final step. MTR's OPMS data is held at Kodifly under the handling MTR sets. The dashboard is part of the web MMI, built with open-source charts: one application and one login for users, with no licences or separate server. The Tableau licences in PS 3.2.3 apply only if Tableau is used. If the Engineer confirms the on-premises option in PS 5.8.5, the same containers move to the MTR server.26"
+    },
+    {
+      "slide": 27,
+      "media": [
+        "image-27-1.png"
+      ],
+      "speaker_notes": "PS 11.2 asks for a monthly progress meeting with the Engineer and a monthly contract status report on the status of the Works and any problems. The works are software, so the plant and labour return is part of that report. The rolling programmes come from PS 12 and 13.27"
+    },
+    {
+      "slide": 28,
+      "media": [
+        "image-28-1.png"
+      ],
+      "speaker_notes": "The contract is a lump sum under the Purchase Order, the Form of Tender, the Schedule of Prices, the Conditions of Contract for IT Projects and the Particular Specification, and Kodifly declared full compliance with no deviations. Under the Schedule of Prices preamble, Schedule A items may be certified for interim payment as Kodifly substantiates them. Kodifly will send its bank details before the first invoice. The employees' compensation policy names MTR as an insured party with endorsements W204 and W348. Saad Anwel handles these matters with Andy Huen. The four options, Light Rail, Kwun Tong Line, migration of the East Rail system and mast counting, can be exercised within 52 weeks of the award.28"
+    },
+    {
+      "slide": 29,
+      "media": [
+        "image-29-1.png"
+      ],
+      "speaker_notes": "Kodifly counts from commencement on 25 November 2026 and works to the PO delivery date of 30 November 2027. The prototype follows on 16 December and the system design on 23 December. Kane works with Data Studio on the class definitions and with MTR's OPMS team on the data. Kane is the day-to-day contact, and Leo oversees the project.29"
+    }
+  ]
+}

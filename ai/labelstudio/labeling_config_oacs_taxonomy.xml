@@ -1,0 +1,35 @@
+<View>
+  <Header value="OACS taxonomy v0 — one primary class per clip (identified OR false-positive)"/>
+  <Image name="image" value="$image" zoom="true" zoomControl="true" rotateControl="true"/>
+  <Video name="video" value="$video" sync="image" frameRate="25.0" timelineHeight="120" hotkey="space"/>
+  <Text name="event_id" value="$event_id" editable="false"/>
+  <Text name="notes" value="Annotator notes" editable="true"/>
+  <Choices name="identified" toName="image" choice="single" visibleWhen="choice-selected" whenTagName="polarity" whenChoiceValue="identified">
+    <Choice value="Normal spark" hotkey="1"/>
+    <Choice value="Spark" hotkey="2"/>
+    <Choice value="Excessive spark" hotkey="3"/>
+    <Choice value="Yellow flame" hotkey="4"/>
+    <Choice value="Section insulator" hotkey="5"/>
+    <Choice value="Overlap" hotkey="6"/>
+    <Choice value="Phase break (neutral section)" hotkey="7"/>
+    <Choice value="Arc — short duration" hotkey="8"/>
+    <Choice value="Arc — long duration" hotkey="9"/>
+    <Choice value="Arc — other" hotkey="0"/>
+  </Choices>
+  <Choices name="false_positive" toName="image" choice="single" visibleWhen="choice-selected" whenTagName="polarity" whenChoiceValue="false_positive">
+    <Choice value="Tunnel paint / label"/>
+    <Choice value="Ceiling grid"/>
+    <Choice value="Black"/>
+    <Choice value="Lighting"/>
+    <Choice value="Star"/>
+    <Choice value="Cloud"/>
+    <Choice value="Sky"/>
+    <Choice value="Building"/>
+    <Choice value="Glare / reflection"/>
+    <Choice value="Other false positive"/>
+  </Choices>
+  <Choices name="polarity" toName="image" choice="single" required="true">
+    <Choice value="identified" alias="True arc / identified class"/>
+    <Choice value="false_positive" alias="False-positive class (App. H)"/>
+  </Choices>
+</View>

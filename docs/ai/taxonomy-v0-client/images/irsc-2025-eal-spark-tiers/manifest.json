@@ -1,0 +1,19 @@
+{
+  "source_pdf": "docs/reference/9.5_OHLMonitoring_v4.pdf",
+  "irsc_paper": "Image Analytics for Efficient Overhead Line Monitoring (IRSC 2025)",
+  "pdf_page": 10,
+  "pdfimages_num_range": [57, 58, 59, 60],
+  "label_order_on_page": [
+    "Normal Spark",
+    "Spark",
+    "Excessive Spark",
+    "Yellow Flame"
+  ],
+  "extracted_files": {
+    "normal-spark.jpg": "spark-001.jpg",
+    "spark.jpg": "spark-002.jpg",
+    "excessive-spark.jpg": "spark-003.jpg",
+    "yellow-flame.jpg": "spark-004.jpg"
+  },
+  "regenerate": "pdfimages -f 10 -l 10 -j docs/reference/9.5_OHLMonitoring_v4.pdf docs/ai/taxonomy-v0-client/images/irsc-2025-eal-spark-tiers/spark"
+}

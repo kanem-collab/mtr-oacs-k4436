@@ -1,6 +1,6 @@
 # Internal huddle — 3 Dec 2026, 12:00 HKT
 
-**Purpose:** Align on submissions, 16 Dec prototype, data/labelling, WebMMI path, OPMS API chase, Jira/Drive access.
+**Purpose:** Submissions, 16 Dec demo, AI model classes taxonomy, WebMMI work, OPMS/samples chase, Jira/Drive.
 
 | | |
 |--|--|
@@ -12,5 +12,6 @@
 | Path | Description |
 |------|-------------|
 | [`agenda.md`](agenda.md) | Pre-meeting agenda and source appendix |
+| [`docs/sprints/2026-12-03-system-prototype.md`](../../../sprints/2026-12-03-system-prototype.md) | Sprint plan — **internal freeze 11 Dec**; MTR demo **16 Dec** |
 | [`meeting_summary.md`](meeting_summary.md) | Slack Huddle AI notes (verbatim) |
 | [`transcripts/english.md`](transcripts/english.md) | Slack huddle auto-transcript (verbatim) |

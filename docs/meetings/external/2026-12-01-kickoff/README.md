@@ -16,3 +16,4 @@
 | [`summary.md`](summary.md) | Structured meeting note (actions, MTR guidance) |
 | [`minutes/`](minutes/) | Formal Word minutes |
 | [`transcripts/`](transcripts/) | English and Cantonese transcripts (from Nafis recording) |
+| [`presentation/`](presentation/) | Kick-off deck (v4), extracted media, slide manifest |

@@ -11,3 +11,4 @@ MTR OACS meeting notes and agendas. Source thread: [#mtr-oacs-k4436](https://kod
 
 - [`external/`](external/) — MTR and other client-facing sessions (minutes, transcripts).
 - [`internal/`](internal/) — Kodifly-only planning and stand-ups (agendas, decisions).
+- [`../sprints/`](../sprints/) — Sprint plans (epics, tickets, dependencies).

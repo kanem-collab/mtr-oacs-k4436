@@ -11,6 +11,9 @@ ai/
 
 Working taxonomy below until Employer / Engineer approval of design and submissions (§4.1.1, §4.1.2, §13). PS §3.3.19: **≤10 identified data classes**, **≤10 false-positive classes**.
 
+**Class definitions draft (PDF):** [docs/ai/taxonomy-v0-client/oacs-ai-taxonomy-v0-client-report.pdf](../docs/ai/taxonomy-v0-client/oacs-ai-taxonomy-v0-client-report.pdf) — regen: `python ai/scripts/build_taxonomy_client_pack.py`. Pack index: [docs/ai/taxonomy-v0-client/README.md](../docs/ai/taxonomy-v0-client/README.md). Images: [docs/ai/taxonomy-v0-client/images/](../docs/ai/taxonomy-v0-client/images/).  
+**Constants:** `ai/oacs_taxonomy.py` · **Label Studio:** `ai/labelstudio/labeling_config_oacs_taxonomy.xml` · **Example picker:** `python ai/scripts/select_taxonomy_examples.py`
+
 ---
 
 ## Identified data classes (10)
@@ -26,7 +29,7 @@ Working taxonomy below until Employer / Engineer approval of design and submissi
 | 7 | Phase break (neutral section) | App. D, §5.5.5 |
 | 8 | Arc — short duration | §3.3.19 — confirm 燃弧时长 with MTR |
 | 9 | Arc — long duration | §3.3.19 |
-| 10 | Other arc type (TBD) | §3.3.19 |
+| 10 | Arc — other | §3.3.19 — catch-all; Employer may rename |
 
 ## False-positive classes (10)
 
@@ -40,8 +43,8 @@ Working taxonomy below until Employer / Engineer approval of design and submissi
 | 6 | Cloud | App. H |
 | 7 | Sky | App. H |
 | 8 | Building | App. H |
-| 9 | TBD | Employer |
-| 10 | TBD | Employer |
+| 9 | Glare / reflection | Kodifly v0 — Employer may rename |
+| 10 | Other false positive | Kodifly v0 catch-all — Employer may rename |
 
 Further identified classes may include other arc types, duration, and OHL equipment within the cap (§3.3.19). FP names are partly illustrative (App. H); names and approval sit with Employer and the verification workflow.
 
@@ -304,5 +307,5 @@ No production model here yet reports F1 on the four spark classes or §5.5.6 at 
 | `ai/models.mdc` | Training inventory |
 | `ai/tp-sample-identification-plan.mdc` | Labelling plan |
 | `docs/tender/README.md` | Contract PDF index |
-| `docs/reference/9.5_OHLMonitoring_v4.pdf` | EAL background (non-contract) |
+| [docs/reference/9.5_OHLMonitoring_v4.pdf](../docs/reference/9.5_OHLMonitoring_v4.pdf) | EAL background (non-contract) — OPMS + OACS IRSC |
 | `ai/TODO.md` | Numbered work list |
