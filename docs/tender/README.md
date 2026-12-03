@@ -1,6 +1,10 @@
 # Tender documents (Q115388)
 
-Source: [#mtr-oacs-k4436](https://kodiflylimited.slack.com/archives/C0CMU5VFRE2) — Henry Wong, “Tender and contract documents” (Nov 2026).
+Source: [#mtr-oacs-k4436](https://kodiflylimited.slack.com/archives/C0CMU5VFRE2) — Henry Wong, “Tender and contract documents” (Nov 2026).  
+Local copy refreshed from Slack **3 Dec 2026**.
+
+**Programme handover:** [`../contract/programme/handover-2026-11-30.md`](../contract/programme/handover-2026-11-30.md)  
+**Kick-off (1 Dec):** [`../meetings/2026-12-01-kickoff/`](../meetings/2026-12-01-kickoff/README.md)
 
 | File | Description |
 |------|-------------|
