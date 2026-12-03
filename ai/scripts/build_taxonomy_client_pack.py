@@ -15,10 +15,10 @@ import numpy as np
 from PIL import Image
 
 REPO = Path(__file__).resolve().parents[2]
-OUT_DIR = REPO / "docs" / "ai" / "taxonomy-v0-client" / "images"
-APH_SRC = REPO / "docs" / "ai" / "taxonomy-v0-client" / "images" / "appendix-h-source"
+OUT_DIR = REPO / "docs" / "ai" / "taxonomy" / "images"
+APH_SRC = REPO / "docs" / "ai" / "taxonomy" / "images" / "appendix-h-source"
 # Visually verified warm EAL still — TCL roof VL has no yellow flame in human arc set
-IRSC_TIER_DIR = REPO / "docs" / "ai" / "taxonomy-v0-client" / "images" / "irsc-2025-eal-spark-tiers"
+IRSC_TIER_DIR = REPO / "docs" / "ai" / "taxonomy" / "images" / "irsc-2025-eal-spark-tiers"
 NORMAL_SPARK_IRSC = IRSC_TIER_DIR / "spark-001.jpg"
 YELLOW_FLAME_IRSC = IRSC_TIER_DIR / "spark-004.jpg"
 IRSC_STILL_BY_OUTFILE: dict[str, Path] = {
@@ -31,7 +31,7 @@ PRODUCT_AI_MD = PRODUCT_AI_DIR / "oacs-ai-taxonomy-v0-client-report.md"
 PRODUCT_AI_IMG = PRODUCT_AI_DIR / "images"
 PRODUCT_AI_PDF_SCRIPT = PRODUCT_AI_ROOT / "scripts" / "md-to-pdf.py"
 PRODUCT_AI_PDF = PRODUCT_AI_DIR / "reports" / "oacs-ai-taxonomy-v0-client-report.pdf"
-REPO_CLIENT_DIR = REPO / "docs" / "ai" / "taxonomy-v0-client"
+REPO_CLIENT_DIR = REPO / "docs" / "ai" / "taxonomy"
 REPO_CLIENT_PDF = REPO_CLIENT_DIR / "oacs-ai-taxonomy-v0-client-report.pdf"
 REPO_CLIENT_MD = REPO_CLIENT_DIR / "oacs-ai-taxonomy-v0-client-report.md"
 PS_PDF = REPO / "docs" / "tender" / "particular_specification_for_q115388.pdf"

@@ -15,5 +15,5 @@
     "excessive-spark.jpg": "spark-003.jpg",
     "yellow-flame.jpg": "spark-004.jpg"
   },
-  "regenerate": "pdfimages -f 10 -l 10 -j docs/reference/9.5_OHLMonitoring_v4.pdf docs/ai/taxonomy-v0-client/images/irsc-2025-eal-spark-tiers/spark"
+  "regenerate": "pdfimages -f 10 -l 10 -j docs/reference/9.5_OHLMonitoring_v4.pdf docs/ai/taxonomy/images/irsc-2025-eal-spark-tiers/spark"
 }

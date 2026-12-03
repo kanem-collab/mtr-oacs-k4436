@@ -11,7 +11,7 @@ ai/
 
 Working taxonomy below until Employer / Engineer approval of design and submissions (§4.1.1, §4.1.2, §13). PS §3.3.19: **≤10 identified data classes**, **≤10 false-positive classes**.
 
-**Class definitions draft (PDF):** [docs/ai/taxonomy-v0-client/oacs-ai-taxonomy-v0-client-report.pdf](../docs/ai/taxonomy-v0-client/oacs-ai-taxonomy-v0-client-report.pdf) — regen: `python ai/scripts/build_taxonomy_client_pack.py`. Pack index: [docs/ai/taxonomy-v0-client/README.md](../docs/ai/taxonomy-v0-client/README.md). Images: [docs/ai/taxonomy-v0-client/images/](../docs/ai/taxonomy-v0-client/images/).  
+**Class definitions draft (PDF):** [docs/ai/taxonomy/oacs-ai-taxonomy-v0-client-report.pdf](../docs/ai/taxonomy/oacs-ai-taxonomy-v0-client-report.pdf) — regen: `python ai/scripts/build_taxonomy_client_pack.py`. Pack index: [docs/ai/taxonomy/README.md](../docs/ai/taxonomy/README.md). Images: [docs/ai/taxonomy/images/](../docs/ai/taxonomy/images/).  
 **Constants:** `ai/oacs_taxonomy.py` · **Label Studio:** `ai/labelstudio/labeling_config_oacs_taxonomy.xml` · **Example picker:** `python ai/scripts/select_taxonomy_examples.py`
 
 ---
