@@ -1,0 +1,102 @@
+Issue: 2                                                            T&ESD/OIH/ODS/K4436&C6067/05
+                                    Provision of Overhead Line Alarm Classification System and Dashboard
+                                                                                          for TML & TCL
+Rev.:   1    : 24/10/2025                                                          Particular Specification
+
+
+13.     SUBMISSIONS
+
+        The Contractor shall note that, except for those listed in the following table or specified
+        otherwise, all submission requirements as described in the General Specification for E&M
+        Works shall not apply.
+
+            Submission             Submission Date                                      Type of Review
+                                   7 days after Commencement of the
+            Key Personnel                                                               Approval
+                                   Works
+            Contractor’s Master    7 days from Commencement of the
+                                                                                        Approval
+            Programme              Works
+            Contractor’s 4 Week
+                                   Weekly                                               Information
+            Rolling Programme
+            Schedule of            7 days from Commencement of the
+                                                                                        Comment
+            Submission             Works
+                                   14 days from Commencement of the
+            Safety Plan                                                                 Approval
+                                   Works
+                                   14 days from Commencement of the
+            Quality Plan                                                                Approval
+                                   Works
+                                   14 days from Commencement of the
+            Reliability Plan                                                            Approval
+                                   Works
+                                   15 days before the commencement of the
+            System Prototype       design and development for the Delivered             Approval
+                                   System
+                                   45 days before the commencement of the
+            System Design          design and development for the Delivered             Approval
+                                   System
+            Software Release Note 7 days after software changes                         Information
+                                  28 days before the Commencement
+            UAT Plan              of the first User Acceptance Test to                  Approval
+                                  be conducted
+                                  14 days before the Commencement
+            UAT Specification     of the first User Acceptance Test to                  Approval
+                                  be conducted
+            UAT Record            7 days after each of UAT                              Approval
+            Model Verification
+                                  7 days after all UAT conducted                        Approval
+            Record
+                                   8 weeks before Commencement of
+            Training Plan                                                               Approval
+                                   training
+                                   14 days before Commencement of
+            Training Manual                                                             Approval
+                                   training
+                                   14 days before the Commencement of the
+            T&C Plan                                                                    Approval
+                                   commissioning for the Works
+                                   7 days after each of Off-site Test and
+            T&C Records                                                                 Approval
+                                   Commissioning
+                                                   40
+Issue: 2                                                         T&ESD/OIH/ODS/K4436&C6067/05
+                                 Provision of Overhead Line Alarm Classification System and Dashboard
+                                                                                       for TML & TCL
+Rev.:   1    : 24/10/2025                                                       Particular Specification
+
+            Source Code          7 days after the Completion of T&C                  Approval
+            Operations and
+                                 7 days after the Completion of T&C                  Approval
+            Maintenance Manual
+
+
+
+
+                                                41
+Issue: 2                                                          T&ESD/OIH/ODS/K4436&C6067/05
+                                  Provision of Overhead Line Alarm Classification System and Dashboard
+                                                                                        for TML & TCL
+Rev.:   1   : 24/10/2025                                                         Particular Specification
+
+
+14.     LIST OF APPENDICES
+
+        Appendix A         Contractor fitness for duty management
+        Appendix B         Examples of False Alarms from OPMS
+        Appendix C         Web-based user Interface example
+        Appendix D         Spark Type Example
+        Appendix E         Software quality plan requirement
+        Appendix F         Design Standard – Network Security for Operating Railway Data
+                           Networks and Systems
+        Appendix G         Design Guide for Data Interface with Data Studio
+        Appendix H         False Positive Cases Example
+        Appendix I         Hardware Specification
+
+
+
+
+                                                 42
+
