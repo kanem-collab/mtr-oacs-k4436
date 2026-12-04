@@ -126,37 +126,39 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
 
 The delivered system extends the demo app rather than replacing it: the model worker runs batch per alarm and writes one layered record, the MMI is the demo's screens grown up, and Label Studio plus the training service close the loop.
 
+The architecture is two flows of different shape, so it is drawn as two top-down diagrams: the per-alarm path is a straight line, and the training loop is a cycle.
+
+**Per-alarm path, top to bottom:**
+
 ```mermaid
 flowchart TD
-  OPMS["OPMS alarms via API"] --> STORE["Alarm database<br/>one row per alarm"]
-  STORE --> WORKER["Model worker<br/>batch per alarm"]
-
-  subgraph inference["Per-alarm inference"]
-    SPARK["Spark detector<br/>scores every frame of both cameras"]
-    SPARK -->|"arc found"| DUR["Hysteresis<br/>start, end, duration band"]
-    SPARK -->|"no arc"| FP["False-alarm clip classifier<br/>low confidence routes to Other"]
-    DUR --> SEV["Severity classifier<br/>tier from the peak frame"]
-    DUR --> EQ["Structure detector<br/>insulator + neutral section boxes"]
-    DUR --> CTX["Clip context classifier<br/>overlap"]
-  end
-
-  SEV --> REC["Alarm record, one row per alarm<br/>spark type + duration + equipment layers<br/>when arc present<br/>false-alarm class when not"]
-  DUR --> REC
+  OPMS["OPMS alarms via API"] --> DB["Alarm database<br/>one row per alarm"]
+  DB --> SPARK["Spark detector<br/>scores every frame of both cameras"]
+  SPARK -->|"arc found"| DUR["Hysteresis<br/>start, end, duration band"]
+  SPARK -->|"no arc"| FPC["False-alarm clip classifier"]
+  DUR --> SEV["Severity classifier<br/>spark type from the peak frame"]
+  DUR --> EQ["Structure detector<br/>insulator + neutral section"]
+  DUR --> CTX["Clip context classifier<br/>overlap"]
+  DUR --> REC["Alarm record<br/>type + duration + equipment"]
+  SEV --> REC
   EQ --> REC
   CTX --> REC
-  FP --> REC
+  FPC -->|"false-alarm class"| REC
+  REC --> MMI["MMI<br/>reviewer confirms or corrects each layer"]
+```
 
-  WORKER -->|"predictions as pre-labels"| LS["Label Studio<br/>annotation projects for boxes, tiers,<br/>FP classes"]
-  STORE --> VLM["VLM, offline parallel pass<br/>never writes the alarm record"]
-  VLM -->|"disagreements queue first"| LS
-  LS -->|"verified annotations"| LABELS["Label database<br/>reviewer-verified labels, the only truth"]
+**Training loop, one cycle with one return edge:**
 
-  REC --> MMI["MMI<br/>queue, verification, dashboard<br/>reviewer confirms or corrects each layer"]
-  MMI --> LABELS
-  LABELS --> TRAIN["Training service<br/>four triggers: label count, monthly, drift, manual"]
-  TRAIN --> GATE["Per-class F1 gate<br/>no regression vs in-service model"]
+```mermaid
+flowchart TD
+  MMI2["MMI confirmations<br/>arc yes/no, arc spans"] --> LDB["Label database<br/>verified labels only"]
+  WKR["Model worker predictions<br/>sent as pre-labels"] --> LS["Label Studio<br/>boxes, tiers, FP classes"]
+  VLM["VLM, offline parallel pass<br/>never writes the alarm record"] -->|"disagreements queue first"| LS
+  LS -->|"verified annotations"| LDB
+  LDB --> TRN["Training service<br/>four triggers: label count, monthly, drift, manual"]
+  TRN --> GATE["Per-class F1 gate<br/>no regression vs in-service model"]
   GATE --> REG["Model registry, blue-green deploy<br/>one-click rollback"]
-  REG --> WORKER
+  REG -->|"new version"| WKR
 ```
 
 **Components:**
