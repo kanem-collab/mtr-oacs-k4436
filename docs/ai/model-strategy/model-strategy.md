@@ -147,18 +147,15 @@ flowchart TD
   REC --> MMI["MMI<br/>reviewer confirms or corrects each layer"]
 ```
 
-**Training loop, one cycle with one return edge:**
+**Training loop, one column with one return edge:**
 
 ```mermaid
 flowchart TD
-  MMI2["MMI confirmations<br/>arc yes/no, arc spans"] --> LDB["Label database<br/>verified labels only"]
-  WKR["Model worker predictions<br/>sent as pre-labels"] --> LS["Label Studio<br/>boxes, tiers, FP classes"]
-  VLM["VLM, offline parallel pass<br/>never writes the alarm record"] -->|"disagreements queue first"| LS
-  LS -->|"verified annotations"| LDB
-  LDB --> TRN["Training service<br/>four triggers: label count, monthly, drift, manual"]
-  TRN --> GATE["Per-class F1 gate<br/>no regression vs in-service model"]
-  GATE --> REG["Model registry, blue-green deploy<br/>one-click rollback"]
-  REG -->|"new version"| WKR
+  LDB["Label database<br/>verified labels only<br/>from MMI confirmations and Label Studio"] --> TRN["Retraining job<br/>exports verified labels, runs the training scripts<br/>trigger: label count, monthly, drift, or manual"]
+  TRN --> GATE["Gate<br/>per-class F1 on held-out data<br/>no regression vs in-service model"]
+  GATE --> REG["Registry, blue-green deploy<br/>one-click rollback"]
+  REG --> WKR["Model worker<br/>scores new alarms with the new version"]
+  WKR -.->|"predictions as pre-labels,<br/>VLM disagreements queue first,<br/>back into annotation"| LDB
 ```
 
 **Components:**
@@ -170,7 +167,8 @@ flowchart TD
 | Alarm record | One row per alarm in the alarm database: spark type, duration, and equipment layers when arc is present; the false-alarm class when it is not |
 | MMI | The demo app grown up: same screens and API surface, database-backed, multi-user |
 | Label Studio | The annotation tool where bulk labels are made: arc and equipment boxes, spark-tier crops, FP clip classes, arc time spans; the worker's predictions arrive as pre-labels through the ML backend, and verified labels export to the training datasets |
-| Training service | Four triggers per R2 Q5(c) (label count, monthly, drift, manual); per-class F1 gate with no regression per R2 Q5(d); blue-green deployment with one-click rollback |
+| Retraining job | A triggered job, not a platform: exports verified labels and runs the training scripts for the affected model; fires on label count, monthly, drift, or manual per R2 Q5(c) |
+| Gate and registry | Candidate models face per-class F1 with no regression per R2 Q5(d), then blue-green deployment with one-click rollback |
 | VLM | MiniCPM-V 4.5 / 4.6, Apache 2.0 ([paper](https://arxiv.org/html/2509.18154) / [HF](https://huggingface.co/openbmb/MiniCPM-V-4.6)); inference only; an offline parallel pass that never writes the alarm record, whose disagreements and low-confidence clips queue first in Label Studio |
 
 **Label Studio stays the annotation hub** (Apache 2.0, [GitHub](https://github.com/HumanSignal/label-studio/); self-hosted; already the label source of truth, with the ML backend pattern running). `TimelineLabels` covers arc start/end spans ([docs](https://labelstud.io/tags/timelinelabels)); keyframe-interpolated video boxes are supported. Roboflow is disqualified because it is a SaaS upload of MTR media; CVAT provides no capability that justifies migration ([comparison](https://habr.com/ru/articles/969000/)). Community Edition has no automated active learning, so the loop is scripted via the API ([active-learning docs](https://github.com/HumanSignal/label-studio/blob/develop/docs/source/guide/active_learning.md)).
