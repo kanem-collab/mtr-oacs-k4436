@@ -9,6 +9,8 @@ ai/
 
 **Master doc** for ML on OACS. PS §1.3: reduce OPMS false alarms using **statistics and AI**. Base delivery is a **pilot** (TML+TCL) with architecture **convertible** to other lines (§3.4). Scope: modelling, training, evaluation, release, MLOps, verification. Sources: PS (Issue 2, 24 Oct 2025), tender Q&A (`docs/tender/round_*_qa_*.pdf`), `ai/models.mdc`. Clause refs are PS unless stated.
 
+**Model strategy v1** (4 Dec 2026): [ai/model-strategy.md](./model-strategy.md) — per-class detection plan (model, justification, training strategy), generalization/adverse-lighting plan, Label Studio training loop, phasing.
+
 Working taxonomy below until Employer / Engineer approval of design and submissions (§4.1.1, §4.1.2, §13). PS §3.3.19: **≤10 identified data classes**, **≤10 false-positive classes**.
 
 **Class definitions draft (PDF):** [docs/ai/taxonomy/oacs-ai-taxonomy-v0-client-report.pdf](../docs/ai/taxonomy/oacs-ai-taxonomy-v0-client-report.pdf) — regen: `python ai/scripts/build_taxonomy_client_pack.py`. Pack index: [docs/ai/taxonomy/README.md](../docs/ai/taxonomy/README.md). Images: [docs/ai/taxonomy/images/](../docs/ai/taxonomy/images/).  
@@ -25,8 +27,8 @@ Working taxonomy below until Employer / Engineer approval of design and submissi
 | 3 | Excessive spark | §3.3.19 |
 | 4 | Yellow flame | §3.3.19 — beat EAL on 1–4 |
 | 5 | Section insulator | App. D, §5.5.5 |
-| 6 | Overlap | App. D, §5.5.5 |
-| 7 | Phase break (neutral section) | App. D, §5.5.5 |
+| 6 | Overlap | App. D, §5.5.5 (contract wording: transition element) |
+| 7 | Neutral section / phase break | App. D, §5.5.5 |
 | 8 | Arc — short duration | §3.3.19 — confirm 燃弧时长 with MTR |
 | 9 | Arc — long duration | §3.3.19 |
 | 10 | Arc — other | §3.3.19 — catch-all; Employer may rename |

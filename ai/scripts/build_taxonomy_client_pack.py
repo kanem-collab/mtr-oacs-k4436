@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Employer-facing taxonomy pack — contract FP frames + OPMS arc peak frames."""
+"""Build client-facing taxonomy pack — contract FP frames + OPMS arc peak frames."""
 
 from __future__ import annotations
 
@@ -35,7 +35,42 @@ REPO_CLIENT_DIR = REPO / "docs" / "ai" / "taxonomy"
 REPO_CLIENT_PDF = REPO_CLIENT_DIR / "oacs-ai-taxonomy-v0-client-report.pdf"
 REPO_CLIENT_MD = REPO_CLIENT_DIR / "oacs-ai-taxonomy-v0-client-report.md"
 PS_PDF = REPO / "docs" / "tender" / "particular_specification_for_q115388.pdf"
+EQUIPMENT_SHOWCASE_SRC = REPO / "image.png"
+EQUIPMENT_SHOWCASE_OUT = "equipment-detection-showcase.jpg"
 CLIENT_IMG_WIDTH = 720
+
+SPARK_TIER_TITLES: list[tuple[int, str]] = [
+    (1, "Normal spark"),
+    (2, "Spark"),
+    (3, "Excessive spark"),
+    (4, "Yellow flame"),
+]
+
+DURATION_TITLES: list[tuple[int, str, str]] = [
+    (8, "Short duration", "08-arc-short-duration"),
+    (9, "Long duration", "09-arc-long-duration"),
+]
+
+EQUIPMENT_TYPE_BLOCKS: list[tuple[str, str]] = [
+    (
+        "Section insulator",
+        "**Definition.** Insulated break in the contact wire that separates two electrified sections "
+        "while the pantograph remains in contact across it.\n\n"
+        "**Assignment criteria.**\n"
+        "- Record when section insulator hardware appears on the clip, or landmark or mapping table "
+        "places the train at a section insulator during the arc.\n"
+        "- Equipment detection may run throughout the clip, not only on the peak frame.",
+    ),
+    (
+        "Neutral section / phase break",
+        "**Definition.** Short unpowered gap between overhead-line sections fed from different "
+        "electrical zones.\n\n"
+        "**Assignment criteria.**\n"
+        "- Record when detection, landmark, or mapping table indicates a neutral section or phase "
+        "break during the arc.",
+    ),
+]
+
 
 CATALOG = REPO / "data/curated/catalog/events.jsonl"
 SEGMENTS = REPO / "data/curated/labels/arc_segments.jsonl"
@@ -119,11 +154,11 @@ IDENTIFIED_IMAGE_DESC: dict[int, str] = {
     3: "Large bright discharge at the collector on the right roof camera.",
     4: "Warm yellow-orange flare at the collector, IRSC tier reference still.",
     5: "Arc at the collector with section-insulator hardware visible overhead.",
-    6: "Arc at the collector in the vicinity of overlap track equipment.",
+    6: "Arc at the collector near an overlap (OHL equipment per Appendix D).",
     7: "Arc at the collector near neutral section or phase-break equipment.",
     8: "Brief arc at the collector, short-duration discharge example.",
     9: "Sustained arc at the collector, long-duration discharge example.",
-    10: "Contact discharge not covered by classes 2.1 through 2.9.",
+    10: "Contact discharge not covered by spark type, equipment, or duration classes above.",
 }
 
 
@@ -412,49 +447,19 @@ SPARK_TIER_DEFINITIONS: dict[int, str] = {
 }
 
 OTHER_IDENTIFIED_DEFINITIONS: dict[int, str] = {
-    5: (
-        "**Definition.** True arc on the clip with discharge associated with section insulator overhead-line "
-        "equipment.\n\n"
-        "**Assignment criteria.**\n"
-        "- Plasma visible on the clip, not a false-positive under Appendix H.\n"
-        "- Section insulator assembly in frame or section-insulator landmark in the OHL equipment mapping table.\n"
-        "- Luminous discharge on or immediately beside that insulator hardware, not only an isolated "
-        "pantograph-to-wire flash with no insulator present.\n"
-        "- Classes 6 and 7 excluded.\n"
-        "- Spark size band 1 through 4 may be recorded together with this equipment context."
-    ),
-    6: (
-        "**Definition.** True arc on the clip with train on overlap track catenary.\n\n"
-        "**Assignment criteria.**\n"
-        "- Plasma visible at the pantograph collector and contact wire.\n"
-        "- Overlap track position in the OHL equipment mapping table, overlap landmark or detection.\n"
-        "- Classes 5 and 7 excluded.\n"
-        "- Spark size band 1 through 4 may be recorded together with this equipment context."
-    ),
-    7: (
-        "**Definition.** True arc on the clip in a neutral section or phase break region.\n\n"
-        "**Assignment criteria.**\n"
-        "- Plasma visible at the pantograph collector and contact wire.\n"
-        "- Neutral section or phase break position in the OHL equipment mapping table, neutral-section or "
-        "phase-break landmark or detection.\n"
-        "- Classes 5 and 6 excluded.\n"
-        "- Spark size band 1 through 4 may be recorded together with this equipment context."
-    ),
     8: (
-        "**Definition.** True arc with verified duration on the clip below the long-duration threshold.\n\n"
+        "**Definition.** Verified arc duration on the clip below the long-duration threshold.\n\n"
         "**Assignment criteria.**\n"
         "- Plasma visible with start and end timing from human segment or arc-duration overlay when trusted.\n"
-        "- Equipment classes 5 through 7 excluded.\n"
         "- Duration strictly below the long-duration threshold.\n"
-        "- Peak frame illustration only. Class 8 versus 9 from duration on the full clip, not from one still."
+        "- Duration is taken from the full clip, not from the peak frame still."
     ),
     9: (
-        "**Definition.** True arc with verified duration on the clip at or above the long-duration threshold.\n\n"
+        "**Definition.** Verified arc duration on the clip at or above the long-duration threshold.\n\n"
         "**Assignment criteria.**\n"
         "- Plasma visible with start and end timing from human segment or arc-duration overlay when trusted.\n"
-        "- Equipment classes 5 through 7 excluded.\n"
         "- Duration at or above the long-duration threshold.\n"
-        "- Peak frame illustration only. Class 8 versus 9 from duration on the full clip, not from one still."
+        "- Duration is taken from the full clip, not from the peak frame still."
     ),
     10: (
         "**Definition.** True arc not meeting classes 1 through 9 after the labeling order.\n\n"
@@ -462,8 +467,22 @@ OTHER_IDENTIFIED_DEFINITIONS: dict[int, str] = {
         "- Plasma visible, not a false-positive.\n"
         "- Spark tiers 1 through 4, equipment 5 through 7, and duration 8 and 9 each applied where relevant and "
         "excluded.\n"
-        "- Residual class only when no other identified class applies, never for no arc on the clip."
+        "- Residual class only when spark type, equipment, and duration rules in this section do not apply; "
+        "never used when there is no arc on the clip."
     ),
+}
+
+IDENTIFIED_LAYER_BY_CLASS: dict[int, str] = {
+    1: "Spark type",
+    2: "Spark type",
+    3: "Spark type",
+    4: "Spark type",
+    5: "Overhead-line equipment",
+    6: "Not equipment-detected",
+    7: "Overhead-line equipment",
+    8: "Arc duration",
+    9: "Arc duration",
+    10: "Class 10 — arc, other",
 }
 
 IDENTIFIED_META: list[tuple[int, str, str]] = [
@@ -473,7 +492,7 @@ IDENTIFIED_META: list[tuple[int, str, str]] = [
     (4, "Yellow flame", ""),
     (5, "Section insulator", ""),
     (6, "Overlap", ""),
-    (7, "Phase break (neutral section)", ""),
+    (7, "Neutral section / phase break", ""),
     (8, "Arc, short duration", ""),
     (9, "Arc, long duration", ""),
     (10, "Arc, other", ""),
@@ -573,6 +592,18 @@ FP_META: list[tuple[int, str, str, str]] = [
 PEAK_EVENTS = {row[1]: row for row in IDENTIFIED_PEAKS}
 
 
+def sync_equipment_showcase_image() -> None:
+    if not EQUIPMENT_SHOWCASE_SRC.is_file():
+        return
+    dest = OUT_DIR / EQUIPMENT_SHOWCASE_OUT
+    im = Image.open(EQUIPMENT_SHOWCASE_SRC).convert("RGB")
+    w, h = im.size
+    if w != CLIENT_IMG_WIDTH:
+        nh = max(1, int(h * CLIENT_IMG_WIDTH / w))
+        im = im.resize((CLIENT_IMG_WIDTH, nh), Image.Resampling.LANCZOS)
+    im.save(dest, quality=90)
+
+
 def sync_product_ai_images() -> None:
     PRODUCT_AI_IMG.mkdir(parents=True, exist_ok=True)
     for path in OUT_DIR.glob("*.jpg"):
@@ -580,7 +611,7 @@ def sync_product_ai_images() -> None:
 
 
 def write_pm_client_report_md() -> None:
-    """ISDS / product-ai PM report layout: cover metadata, contents, introduction, one class per page."""
+    """ISDS / product-ai PM report layout: true-arc vs false-alarm class definitions."""
     PRODUCT_AI_DIR.mkdir(parents=True, exist_ok=True)
     report_date = "3 December 2026"
     lines = [
@@ -599,62 +630,144 @@ def write_pm_client_report_md() -> None:
         "| Section | Title |",
         "|---|---|",
         "| 1 | Introduction |",
-        "| 2 | Spark classes |",
+        "| 2 | Alarms with a confirmed arc or spark |",
+        "| 2.1 | Ten spark and equipment classes |",
+        "| 2.2 | Overhead line equipment categories — section insulator, neutral section |",
+        "| 2.3 | Spark type |",
     ]
-    for num, title, _ in IDENTIFIED_META:
-        lines.append(f"| 2.{num} | {title} |")
-    lines.append("| 3 | False-positive classes |")
+    for num, title in SPARK_TIER_TITLES:
+        lines.append(f"| 2.3.{num} | {title} |")
+    lines.append("| 2.4 | Arc duration |")
+    for i, (_num, title, _stem) in enumerate(DURATION_TITLES, start=1):
+        lines.append(f"| 2.4.{i} | {title} |")
+    lines.append("| 2.4.3 | Arc, other |")
+    lines.append("| 3 | False alarms (no arc on the clip) |")
     for num, title, _img, _just in FP_META:
         lines.append(f"| 3.{num} | {title} |")
     lines += [
         "",
         "## 1. Introduction",
         "",
-        "This document outlines ten classes for identified arcs and sparks and ten false-positive classes "
-        "on pantograph arcing alarm video from the OHL-Pantograph Monitoring System (OPMS) under the "
-        "Overhead Line Alarm Classification System (OACS). The following sections include the definition, assignment "
-        "criteria, and an example illustration from alarm clips or Particular Specification Appendix H "
-        "where applicable.",
+        "This document defines AI model classes for pantograph arcing alarm video from the "
+        "OHL-Pantograph Monitoring System (OPMS) under the Overhead Line Alarm Classification System "
+        "(OACS). **Section 2** is for clips where an arc or spark is visible. **Section 3** is for clips "
+        "where no arc or spark is visible on the video.",
         "",
         ":::page-break:::",
         "",
-        "## 2. Spark classes",
+        "## 2. Alarms with a confirmed arc or spark",
         "",
-        "Sections **2.1** through **2.10** apply when **plasma** appears on the alarm clip at the pantograph "
-        "collector or on associated OHL equipment. Sections **2.1** through **2.4** cover spark **size** at the "
-        "collector. Sections **2.5** through **2.7** cover **OHL position** (insulator, overlap, phase break). "
-        "Sections **2.8** and **2.9** cover **arc duration**. Section **2.10** is the residual identified class "
-        "when no other rule applies.",
+        "This section outlines the ten spark and equipment classes, how those classes layer onto a single "
+        "alarm record, and the detection definition for each class.",
+        "",
+        "### 2.1 Ten spark and equipment classes",
+        "",
+        "| Class | Name | Recorded as |",
+        "|---|---|---|",
+    ]
+    for num, title, _body in IDENTIFIED_META:
+        layer = IDENTIFIED_LAYER_BY_CLASS[num]
+        lines.append(f"| {num} | {title} | {layer} |")
+    lines += [
+        "",
+        "Each alarm record combines these fields: one spark type (classes 1–4), one duration band "
+        "(classes 8–9), and equipment categories **section insulator** and **neutral section** (classes 5 "
+        "and 7) when the equipment detector, landmarks, or the mapping table apply. Class 10 applies only "
+        "when classes 1–9 do not fit after review.",
+        "",
+        ":::page-break:::",
+        "",
+        "### 2.2 Overhead line equipment categories — section insulator, neutral section",
+        "",
+        "Classes **5** and **7**. The equipment detector labels **section insulator** and **neutral "
+        "section** on the alarm video when they appear while the arc is present. Landmarks and the mapping "
+        "table may also apply. More than one category may appear on a clip.",
         "",
     ]
-    for (num, title, _), (fname, eid, _view, _note, _seg_idx) in zip(
-        IDENTIFIED_META, IDENTIFIED_PEAKS
-    ):
-        body = SPARK_TIER_DEFINITIONS[num] if num <= 4 else OTHER_IDENTIFIED_DEFINITIONS[num]
-        img_name = identified_dest_name(fname, eid)
-        desc = identified_image_description(num)
-        if num > 1:
-            lines += [":::page-break:::", "", ":::figure-page:::", ""]
+    if (OUT_DIR / EQUIPMENT_SHOWCASE_OUT).is_file():
         lines += [
-            f"### 2.{num} {title}",
+            f"![Overhead-line equipment detection](images/{EQUIPMENT_SHOWCASE_OUT})",
             "",
-            body,
-            "",
-            f"![{title}](images/{img_name})",
-            "",
-            desc,
+            "**Fig:** Equipment detector output on an alarm frame showing **section insulator** and "
+            "**neutral section** bounding boxes on the overhead line.",
             "",
         ]
-        if num > 1:
-            lines += [":::end-figure-page:::", ""]
+    for title, body in EQUIPMENT_TYPE_BLOCKS:
+        lines += [f"#### {title}", "", body, ""]
     lines += [
         ":::page-break:::",
         "",
-        "## 3. False-positive classes",
+        "### 2.3 Spark type",
         "",
-        "Sections **3.1** through **3.10** apply when **no plasma** from an arc or spark appears on the clip while "
-        "the OPMS alarm fired. Sections **3.1** through **3.8** follow visual patterns in Particular Specification "
-        "**Appendix H**. Sections **3.9** and **3.10** cover glare and other non-arc triggers.",
+        "Classes **1–4**. One spark type per alarm.",
+        "",
+    ]
+    for num, title in SPARK_TIER_TITLES:
+        fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[num - 1]
+        img_name = identified_dest_name(fname, eid)
+        if num > 1:
+            lines += [":::page-break:::", ""]
+        lines += [
+            f"#### 2.3.{num} {title}",
+            "",
+            SPARK_TIER_DEFINITIONS[num],
+            "",
+            f"![{title}](images/{img_name})",
+            "",
+            identified_image_description(num),
+            "",
+        ]
+    lines += [
+        ":::page-break:::",
+        "",
+        "### 2.4 Arc duration",
+        "",
+        "Classes **8–9**. Record arc start, end, and duration in milliseconds on the full clip. Classify "
+        "**short** or **long** using the agreed duration threshold.",
+        "",
+    ]
+    for i, (num, title, _stem) in enumerate(DURATION_TITLES):
+        fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[num - 1]
+        img_name = identified_dest_name(fname, eid)
+        if i > 0:
+            lines += [":::page-break:::", "", ":::figure-page:::", ""]
+        lines += [
+            f"#### 2.4.{i + 1} {title}",
+            "",
+            OTHER_IDENTIFIED_DEFINITIONS[num],
+            "",
+            f"![{title}](images/{img_name})",
+            "",
+            identified_image_description(num),
+            "",
+        ]
+        if i > 0:
+            lines += [":::end-figure-page:::", ""]
+    num = 10
+    title = IDENTIFIED_META[9][1]
+    fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[num - 1]
+    img_name = identified_dest_name(fname, eid)
+    lines += [
+        ":::page-break:::",
+        "",
+        ":::figure-page:::",
+        "",
+        f"#### 2.4.3 {title}",
+        "",
+        OTHER_IDENTIFIED_DEFINITIONS[num],
+        "",
+        f"![{title}](images/{img_name})",
+        "",
+        identified_image_description(num),
+        "",
+        ":::end-figure-page:::",
+        "",
+        ":::page-break:::",
+        "",
+        "## 3. False alarms (no arc on the clip)",
+        "",
+        "This section outlines the ten false-alarm classes and the detection definition for each class, "
+        "for clips where no arc or spark appears at the pantograph collector.",
         "",
     ]
     for num, title, img, _just in FP_META:
@@ -709,6 +822,7 @@ def main() -> None:
         if is_identified_pack_image(img.name):
             continue
         normalize_client_image(img)
+    sync_equipment_showcase_image()
     sync_product_ai_images()
     write_pm_client_report_md()
     render_pm_client_report_pdf()

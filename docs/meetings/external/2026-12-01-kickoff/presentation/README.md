@@ -11,7 +11,7 @@
 
 | Taxonomy use | Source |
 |--------------|--------|
-| Identified 1–4 (spark tiers) | OPMS peak frames in [`docs/ai/taxonomy/images/`](../../../ai/taxonomy/images/) (`*-e{fault_id}.jpg`); full draft PDF via `build_taxonomy_client_pack.py` |
+| Identified 1–4 (spark tiers) | OPMS peak frames in [`docs/ai/taxonomy/images/`](../../../ai/taxonomy/images/) (`*-e{fault_id}.jpg`); draft PDF: [`oacs-ai-taxonomy-v0-client-report.pdf`](../../../ai/taxonomy/oacs-ai-taxonomy-v0-client-report.pdf) |
 | False-positive 1–8 | PS Appendix H (`pdfimages` in client pack script) |
 
 Regenerate: `python3 ai/scripts/build_taxonomy_client_pack.py`
