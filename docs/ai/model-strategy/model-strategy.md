@@ -129,31 +129,34 @@ The delivered system extends the demo app rather than replacing it: the model wo
 ```mermaid
 flowchart TD
   OPMS["OPMS alarms via API"] --> STORE["Alarm database<br/>one row per alarm"]
-  STORE --> WORKER
+  STORE --> WORKER["Model worker<br/>batch per alarm"]
 
-  subgraph inference["Model worker, batch per alarm"]
+  subgraph inference["Per-alarm inference"]
     SPARK["Spark detector<br/>scores every frame of both cameras"]
     SPARK -->|"arc found"| DUR["Hysteresis<br/>start, end, duration band"]
     SPARK -->|"no arc"| FP["False-alarm clip classifier<br/>low confidence routes to Other"]
     DUR --> SEV["Severity classifier<br/>tier from the peak frame"]
     DUR --> EQ["Structure detector<br/>insulator + neutral section boxes"]
     DUR --> CTX["Clip context classifier<br/>overlap"]
-    VLM["VLM<br/>disagreement mining only"] -.-> SPARK
   end
 
-  SEV --> REC["Alarm record, one per alarm<br/>spark type + duration + equipment layers<br/>when arc present<br/>false-alarm class when not"]
+  SEV --> REC["Alarm record, one row per alarm<br/>spark type + duration + equipment layers<br/>when arc present<br/>false-alarm class when not"]
   DUR --> REC
   EQ --> REC
   CTX --> REC
   FP --> REC
 
+  WORKER -->|"predictions as pre-labels"| LS["Label Studio<br/>annotation projects for boxes, tiers,<br/>FP classes"]
+  STORE --> VLM["VLM, offline parallel pass<br/>never writes the alarm record"]
+  VLM -->|"disagreements queue first"| LS
+  LS -->|"verified annotations"| LABELS["Label database<br/>reviewer-verified labels, the only truth"]
+
   REC --> MMI["MMI<br/>queue, verification, dashboard<br/>reviewer confirms or corrects each layer"]
-  MMI --> LABELS["Label database<br/>reviewer-verified labels, the only truth"]
-  LABELS --> LS["Label Studio<br/>annotation projects for boxes, tiers,<br/>FP classes; worker predictions as pre-labels<br/>verified labels export to training"]
-  LS --> TRAIN["Training service<br/>four triggers: label count, monthly, drift, manual"]
+  MMI --> LABELS
+  LABELS --> TRAIN["Training service<br/>four triggers: label count, monthly, drift, manual"]
   TRAIN --> GATE["Per-class F1 gate<br/>no regression vs in-service model"]
   GATE --> REG["Model registry, blue-green deploy<br/>one-click rollback"]
-  REG --> WORKER["Model worker<br/>batch inference per alarm"]
+  REG --> WORKER
 ```
 
 **Components:**
@@ -166,7 +169,7 @@ flowchart TD
 | MMI | The demo app grown up: same screens and API surface, database-backed, multi-user |
 | Label Studio | The annotation tool where bulk labels are made: arc and equipment boxes, spark-tier crops, FP clip classes, arc time spans; the worker's predictions arrive as pre-labels through the ML backend, and verified labels export to the training datasets |
 | Training service | Four triggers per R2 Q5(c) (label count, monthly, drift, manual); per-class F1 gate with no regression per R2 Q5(d); blue-green deployment with one-click rollback |
-| VLM | MiniCPM-V 4.5 / 4.6, Apache 2.0 ([paper](https://arxiv.org/html/2509.18154) / [HF](https://huggingface.co/openbmb/MiniCPM-V-4.6)); inference only; disagreements and low-confidence clips queue first |
+| VLM | MiniCPM-V 4.5 / 4.6, Apache 2.0 ([paper](https://arxiv.org/html/2509.18154) / [HF](https://huggingface.co/openbmb/MiniCPM-V-4.6)); inference only; an offline parallel pass that never writes the alarm record, whose disagreements and low-confidence clips queue first in Label Studio |
 
 **Label Studio stays the annotation hub** (Apache 2.0, [GitHub](https://github.com/HumanSignal/label-studio/); self-hosted; already the label source of truth, with the ML backend pattern running). `TimelineLabels` covers arc start/end spans ([docs](https://labelstud.io/tags/timelinelabels)); keyframe-interpolated video boxes are supported. Roboflow is disqualified because it is a SaaS upload of MTR media; CVAT provides no capability that justifies migration ([comparison](https://habr.com/ru/articles/969000/)). Community Edition has no automated active learning, so the loop is scripted via the API ([active-learning docs](https://github.com/HumanSignal/label-studio/blob/develop/docs/source/guide/active_learning.md)).
 
