@@ -147,7 +147,7 @@ flowchart TD
   REC --> MMI["MMI<br/>reviewer confirms or corrects each layer"]
 ```
 
-**Training loop, every component as a node, ordered top to bottom in cycle order:**
+**Training loop, read strictly top to bottom; the restart is the final box, not a drawn back edge:**
 
 ```mermaid
 flowchart TD
@@ -158,7 +158,7 @@ flowchart TD
   LDB --> TRN["Retraining job<br/>trigger: label count, monthly, drift, manual"]
   TRN --> GATE["Gate<br/>per-class F1 on held-out data<br/>no regression vs in-service model"]
   GATE --> REG["Registry, blue-green deploy<br/>one-click rollback"]
-  REG -.->|"new model version"| WKR
+  REG --> NEW["New model version<br/>replaces the worker's current model,<br/>the loop restarts at the top"]
 ```
 
 **Components:**
