@@ -1,0 +1,23 @@
+# Keep the build context small: only demo/app and ai/scripts are needed.
+.git
+.DS_Store
+*.log
+.env
+.venv*
+
+# Datasets and weights are mounted at runtime, never baked into the image.
+data
+models
+debug_frames
+**/*.mp4
+**/*.jpg
+**/*.jpeg
+
+# Rebuilt inside the image.
+**/node_modules
+**/dist
+**/__pycache__
+
+# Not used by the app container.
+docs
+ai/labelstudio

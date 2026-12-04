@@ -1,0 +1,26 @@
+# OACS WebMMI in Docker.
+#
+#   docker compose up --build      # build + start, then open http://localhost:8787
+#   docker compose down            # stop
+#
+# The UI and API share one port. By default the port is published on
+# 127.0.0.1 only, so nobody else on the network can reach the app.
+# Set OACS_BIND=0.0.0.0 to share it on the LAN deliberately (there is no login).
+# Set OACS_PORT to use a different host port.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: demo/app/Dockerfile
+    image: oacs-webmmi:local
+    init: true
+    ports:
+      - "${OACS_BIND:-127.0.0.1}:${OACS_PORT:-8787}:8787"
+    volumes:
+      # Read-write: labels, catalog rebuilds and browser-safe .browser.mp4
+      # copies of clips are written here.
+      - ./data:/repo/data
+      # Read-only: YOLO / ViViT weights (see LOCAL-DATA.md).
+      - ./models:/repo/models:ro
+    restart: unless-stopped

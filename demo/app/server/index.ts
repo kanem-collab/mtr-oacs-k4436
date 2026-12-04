@@ -786,7 +786,7 @@ app.get("/api/media", async (req, res) => {
 
 // ---------------- static client (production build) ----------------
 
-const clientDist = path.join(REPO_ROOT, "app", "client", "dist");
+const clientDist = path.join(REPO_ROOT, "demo", "app", "client", "dist");
 if (fs.existsSync(clientDist)) {
   app.use(express.static(clientDist));
   app.get(/^(?!\/api).*/, (_req, res) => {
