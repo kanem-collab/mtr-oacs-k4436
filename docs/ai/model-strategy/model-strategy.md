@@ -147,15 +147,18 @@ flowchart TD
   REC --> MMI["MMI<br/>reviewer confirms or corrects each layer"]
 ```
 
-**Training loop, one column with one return edge:**
+**Training loop, every component as a node, ordered top to bottom in cycle order:**
 
 ```mermaid
 flowchart TD
-  LDB["Label database<br/>verified labels only<br/>from MMI confirmations and Label Studio"] --> TRN["Retraining job<br/>exports verified labels, runs the training scripts<br/>trigger: label count, monthly, drift, or manual"]
+  WKR["Model worker<br/>scores alarms, sends predictions as pre-labels"] --> LS["Label Studio<br/>annotators make boxes, tiers, FP classes"]
+  VLM["VLM, offline parallel pass<br/>never writes the alarm record"] -->|"disagreements queue first"| LS
+  LS -->|"verified annotations"| LDB["Label database<br/>verified labels only"]
+  MMI["MMI confirmations<br/>arc yes/no, arc spans"] --> LDB
+  LDB --> TRN["Retraining job<br/>trigger: label count, monthly, drift, manual"]
   TRN --> GATE["Gate<br/>per-class F1 on held-out data<br/>no regression vs in-service model"]
   GATE --> REG["Registry, blue-green deploy<br/>one-click rollback"]
-  REG --> WKR["Model worker<br/>scores new alarms with the new version"]
-  WKR -.->|"predictions as pre-labels,<br/>VLM disagreements queue first,<br/>back into annotation"| LDB
+  REG -.->|"new model version"| WKR
 ```
 
 **Components:**
