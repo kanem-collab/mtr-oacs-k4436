@@ -33,6 +33,8 @@ debug_frames/
 **/*.mp4
 **/*.jpg
 **/*.jpeg
+!docs/ai/taxonomy/**/*.jpg
+!docs/ai/taxonomy/**/*.jpeg
 
 # OS / editor
 .DS_Store
