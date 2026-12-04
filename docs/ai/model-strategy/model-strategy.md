@@ -128,7 +128,7 @@ The delivered system extends the demo app rather than replacing it: the model wo
 
 ```mermaid
 flowchart TD
-  OPMS["OPMS alarms via API"] --> STORE["Alarm store<br/>database in production"]
+  OPMS["OPMS alarms via API"] --> STORE["Alarm database<br/>one row per alarm"]
   STORE --> WORKER
 
   subgraph inference["Model worker, batch per alarm"]
@@ -148,8 +148,8 @@ flowchart TD
   FP --> REC
 
   REC --> MMI["MMI<br/>queue, verification, dashboard<br/>reviewer confirms or corrects each layer"]
-  MMI --> LABELS["Label store<br/>reviewer decisions, the only truth"]
-  LABELS --> LS["Label Studio<br/>annotation hub, receives detector pre-labels<br/>same labels, no download/re-upload"]
+  MMI --> LABELS["Label database<br/>reviewer-verified labels, the only truth"]
+  LABELS --> LS["Label Studio<br/>annotation projects for boxes, tiers,<br/>FP classes; worker predictions as pre-labels<br/>verified labels export to training"]
   LS --> TRAIN["Training service<br/>four triggers: label count, monthly, drift, manual"]
   TRAIN --> GATE["Per-class F1 gate<br/>no regression vs in-service model"]
   GATE --> REG["Model registry, blue-green deploy<br/>one-click rollback"]
@@ -160,17 +160,17 @@ flowchart TD
 
 | Component | Role |
 |---|---|
-| Alarm intake | Pulls OPMS alarms and media; the only entry point into the store |
+| Alarm intake | Pulls OPMS alarms and media; the only entry point into the alarm database |
 | Model worker | Batch job running the four models per alarm; writes the layered suggestion; upgraded only through the registry, never edits reviewer truth |
-| Alarm record | One record per alarm: spark type, duration, and equipment layers when arc is present; the false-alarm class when it is not |
+| Alarm record | One row per alarm in the alarm database: spark type, duration, and equipment layers when arc is present; the false-alarm class when it is not |
 | MMI | The demo app grown up: same screens and API surface, database-backed, multi-user |
-| Label Studio | Annotation hub for boxes and arc spans; detector predictions arrive as pre-labels; same labels, no download/re-upload |
+| Label Studio | The annotation tool where bulk labels are made: arc and equipment boxes, spark-tier crops, FP clip classes, arc time spans; the worker's predictions arrive as pre-labels through the ML backend, and verified labels export to the training datasets |
 | Training service | Four triggers per R2 Q5(c) (label count, monthly, drift, manual); per-class F1 gate with no regression per R2 Q5(d); blue-green deployment with one-click rollback |
 | VLM | MiniCPM-V 4.5 / 4.6, Apache 2.0 ([paper](https://arxiv.org/html/2509.18154) / [HF](https://huggingface.co/openbmb/MiniCPM-V-4.6)); inference only; disagreements and low-confidence clips queue first |
 
 **Label Studio stays the annotation hub** (Apache 2.0, [GitHub](https://github.com/HumanSignal/label-studio/); self-hosted; already the label source of truth, with the ML backend pattern running). `TimelineLabels` covers arc start/end spans ([docs](https://labelstud.io/tags/timelinelabels)); keyframe-interpolated video boxes are supported. Roboflow is disqualified because it is a SaaS upload of MTR media; CVAT provides no capability that justifies migration ([comparison](https://habr.com/ru/articles/969000/)). Community Edition has no automated active learning, so the loop is scripted via the API ([active-learning docs](https://github.com/HumanSignal/label-studio/blob/develop/docs/source/guide/active_learning.md)).
 
-This mirrors East Rail's production loop (IRSC s.9: inference, user verification, retraining, deployment). What carries over from the demo: the queue, the synced verification screen, the timeline arc marking, the exports, and the rule that only reviewer decisions count as truth. What is new: the model worker replaces the VLM batch as the suggestion source, the store becomes a database, and the training service adds the gates and blue-green deployment.
+This mirrors East Rail's production loop (IRSC s.9: inference, user verification, retraining, deployment). What carries over from the demo: the queue, the synced verification screen, the timeline arc marking, the exports, and the rule that only reviewer decisions count as truth. What is new: the model worker replaces the VLM batch as the suggestion source, the JSONL files become a real database, and the training service adds the gates and blue-green deployment.
 
 # Open items
 
