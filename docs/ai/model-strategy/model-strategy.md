@@ -1,4 +1,4 @@
-# OACS AI Model Strategy v1
+# OACS AI Model Strategy
 
 # Per-class detection plan
 
@@ -122,20 +122,55 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
 7. **Per-class calibration + per-class thresholds**, the EAL comparison methodology, per PS §5.5.3.
 8. **Separate fine-tunes per line and modality (TML/TCL × VL/IR)**, a PS §3.3.19 requirement that also serves as the deployment-scale generalization strategy.
 
-# Annotation and training loop
+# Model architecture
 
-**Stay on Label Studio OSS** (Apache 2.0, [GitHub](https://github.com/HumanSignal/label-studio/)), self-hosted, already the sqlite source of truth (models.mdc reproducibility notes), with the ML backend pattern already running (models.mdc §1). `TimelineLabels` covers arc start/end spans ([docs](https://labelstud.io/tags/timelinelabels)); keyframe-interpolated video boxes are supported ([LS OSS features](https://labelstud.io/label-studio-oss/)). Roboflow is disqualified because it is a SaaS upload of MTR media ([hands-on comparison](https://habr.com/ru/articles/969000/)). CVAT provides no capability that justifies migration (same source). Community Edition has no automated active learning, so script the loop via API and SDK instead ([LS active-learning docs](https://github.com/HumanSignal/label-studio/blob/develop/docs/source/guide/active_learning.md)).
+The delivered system extends the demo app rather than replacing it: the model worker runs batch per alarm and writes one layered record, the MMI is the demo's screens grown up, and Label Studio plus the training service close the loop.
 
+```mermaid
+flowchart TD
+  OPMS["OPMS alarms via API"] --> STORE["Alarm store<br/>database in production"]
+  STORE --> WORKER
+
+  subgraph inference["Model worker, batch per alarm"]
+    SPARK["Spark detector<br/>scores every frame of both cameras"]
+    SPARK -->|"arc found"| DUR["Hysteresis<br/>start, end, duration band"]
+    SPARK -->|"no arc"| FP["False-alarm clip classifier<br/>low confidence routes to Other"]
+    DUR --> SEV["Severity classifier<br/>tier from the peak frame"]
+    DUR --> EQ["Structure detector<br/>insulator + neutral section boxes"]
+    DUR --> CTX["Clip context classifier<br/>overlap"]
+    VLM["VLM<br/>disagreement mining only"] -.-> SPARK
+  end
+
+  SEV --> REC["Alarm record, one per alarm<br/>spark type + duration + equipment layers<br/>when arc present<br/>false-alarm class when not"]
+  DUR --> REC
+  EQ --> REC
+  CTX --> REC
+  FP --> REC
+
+  REC --> MMI["MMI<br/>queue, verification, dashboard<br/>reviewer confirms or corrects each layer"]
+  MMI --> LABELS["Label store<br/>reviewer decisions, the only truth"]
+  LABELS --> LS["Label Studio<br/>annotation hub, receives detector pre-labels<br/>same labels, no download/re-upload"]
+  LS --> TRAIN["Training service<br/>four triggers: label count, monthly, drift, manual"]
+  TRAIN --> GATE["Per-class F1 gate<br/>no regression vs in-service model"]
+  GATE --> REG["Model registry, blue-green deploy<br/>one-click rollback"]
+  REG --> WORKER["Model worker<br/>batch inference per alarm"]
 ```
-MMI verify → webhook export → train (label-count / monthly / drift / manual triggers, R2 Q5c)
-  → held-out per-class F1 gate, no-regression vs in-service (R2 Q5d)
-  → blue-green deploy, one-click rollback → batch predict
-  → pre-labels back into LS → lowest-confidence tasks queued first
-```
 
-This mirrors East Rail's verification and retraining loop (IRSC s.9: inference → user verification → re-training → deploy) and implements the continuous training loop in the MMI, with no license cost. Retraining triggers and promotion gates follow R2 Q5(c)/(d) via `ai/README.md` §1.
+**Components:**
 
-VLM assist feeding the loop (MMI suggestions and disagreement mining, spanning all classes): MiniCPM-V 4.5 ([paper](https://arxiv.org/html/2509.18154)) and 4.6 ([HF](https://huggingface.co/openbmb/MiniCPM-V-4.6)). Open weights, **Apache 2.0** (OpenBMB converted the MiniCPM-V line in Sept 2025 and the registration questionnaire is now optional, [source](https://huggingface.co/openbmb/MiniCPM-V-4_5/discussions/9)). **No training**; inference only.
+| Component | Role |
+|---|---|
+| Alarm intake | Pulls OPMS alarms and media; the only entry point into the store |
+| Model worker | Batch job running the four models per alarm; writes the layered suggestion; upgraded only through the registry, never edits reviewer truth |
+| Alarm record | One record per alarm: spark type, duration, and equipment layers when arc is present; the false-alarm class when it is not |
+| MMI | The demo app grown up: same screens and API surface, database-backed, multi-user |
+| Label Studio | Annotation hub for boxes and arc spans; detector predictions arrive as pre-labels; same labels, no download/re-upload |
+| Training service | Four triggers per R2 Q5(c) (label count, monthly, drift, manual); per-class F1 gate with no regression per R2 Q5(d); blue-green deployment with one-click rollback |
+| VLM | MiniCPM-V 4.5 / 4.6, Apache 2.0 ([paper](https://arxiv.org/html/2509.18154) / [HF](https://huggingface.co/openbmb/MiniCPM-V-4.6)); inference only; disagreements and low-confidence clips queue first |
+
+**Label Studio stays the annotation hub** (Apache 2.0, [GitHub](https://github.com/HumanSignal/label-studio/); self-hosted; already the label source of truth, with the ML backend pattern running). `TimelineLabels` covers arc start/end spans ([docs](https://labelstud.io/tags/timelinelabels)); keyframe-interpolated video boxes are supported. Roboflow is disqualified because it is a SaaS upload of MTR media; CVAT provides no capability that justifies migration ([comparison](https://habr.com/ru/articles/969000/)). Community Edition has no automated active learning, so the loop is scripted via the API ([active-learning docs](https://github.com/HumanSignal/label-studio/blob/develop/docs/source/guide/active_learning.md)).
+
+This mirrors East Rail's production loop (IRSC s.9: inference, user verification, retraining, deployment). What carries over from the demo: the queue, the synced verification screen, the timeline arc marking, the exports, and the rule that only reviewer decisions count as truth. What is new: the model worker replaces the VLM batch as the suggestion source, the store becomes a database, and the training service adds the gates and blue-green deployment.
 
 # Open items
 
