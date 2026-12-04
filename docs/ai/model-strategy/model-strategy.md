@@ -1,27 +1,5 @@
 # OACS AI Model Strategy v1
 
-**Owner:** Nafis Ul Islam · **Date:** 4 Dec 2026 · **Status:** internal draft
-Companion: `ai/models.mdc` (inventory), `ai/README.md` (contract gates), `docs/ai/taxonomy/oacs-ai-taxonomy-v0-client-report.md` (classes).
-All external claims were verified online on 4 Dec 2026; see [References](#references).
-
-**Source key:** **IRSC** = `docs/reference/9.5_OHLMonitoring_v4.pdf` (slide number) · **models.mdc** = `ai/models.mdc` (section) · **PS §** = Particular Specification clause, via `ai/README.md` · **kick-off** = `docs/meetings/external/2026-12-01-kickoff/` (`summary.md` / `presentation/manifest.json` speaker notes) · **R2 Q5** = Round 2 tender Q&A, via `ai/README.md`.
-
-## Model summary
-
-| Model | Job | Key number | License |
-|---|---|---|---|
-| **Structure detector** (RF-DETR-S, 2 classes: `section_insulator`, `neutral_section`) | Equipment boxes on frames | COCO **53.0** mAP50-95 at 3.5 ms vs YOLO11-S 44.4 ([RF-DETR benchmarks](https://rfdetr.roboflow.com/latest/learn/benchmarks/)) | **Apache 2.0** |
-| **Spark detector** (RF-DETR-S, 1 class: `arc`) | Arc box on every frame, drives duration | COCO **53.0** mAP50-95 at 3.5 ms ([RF-DETR benchmarks](https://rfdetr.roboflow.com/latest/learn/benchmarks/)) | **Apache 2.0** |
-| **Severity classifier** (ConvNeXt-T scale, on peak-frame arc crop) | Spark type 1–4 | target: exceed EAL 0.87–0.97 per-class F1 (PS §5.5.3; kick-off speaker notes) | OSS |
-| **ViViT-B** (retrained, 10-class) | Overlap clip context (class 6) + false-alarm typing 3.1–3.10 | 0.966 F1 on Overlap, 0.958 macro-F1 on current 3-class task (models.mdc §3) | Apache 2.0 |
-| **Hysteresis layer** (no model) | Duration 8–9 + Section 2/3 gate | start/end/duration ms from per-frame scores | none |
-| **MiniCPM-V 4.6 / 4.5** | MMI suggestion + disagreement mining | Video-MME 67.9 (4.5, 8B) vs Qwen2.5-VL-7B 65.1 ([MiniCPM-V 4.5 paper](https://arxiv.org/html/2509.18154)) | **Apache 2.0** (verified) |
-| **Label Studio OSS** + scripted loop | Annotation + retraining | Apache 2.0, already deployed | Apache 2.0 |
-
-One constraint shapes the stack: Ultralytics YOLO is licensed AGPL-3.0, so it cannot ship in a closed-source MTR delivery. Even self-trained weights require either open-sourcing the entire application or an Ultralytics Enterprise License ([Ultralytics license page](https://www.ultralytics.com/license); [staff answer on on-premises AGPL](https://community.ultralytics.com/t/yolov11-agpl-license-for-on-premises-use/1529)). The Label Studio annotations convert to any training format in under a day, so replacing YOLO11n is a training exercise, not a re-labelling exercise. Before committing to a replacement, run a one-day bake-off: YOLO11s vs RF-DETR-S on the same labels and validation split, with the winner shipping.
-
----
-
 # Per-class detection plan
 
 **Labelled data** below is verified against `data/curated/labels/` (44 human labels: 14 True Arc / 30 No Arc; 19 arc segments with start/end/duration in ms) and `ai/models.mdc` as of 4 Dec. The 16 Dec demo requires no new labelling: the prototype runs on demo-rules suggestions and the existing labelled set (`docs/sprints/2026-12-03-system-prototype.md`), and staff confirmations during the demo become the first real labels. Bulk labelling starts only after Eunice confirms the class list (huddle item 8; internal fallback Mon 8 Dec).
@@ -80,7 +58,7 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
   - Add hard negatives: `Overlap` and Appendix H frames (PS Appendix H) as explicit background.
   - SAHI slicing (512–640 tiles, 20–30% overlap) held in reserve for far-away hardware: +6.8 AP without retraining in FCOS ([SAHI docs](https://obss.github.io/sahi/)); VisDrone mAP50 28.35→39.30 with slicing fine-tune ([ICONS-IoT 2025](https://doi.org/10.1109/icons-iot65216.2025.11211466)).
 - **Labelled data: yes.** 1,922 LS tasks → 210 train / 52 val (models.mdc §1); sufficient to start, thin for TML/TCL coverage.
-- **Papers & weights:** RF-DETR-S: [paper, ICLR 2026](https://arxiv.org/abs/2511.09554); COCO checkpoints Apache 2.0, auto-download. **Training required:** fine-tune. Fallback D-FINE-S: [paper, ICLR 2025](https://arxiv.org/abs/2410.13842); COCO checkpoints Apache 2.0 (Objects365 checkpoints **not** commercial-cleared); training required.
+- **Papers & weights:** RF-DETR-S: [paper, ICLR 2026](https://arxiv.org/abs/2511.09554); COCO checkpoints Apache 2.0, auto-download. **Training required:** fine-tune. Fallback D-FINE-S: [paper, ICLR 2025](https://arxiv.org/abs/2410.13842); COCO checkpoints Apache 2.0 (Objects365 checkpoints **not** commercial-cleared); training required. Detector decision: one-day bake-off, YOLO11s vs RF-DETR-S on the same labels and validation split, winner ships; YOLO ships closed-source only with an Ultralytics Enterprise License ([license page](https://www.ultralytics.com/license)).
 
 ## Class 6: Overlap
 
