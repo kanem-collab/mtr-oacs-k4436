@@ -27,7 +27,7 @@ Working taxonomy below until Employer / Engineer approval of design and submissi
 | 3 | Excessive spark | §3.3.19 |
 | 4 | Yellow flame | §3.3.19 — beat EAL on 1–4 |
 | 5 | Section insulator | App. D, §5.5.5 |
-| 6 | Overlap | App. D, §5.5.5 (contract wording: transition element) |
+| 6 | Overlap | App. D, §5.5.5 (contract wording: transition element); ViViT clip context class |
 | 7 | Neutral section / phase break | App. D, §5.5.5 |
 | 8 | Arc — short duration | §3.3.19 — confirm 燃弧时长 with MTR |
 | 9 | Arc — long duration | §3.3.19 |

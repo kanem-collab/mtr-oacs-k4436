@@ -15,7 +15,7 @@
 | 1 | Introduction |
 | 2 | Alarms with a confirmed arc or spark |
 | 2.1 | Ten spark and equipment classes |
-| 2.2 | Overhead line equipment categories — section insulator, neutral section |
+| 2.2 | Overhead line equipment categories — section insulator, overlap, neutral section |
 | 2.3 | Spark type |
 | 2.3.1 | Normal spark |
 | 2.3.2 | Spark |
@@ -56,19 +56,19 @@ This section outlines the ten spark and equipment classes, how those classes lay
 | 3 | Excessive spark | Spark type |
 | 4 | Yellow flame | Spark type |
 | 5 | Section insulator | Overhead-line equipment |
-| 6 | Overlap | Not equipment-detected |
+| 6 | Overlap | Overhead-line equipment |
 | 7 | Neutral section / phase break | Overhead-line equipment |
 | 8 | Arc, short duration | Arc duration |
 | 9 | Arc, long duration | Arc duration |
 | 10 | Arc, other | Class 10 — arc, other |
 
-Each alarm record combines these fields: one spark type (classes 1–4), one duration band (classes 8–9), and equipment categories **section insulator** and **neutral section** (classes 5 and 7) when the equipment detector, landmarks, or the mapping table apply. Class 10 applies only when classes 1–9 do not fit after review.
+Each alarm record combines these fields: one spark type (classes 1–4), one duration band (classes 8–9), and equipment categories **section insulator**, **overlap**, and **neutral section** (classes 5–7) when the equipment detector, clip context classifier, landmarks, or the mapping table apply. Class 10 applies only when classes 1–9 do not fit after review.
 
 :::page-break:::
 
-### 2.2 Overhead line equipment categories — section insulator, neutral section
+### 2.2 Overhead line equipment categories — section insulator, overlap, neutral section
 
-Classes **5** and **7**. The equipment detector labels **section insulator** and **neutral section** on the alarm video when they appear while the arc is present. Landmarks and the mapping table may also apply. More than one category may appear on a clip.
+Classes **5–7**. The equipment detector labels **section insulator** and **neutral section** boxes on the alarm video; the clip context classifier labels **overlap**. Landmarks and the mapping table may also apply. More than one category may appear on a clip.
 
 ![Overhead-line equipment detection](images/equipment-detection-showcase.jpg)
 
@@ -81,6 +81,13 @@ Classes **5** and **7**. The equipment detector labels **section insulator** and
 **Assignment criteria.**
 - Record when section insulator hardware appears on the clip, or landmark or mapping table places the train at a section insulator during the arc.
 - Equipment detection may run throughout the clip, not only on the peak frame.
+
+#### Overlap
+
+**Definition.** Overhead-line section where two contact-wire runs run parallel and the pantograph transfers between them.
+
+**Assignment criteria.**
+- Record when the clip context classifier labels the clip as overlap, or landmark or mapping table indicates an overlap during the arc.
 
 #### Neutral section / phase break
 

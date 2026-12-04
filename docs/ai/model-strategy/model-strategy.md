@@ -13,7 +13,7 @@ All external claims were verified online on 4 Dec 2026; see [References](#refere
 | **Structure detector** (RF-DETR-S, 2 classes: `section_insulator`, `neutral_section`) | Equipment boxes on frames | COCO **53.0** mAP50-95 at 3.5 ms vs YOLO11-S 44.4 ([RF-DETR benchmarks](https://rfdetr.roboflow.com/latest/learn/benchmarks/)) | **Apache 2.0** |
 | **Spark detector** (RF-DETR-S, 1 class: `arc`) | Arc box on every frame, drives duration | COCO **53.0** mAP50-95 at 3.5 ms ([RF-DETR benchmarks](https://rfdetr.roboflow.com/latest/learn/benchmarks/)) | **Apache 2.0** |
 | **Severity classifier** (ConvNeXt-T scale, on peak-frame arc crop) | Spark type 1–4 | target: exceed EAL 0.87–0.97 per-class F1 (PS §5.5.3; kick-off speaker notes) | OSS |
-| **ViViT-B** (retrained, 10-class) | False-alarm typing 3.1–3.10 | 0.958 macro-F1 on current 3-class task (models.mdc §3) | Apache 2.0 |
+| **ViViT-B** (retrained, 10-class) | Overlap clip context (class 6) + false-alarm typing 3.1–3.10 | 0.966 F1 on Overlap, 0.958 macro-F1 on current 3-class task (models.mdc §3) | Apache 2.0 |
 | **Hysteresis layer** (no model) | Duration 8–9 + Section 2/3 gate | start/end/duration ms from per-frame scores | none |
 | **MiniCPM-V 4.6 / 4.5** | MMI suggestion + disagreement mining | Video-MME 67.9 (4.5, 8B) vs Qwen2.5-VL-7B 65.1 ([MiniCPM-V 4.5 paper](https://arxiv.org/html/2509.18154)) | **Apache 2.0** (verified) |
 | **Label Studio OSS** + scripted loop | Annotation + retraining | Apache 2.0, already deployed | Apache 2.0 |
@@ -35,7 +35,7 @@ One constraint shapes the stack: Ultralytics YOLO is licensed AGPL-3.0, so it ca
 | 3 | Excessive spark | Spark detector (RF-DETR-S) `arc` box → peak frame → ConvNeXt-T severity classifier | **None** | 200 arc boxes (shared with tiers) + 100 tier crops |
 | 4 | Yellow flame | Spark detector (RF-DETR-S) `arc` box → peak frame → ConvNeXt-T severity classifier; IR variant uses shape and temporal extent (no colour cue) | **None** | 200 arc boxes (shared with tiers) + 100 tier crops (oversampled in training) |
 | 5 | Section insulator | Structure detector (RF-DETR-S) full frame | **Yes**: 1,922 LS tasks → 210 train / 52 val | 0 (200 floor already covered) |
-| 6 | Overlap | No model; mapping table + landmarks | **None** | 0 |
+| 6 | Overlap | ViViT-B clip classifier (Overlap context class, already trained) | **Yes**: 1,181 train / 254 val / 254 test clips, folder-derived (models.mdc §3) | 0 |
 | 7 | Neutral section / phase break | Structure detector (RF-DETR-S) full frame (replaces crop stage) | **Partial**: crop-level only, 331 bboxes → 265 train / 66 val, no full-frame labels | 200 full-frame boxes |
 | 8 | Arc, short duration | Spark detector per-frame scores + hysteresis | **Partial**: 19 arc segments; band TBD with MTR | ~30 more arc segments (~50 floor, both bands) |
 | 9 | Arc, long duration | Spark detector per-frame scores + hysteresis | **Partial**: 19 arc segments; band TBD with MTR | ~30 more arc segments (~50 floor, both bands) |
@@ -84,10 +84,11 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
 
 ## Class 6: Overlap
 
-- **Use:** No model. Mapping table + landmark join only; recorded as metadata on the alarm.
-- **Justification:** Taxonomy records it as "Not equipment-detected" (taxonomy §2.1); we detect insulator and neutral section only (matching the showcase detector, `docs/ai/taxonomy/images/equipment-detection-showcase.jpg`). A third detector class provides no capability required by the contract.
-- **Training strategy:** None. If MTR later wants it detected, add the class in LS, pre-label with LocateAnything-3B, and retrain the unified detector.
-- **Labelled data: none.** No labels needed (metadata class).
+- **Use:** ViViT-B clip classifier, existing Overlap context class, records overlap on the alarm; the mapping table and landmarks supplement. No bounding-box detector is involved.
+- **Justification:** The model is already trained and measured: F1 0.966 on Overlap from the 3-class clip classifier (models.mdc §3). The box detector does not label overlap, but clip-level classification does, which is sufficient for recording the category on the alarm.
+- **Training strategy:** None required. The training labels derive from the OPMS folder structure (`data/Overlap/`, models.mdc §3); human verification of those folder-derived labels is worthwhile before using them beyond context recording.
+- **Labelled data: yes.** 1,181 train / 254 val / 254 test clips, folder-derived (models.mdc §3).
+- **Papers & weights:** ViViT-B, same as Classes 3.1–3.10 (paper and HF weights there).
 
 ## Class 7: Neutral section / phase break
 
@@ -160,7 +161,7 @@ VLM assist feeding the loop (MMI suggestions and disagreement mining, spanning a
 
 # Open items
 
-EAL test set + scoring method · short/long ms threshold · IR clip availability · class 6 wording with MTR · present "one VL + one IR model per line" as one classification service per line/modality.
+EAL test set + scoring method · short/long ms threshold · IR clip availability · present "one VL + one IR model per line" as one classification service per line/modality.
 
 # References
 

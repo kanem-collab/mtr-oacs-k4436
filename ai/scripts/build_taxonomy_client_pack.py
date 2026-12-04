@@ -62,6 +62,14 @@ EQUIPMENT_TYPE_BLOCKS: list[tuple[str, str]] = [
         "- Equipment detection may run throughout the clip, not only on the peak frame.",
     ),
     (
+        "Overlap",
+        "**Definition.** Overhead-line section where two contact-wire runs run parallel and the "
+        "pantograph transfers between them.\n\n"
+        "**Assignment criteria.**\n"
+        "- Record when the clip context classifier labels the clip as overlap, or landmark or "
+        "mapping table indicates an overlap during the arc.",
+    ),
+    (
         "Neutral section / phase break",
         "**Definition.** Short unpowered gap between overhead-line sections fed from different "
         "electrical zones.\n\n"
@@ -478,7 +486,7 @@ IDENTIFIED_LAYER_BY_CLASS: dict[int, str] = {
     3: "Spark type",
     4: "Spark type",
     5: "Overhead-line equipment",
-    6: "Not equipment-detected",
+    6: "Overhead-line equipment",
     7: "Overhead-line equipment",
     8: "Arc duration",
     9: "Arc duration",
@@ -632,7 +640,7 @@ def write_pm_client_report_md() -> None:
         "| 1 | Introduction |",
         "| 2 | Alarms with a confirmed arc or spark |",
         "| 2.1 | Ten spark and equipment classes |",
-        "| 2.2 | Overhead line equipment categories — section insulator, neutral section |",
+        "| 2.2 | Overhead line equipment categories — section insulator, overlap, neutral section |",
         "| 2.3 | Spark type |",
     ]
     for num, title in SPARK_TIER_TITLES:
@@ -671,17 +679,17 @@ def write_pm_client_report_md() -> None:
     lines += [
         "",
         "Each alarm record combines these fields: one spark type (classes 1–4), one duration band "
-        "(classes 8–9), and equipment categories **section insulator** and **neutral section** (classes 5 "
-        "and 7) when the equipment detector, landmarks, or the mapping table apply. Class 10 applies only "
-        "when classes 1–9 do not fit after review.",
+        "(classes 8–9), and equipment categories **section insulator**, **overlap**, and **neutral "
+        "section** (classes 5–7) when the equipment detector, clip context classifier, landmarks, or "
+        "the mapping table apply. Class 10 applies only when classes 1–9 do not fit after review.",
         "",
         ":::page-break:::",
         "",
-        "### 2.2 Overhead line equipment categories — section insulator, neutral section",
+        "### 2.2 Overhead line equipment categories — section insulator, overlap, neutral section",
         "",
-        "Classes **5** and **7**. The equipment detector labels **section insulator** and **neutral "
-        "section** on the alarm video when they appear while the arc is present. Landmarks and the mapping "
-        "table may also apply. More than one category may appear on a clip.",
+        "Classes **5–7**. The equipment detector labels **section insulator** and **neutral "
+        "section** boxes on the alarm video; the clip context classifier labels **overlap**. "
+        "Landmarks and the mapping table may also apply. More than one category may appear on a clip.",
         "",
     ]
     if (OUT_DIR / EQUIPMENT_SHOWCASE_OUT).is_file():
