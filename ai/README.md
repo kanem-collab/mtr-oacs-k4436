@@ -9,7 +9,7 @@ ai/
 
 **Master doc** for ML on OACS. PS §1.3: reduce OPMS false alarms using **statistics and AI**. Base delivery is a **pilot** (TML+TCL) with architecture **convertible** to other lines (§3.4). Scope: modelling, training, evaluation, release, MLOps, verification. Sources: PS (Issue 2, 24 Oct 2025), tender Q&A (`docs/tender/round_*_qa_*.pdf`), `ai/models.mdc`. Clause refs are PS unless stated.
 
-**Model strategy v1** (4 Dec 2026): [docs/ai/model-strategy.md](../docs/ai/model-strategy.md): per-class detection plan (model, justification, training strategy), generalization/adverse-lighting plan, Label Studio training loop, phasing.
+**Model strategy v1** (4 Dec 2026): [docs/ai/model-strategy/model-strategy.md](../docs/ai/model-strategy/model-strategy.md): per-class detection plan (model, justification, training strategy), generalization/adverse-lighting plan, Label Studio training loop, phasing.
 
 Working taxonomy below until Employer / Engineer approval of design and submissions (§4.1.1, §4.1.2, §13). PS §3.3.19: **≤10 identified data classes**, **≤10 false-positive classes**.
 
