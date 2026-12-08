@@ -5,6 +5,9 @@ import cors from "cors";
 import express from "express";
 import multer from "multer";
 import {
+  AUTH_PASSWORD,
+  AUTH_USER,
+  OACS_MEDIA_TOKEN,
   DEMO_UPLOADS_DIR,
   IMPORTER_SCRIPT,
   MEDIA_ISSUES_CSV,
@@ -12,6 +15,7 @@ import {
   REPO_ROOT,
   SERVE_ROOTS,
 } from "./config.js";
+import { flagIncorrectForRetrain } from "./retrain.js";
 import { buildModelPerformance, buildStats } from "./analytics.js";
 import { equipment } from "./equipment.js";
 import { generateExport, persistExport, type ExportName } from "./exports.js";
@@ -38,6 +42,29 @@ console.log(`[oacs] loaded ${store.catalog.size} events`);
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
+
+const sessions = new Map<string, string>();
+
+app.post("/api/login", (req, res) => {
+  const { username, password } = req.body ?? {};
+  if (username !== AUTH_USER || password !== AUTH_PASSWORD) {
+    return res.status(401).json({ error: "incorrect username or password" });
+  }
+  const token = `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+  sessions.set(token, String(username));
+  res.json({ token, username: String(username) });
+});
+
+app.use("/api", (req, res, next) => {
+  if (req.path === "/login" || req.path === "/health") return next();
+  const header = req.header("authorization") ?? "";
+  const queryToken = typeof req.query.token === "string" ? req.query.token : "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : queryToken;
+  if (req.path === "/media" && OACS_MEDIA_TOKEN && token === OACS_MEDIA_TOKEN) return next();
+  const username = token ? sessions.get(token) : undefined;
+  if (!username) return res.status(401).json({ error: "login required" });
+  next();
+});
 
 const DEFAULT_REVIEWER = "demo-user";
 const uploadTmpDir = path.join(DEMO_UPLOADS_DIR, "_tmp");
@@ -153,6 +180,21 @@ app.delete("/api/events/:id", async (req, res) => {
   const deleted = await store.deleteEvent(req.params.id, DEFAULT_REVIEWER);
   if (!deleted) return res.status(404).json({ error: "not found" });
   res.json({ ok: true, event_id: req.params.id });
+});
+
+app.post("/api/events/:id/verdict", async (req, res) => {
+  const verdict = req.body?.verdict;
+  if (verdict !== "correct" && verdict !== "incorrect") {
+    return res.status(400).json({ error: "verdict must be correct or incorrect" });
+  }
+  const reviewer = String(req.body?.reviewer || DEFAULT_REVIEWER);
+  const existing = store.getView(req.params.id);
+  if (!existing) return res.status(404).json({ error: "not found" });
+  const retrain =
+    verdict === "incorrect" ? await flagIncorrectForRetrain(existing, reviewer) : null;
+  const view = await store.recordVerdict(req.params.id, verdict, reviewer, retrain);
+  if (!view) return res.status(404).json({ error: "not found" });
+  res.json(view);
 });
 
 app.put("/api/events/:id/label", async (req, res) => {

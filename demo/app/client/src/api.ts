@@ -224,6 +224,12 @@ export interface EventView {
   verification_status: "unverified" | "verified";
   reviewer: string | null;
   reviewed_at: string | null;
+  detection_verdict?: "correct" | "incorrect" | null;
+  retrain?: {
+    status: "queued" | "sent";
+    queued_at: string;
+    task_id?: number | null;
+  } | null;
 }
 
 export interface EventsResponse {
@@ -292,12 +298,33 @@ export interface ModelPerformance {
 }
 
 const BASE = "/api";
+const TOKEN_KEY = "oacs.token";
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string | null) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+function withAuth(url: string) {
+  const token = getToken();
+  if (!token) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+}
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && !url.endsWith("/login")) {
+    setToken(null);
+    window.dispatchEvent(new Event("oacs-unauthorized"));
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`${res.status} ${res.statusText} ${text}`);
@@ -348,6 +375,23 @@ export const fetchStats = () => jsonFetch<Stats>(`${BASE}/stats`);
 
 export const fetchModelPerformance = () =>
   jsonFetch<ModelPerformance>(`${BASE}/model-performance`);
+
+export function login(username: string, password: string) {
+  return jsonFetch<{ token: string; username: string }>(`${BASE}/login`, {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export const submitVerdict = (
+  id: string,
+  verdict: "correct" | "incorrect",
+  reviewer: string,
+) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/verdict`, {
+    method: "POST",
+    body: JSON.stringify({ verdict, reviewer }),
+  });
 
 export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/label`, {
@@ -464,7 +508,7 @@ export async function fetchNextUnverified(current?: {
 }
 
 export const mediaUrl = (path: string | null) =>
-  path ? `${BASE}/media?path=${encodeURIComponent(path)}` : "";
+  path ? withAuth(`${BASE}/media?path=${encodeURIComponent(path)}`) : "";
 
 export const exportUrl = (name: string, filter?: string) =>
-  `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
+  withAuth(`${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`);

@@ -46,6 +46,7 @@ import {
   runEventEquipmentDetection,
   runEventVlm,
   saveLabel,
+  submitVerdict,
   saveSegments,
   type ArcSegment,
   type EquipmentAnnotatedFrame,
@@ -694,6 +695,31 @@ export function Verification() {
   }, [event, navigate, message]);
 
   // ---- save ----
+  const handleVerdict = async (verdict: "correct" | "incorrect") => {
+    if (!event) return;
+    const who = reviewer || "oacs";
+    setSaving(true);
+    try {
+      const updated = await submitVerdict(event.event_id, verdict, who);
+      setEvent(updated);
+      if (verdict === "correct") {
+        message.success("Marked correct. It stays out of the retraining batch.");
+      } else if (updated.retrain?.status === "sent") {
+        message.success(
+          "Marked incorrect. Sent to Label Studio, project Positive classes (10), and recorded for the next retraining batch.",
+        );
+      } else {
+        message.success(
+          "Marked incorrect. Recorded for the next retraining batch. Label Studio is not connected on this machine, so the task is waiting to be imported.",
+        );
+      }
+    } catch {
+      message.error("Could not save that decision");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async (advance = false) => {
     if (!event) return;
     if (!humanLabel) {
@@ -1767,6 +1793,25 @@ export function Verification() {
             </Card>
 
             {/* human verification */}
+            <Card size="small" title="Is this detection correct?">
+              <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+                If the detection is incorrect, the alarm is sent to Label Studio for you to flag, and it is recorded for the next retraining batch.
+              </Typography.Paragraph>
+              <Space style={{ width: "100%" }} direction="vertical">
+                <Button
+                  type="primary"
+                  block
+                  loading={saving}
+                  onClick={() => handleVerdict("correct")}
+                >
+                  Detection is correct
+                </Button>
+                <Button danger block loading={saving} onClick={() => handleVerdict("incorrect")}>
+                  Detection is incorrect
+                </Button>
+              </Space>
+            </Card>
+
             <Card size="small" title="Human verification">
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 Is this a real arc? (required)
