@@ -1,7 +1,10 @@
 import {
+  CheckOutlined,
+  CloseOutlined,
   CommentOutlined,
   DeleteOutlined,
   ExperimentOutlined,
+  ExportOutlined,
   ReloadOutlined,
   ThunderboltFilled,
 } from "@ant-design/icons";
@@ -33,6 +36,7 @@ import { useNavigate } from "react-router-dom";
 import {
   deleteEvent,
   fetchEvents,
+  submitVerdict,
   fetchVlmStatus,
   runEventEquipmentDetection,
   runEventVlm,
@@ -444,9 +448,39 @@ export function AlarmQueue() {
     {
       title: "Actions",
       key: "actions",
-      width: 90,
+      width: 150,
       align: "center",
       render: (_, r) => (
+        <Space size={0} onClick={(event) => event.stopPropagation()}>
+          <Tooltip title="Detection is correct">
+            <Button
+              type="text"
+              icon={<CheckOutlined />}
+              onClick={() =>
+                void submitVerdict(r.event_id, "correct", "oacs").then(() => {
+                  message.success("Marked correct");
+                  load();
+                })
+              }
+            />
+          </Tooltip>
+          <Tooltip title="Detection is incorrect — send to Label Studio and the next retraining batch">
+            <Button
+              type="text"
+              danger
+              icon={<CloseOutlined />}
+              onClick={() =>
+                void submitVerdict(r.event_id, "incorrect", "oacs").then((updated) => {
+                  message.success(
+                    updated.retrain?.status === "sent"
+                      ? "Sent to Label Studio, project Positive classes (10), and the next retraining batch"
+                      : "Recorded for the next retraining batch. Label Studio is not connected yet.",
+                  );
+                  load();
+                })
+              }
+            />
+          </Tooltip>
         <Popconfirm
           title="Delete event from queue?"
           description={`Remove event ${r.event_id} and its saved labels/detections.`}
@@ -466,6 +500,7 @@ export function AlarmQueue() {
             onClick={(event: MouseEvent<HTMLElement>) => event.stopPropagation()}
           />
         </Popconfirm>
+        </Space>
       ),
     },
   ];
@@ -556,6 +591,14 @@ export function AlarmQueue() {
               Save
             </Button>
           </Space>
+          <Button
+            icon={<ExportOutlined />}
+            href="http://192.168.50.214:8081/projects/4/data"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Label Studio
+          </Button>
         </Space>,
       ]}
     >

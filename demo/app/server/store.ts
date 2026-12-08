@@ -164,6 +164,8 @@ class Store {
       verification_status: label?.verification_status ?? "unverified",
       reviewer: label?.reviewer ?? null,
       reviewed_at: label?.reviewed_at ?? null,
+      detection_verdict: label?.detection_verdict ?? null,
+      retrain: label?.retrain ?? null,
     };
   }
 
@@ -172,6 +174,36 @@ class Store {
   }
 
   // ---- mutations ----
+
+  async recordVerdict(
+    eventId: string,
+    verdict: "correct" | "incorrect",
+    reviewer: string,
+    retrain: LabelState["retrain"],
+  ): Promise<EventView | null> {
+    if (!this.catalog.has(eventId)) return null;
+    const prev = this.labels.get(eventId);
+    const state: LabelState = {
+      human_label: verdict === "correct" ? "Detection correct" : "Detection incorrect",
+      reviewer,
+      reviewed_at: new Date().toISOString(),
+      verification_status: "verified",
+      detection_verdict: verdict,
+      retrain: verdict === "incorrect" ? retrain : null,
+    };
+    if (prev?.human_label && prev.human_label !== "Detection correct" && prev.human_label !== "Detection incorrect") {
+      state.human_label = prev.human_label;
+    }
+    this.labels.set(eventId, state);
+    await this.persistLabels();
+    await this.log({
+      actor: reviewer,
+      action: verdict === "incorrect" ? "flag_incorrect" : "mark_correct",
+      event_id: eventId,
+      detail: verdict,
+    });
+    return this.getView(eventId);
+  }
 
   async setLabel(
     eventId: string,

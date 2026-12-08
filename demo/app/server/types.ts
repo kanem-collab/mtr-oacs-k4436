@@ -159,6 +159,12 @@ export interface LabelState {
   reviewer: string | null;
   reviewed_at: string | null;
   verification_status: "unverified" | "verified";
+  detection_verdict?: "correct" | "incorrect" | null;
+  retrain?: {
+    status: "queued" | "sent";
+    queued_at: string;
+    task_id?: number | null;
+  } | null;
 }
 
 export interface EventView extends CatalogRecord {
@@ -174,6 +180,12 @@ export interface EventView extends CatalogRecord {
   verification_status: "unverified" | "verified";
   reviewer: string | null;
   reviewed_at: string | null;
+  detection_verdict?: "correct" | "incorrect" | null;
+  retrain?: {
+    status: "queued" | "sent";
+    queued_at: string;
+    task_id?: number | null;
+  } | null;
 }
 
 export interface ActivityEntry {

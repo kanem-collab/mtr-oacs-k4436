@@ -1,5 +1,4 @@
 import {
-  ApiOutlined,
   BulbFilled,
   BulbOutlined,
   DashboardOutlined,
@@ -14,7 +13,9 @@ import { Button, Input, Popover, Space, Tag, Tooltip, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
+import { getToken, setToken } from "./api";
 import { AdminPage } from "./pages/Admin";
+import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
@@ -32,21 +33,26 @@ const menuRoute = {
   ],
 };
 
-function Logo() {
+function Logo({ collapsed = false, onDark = false }: { collapsed?: boolean; onDark?: boolean }) {
+  if (collapsed) {
+    return (
+      <img
+        src="/mtr-mark.png"
+        alt="MTR"
+        width={32}
+        height={32}
+        style={{ width: 32, height: 32, objectFit: "contain", display: "block" }}
+      />
+    );
+  }
   return (
-    <div
-      style={{
-        width: 28,
-        height: 28,
-        borderRadius: 7,
-        background: kodiflyTokens.brandPrimary,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <ApiOutlined style={{ color: "#fff", fontSize: 16 }} />
-    </div>
+    <img
+      src={onDark ? "/mtr-logo-ondark.png" : "/mtr-logo.png"}
+      alt="MTR"
+      width={118}
+      height={33}
+      style={{ width: 118, height: 33, objectFit: "contain", display: "block" }}
+    />
   );
 }
 
@@ -108,12 +114,59 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const { dark, toggle } = useThemeMode();
+  const { setReviewer } = useReviewer();
+  const [authed, setAuthed] = useState(() => !!getToken());
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    const onLogout = () => setAuthed(false);
+    window.addEventListener("oacs-unauthorized", onLogout);
+    return () => window.removeEventListener("oacs-unauthorized", onLogout);
+  }, []);
+
+  if (!authed) {
+    return (
+      <LoginPage
+        onSuccess={(username) => {
+          setReviewer(username);
+          setAuthed(true);
+        }}
+      />
+    );
+  }
+
+  const signOut = () => {
+    setToken(null);
+    setAuthed(false);
+  };
 
   return (
     <ProConfigProvider dark={dark}>
       <ProLayout
-        title="OACS Demo"
-        logo={<Logo />}
+        title="OACS"
+        logo={<Logo collapsed={collapsed} onDark />}
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        menuHeaderRender={(logo, title) => (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: collapsed ? "center" : "flex-start",
+              gap: collapsed ? 0 : 8,
+              width: "100%",
+              overflow: "hidden",
+            }}
+          >
+            {logo}
+            {title ? (
+              <span style={{ color: "#ffffff", fontWeight: 600, fontSize: 16, lineHeight: "22px" }}>
+                OACS
+              </span>
+            ) : null}
+          </div>
+        )}
+        logoStyle={{ overflow: "hidden", width: "100%" }}
         layout="side"
         navTheme={dark ? "realDark" : "light"}
         fixSiderbar
@@ -131,6 +184,7 @@ export function AppShell() {
             colorBgMenuItemSelected: kodiflyTokens.menuSelectedBg,
             colorBgMenuItemHover: "rgba(255,255,255,0.06)",
             colorTextMenuItemHover: "#fff",
+            colorTextMenuTitle: "#fff",
           },
         }}
         menuItemRender={(item, dom) => (
@@ -147,11 +201,24 @@ export function AppShell() {
         avatarProps={{
           src: undefined,
           title: "Demo Reviewer",
-          size: "small",
-          style: { background: kodiflyTokens.brandPrimary },
+          size: 40,
+          shape: "circle",
+          style: {
+            background: kodiflyTokens.brandPrimary,
+            flex: "0 0 40px",
+            width: 40,
+            height: 40,
+            borderRadius: "50%",
+          },
           children: "DR",
+          render: (_props, dom) => (
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>{dom}</div>
+          ),
         }}
         actionsRender={() => [
+          <Button key="signout" type="text" onClick={signOut} style={{ color: "#ffffff" }}>
+            Sign out
+          </Button>,
           <ReviewerControl key="reviewer" />,
           <Tooltip key="theme" title={dark ? "Switch to light" : "Switch to dark"}>
             <Button
@@ -161,10 +228,10 @@ export function AppShell() {
             />
           </Tooltip>,
         ]}
-        headerTitleRender={(logo, title) => (
+        headerTitleRender={(_logo, title) => (
           <Space>
-            {logo}
-            <Typography.Text strong style={{ fontSize: 16 }}>
+            <Logo onDark={dark} />
+            <Typography.Text strong style={{ fontSize: 16, color: dark ? "#ffffff" : "#1F1F1F" }}>
               {title as React.ReactNode}
             </Typography.Text>
           </Space>
