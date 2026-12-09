@@ -36,6 +36,7 @@ def main() -> int:
 
     from django.contrib.auth import get_user_model
     from organizations.models import Organization, OrganizationMember
+    from projects.models import Project, ProjectMember
 
     User = get_user_model()
     org = Organization.objects.first()
@@ -58,6 +59,11 @@ def main() -> int:
         user=user,
         organization=org,
     )
+
+    for project in Project.objects.filter(organization=org):
+        ProjectMember.objects.get_or_create(
+            user=user, project=project, defaults={"enabled": True}
+        )
 
     action = "created" if created else "updated"
     print(f"{action} user {args.email!r} (org {org.title!r})")

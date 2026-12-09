@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Full local deploy: ML venvs (optional skip), production UI build, single-port API+SPA.
+# Full local deploy: ML venvs (optional skip), single-port API+SPA.
+# Default: hot reload (tsx watch + vite build --watch). Set HOT_RELOAD=0 for one-shot prod build.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -26,11 +27,37 @@ if [[ ! -f "$ROOT/data/curated/catalog/events.jsonl" ]]; then
   python3 "$ROOT/ai/scripts/build_event_catalog.py"
 fi
 
+LS_PY="$ROOT/.venv-labelstudio/bin/python"
+if [[ -x "$LS_PY" ]]; then
+  echo "[deploy] Label Studio local user oacs@local ..."
+  "$LS_PY" "$ROOT/ai/scripts/ensure_labelstudio_user.py" \
+    --email oacs@local --password oacs-local --make-superuser >/dev/null
+fi
+
+if [[ ! -f "$ROOT/demo/app/.env" ]]; then
+  echo "[deploy] writing demo/app/.env (Label Studio oacs@local) ..."
+  cat >"$ROOT/demo/app/.env" <<'EOF'
+LABEL_STUDIO_URL=http://127.0.0.1:8081
+LABEL_STUDIO_EMAIL=oacs@local
+LABEL_STUDIO_PASSWORD=oacs-local
+LABEL_STUDIO_DEFAULT_PROJECT_TITLE=MTR_demo
+EOF
+fi
+
 cd "$ROOT/demo/app"
 npm install
 npm --prefix client install
-npm run build:client
 
 export PORT="${PORT:-8787}"
-echo "[deploy] OACS on http://localhost:$PORT (API + UI)"
+HOT_RELOAD="${HOT_RELOAD:-1}"
+
+if [[ "$HOT_RELOAD" == "1" ]]; then
+  echo "[deploy] OACS on http://localhost:$PORT (API + UI, hot reload)"
+  echo "[deploy] Server restarts on demo/app/server changes; UI rebuilds on client/src changes."
+  npm run build:client
+  exec npm run watch
+fi
+
+echo "[deploy] OACS on http://localhost:$PORT (API + UI, production build)"
+npm run build:client
 exec npm start

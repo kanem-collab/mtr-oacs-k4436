@@ -15,6 +15,7 @@ import {
   REPO_ROOT,
   SERVE_ROOTS,
 } from "./config.js";
+import { listLabelStudioProjects } from "./labelStudio.js";
 import { flagIncorrectForRetrain } from "./retrain.js";
 import { buildModelPerformance, buildStats } from "./analytics.js";
 import { equipment } from "./equipment.js";
@@ -182,6 +183,10 @@ app.delete("/api/events/:id", async (req, res) => {
   res.json({ ok: true, event_id: req.params.id });
 });
 
+app.get("/api/label-studio/projects", async (_req, res) => {
+  res.json(await listLabelStudioProjects());
+});
+
 app.post("/api/events/:id/verdict", async (req, res) => {
   const verdict = req.body?.verdict;
   if (verdict !== "correct" && verdict !== "incorrect") {
@@ -190,8 +195,37 @@ app.post("/api/events/:id/verdict", async (req, res) => {
   const reviewer = String(req.body?.reviewer || DEFAULT_REVIEWER);
   const existing = store.getView(req.params.id);
   if (!existing) return res.status(404).json({ error: "not found" });
+
+  let labelStudioProjectId: number | null = null;
+  let labelStudioProjectTitle: string | null = null;
+  if (verdict === "incorrect") {
+    const catalog = await listLabelStudioProjects();
+    const rawId = req.body?.label_studio_project_id;
+    if (rawId !== undefined && rawId !== null && rawId !== "") {
+      const id = Number(rawId);
+      const match = catalog.projects.find((p) => p.id === id);
+      if (match) {
+        labelStudioProjectId = match.id;
+        labelStudioProjectTitle = match.title;
+      }
+    }
+    if (labelStudioProjectId === null && catalog.default_project_id !== null) {
+      labelStudioProjectId = catalog.default_project_id;
+      labelStudioProjectTitle =
+        catalog.projects.find((p) => p.id === catalog.default_project_id)?.title ??
+        catalog.default_project_title;
+    }
+  }
+
   const retrain =
-    verdict === "incorrect" ? await flagIncorrectForRetrain(existing, reviewer) : null;
+    verdict === "incorrect"
+      ? await flagIncorrectForRetrain(
+          existing,
+          reviewer,
+          labelStudioProjectId,
+          labelStudioProjectTitle,
+        )
+      : null;
   const view = await store.recordVerdict(req.params.id, verdict, reviewer, retrain);
   if (!view) return res.status(404).json({ error: "not found" });
   res.json(view);

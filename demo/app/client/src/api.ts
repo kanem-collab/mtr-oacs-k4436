@@ -229,7 +229,25 @@ export interface EventView {
     status: "queued" | "sent";
     queued_at: string;
     task_id?: number | null;
+    label_studio_project_id?: number | null;
+    label_studio_project_title?: string | null;
+    label_studio_error?: string | null;
   } | null;
+}
+
+export interface LabelStudioProjectOption {
+  id: number;
+  title: string;
+}
+
+export interface LabelStudioProjectsResponse {
+  configured: boolean;
+  import_ready: boolean;
+  label_studio_url: string;
+  default_project_title: string;
+  default_project_id: number | null;
+  projects: LabelStudioProjectOption[];
+  error: string | null;
 }
 
 export interface EventsResponse {
@@ -383,15 +401,37 @@ export function login(username: string, password: string) {
   });
 }
 
+export const fetchLabelStudioProjects = () =>
+  jsonFetch<LabelStudioProjectsResponse>(`${BASE}/label-studio/projects`);
+
 export const submitVerdict = (
   id: string,
   verdict: "correct" | "incorrect",
   reviewer: string,
+  labelStudioProjectId?: number | null,
 ) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/verdict`, {
     method: "POST",
-    body: JSON.stringify({ verdict, reviewer }),
+    body: JSON.stringify({
+      verdict,
+      reviewer,
+      ...(labelStudioProjectId != null ? { label_studio_project_id: labelStudioProjectId } : {}),
+    }),
   });
+
+export function incorrectVerdictSuccessMessage(updated: EventView): string {
+  const project = updated.retrain?.label_studio_project_title;
+  if (updated.retrain?.status === "sent") {
+    return project
+      ? `Marked incorrect — task added to ${project}.`
+      : "Marked incorrect — task added to Label Studio.";
+  }
+  const err = updated.retrain?.label_studio_error?.trim();
+  if (err) {
+    return `Marked incorrect — retraining queue updated. Label Studio import failed: ${err}`;
+  }
+  return "Marked incorrect — retraining queue updated.";
+}
 
 export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/label`, {

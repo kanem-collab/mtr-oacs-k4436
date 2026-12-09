@@ -164,6 +164,9 @@ export interface LabelState {
     status: "queued" | "sent";
     queued_at: string;
     task_id?: number | null;
+    label_studio_project_id?: number | null;
+    label_studio_project_title?: string | null;
+    label_studio_error?: string | null;
   } | null;
 }
 
@@ -185,6 +188,9 @@ export interface EventView extends CatalogRecord {
     status: "queued" | "sent";
     queued_at: string;
     task_id?: number | null;
+    label_studio_project_id?: number | null;
+    label_studio_project_title?: string | null;
+    label_studio_error?: string | null;
   } | null;
 }
 

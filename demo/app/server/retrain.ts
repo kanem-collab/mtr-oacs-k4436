@@ -7,13 +7,38 @@ import {
   REPO_ROOT,
   RETRAIN_BATCH_JSONL,
 } from "./config.js";
-import { importLabelTask, labelStudioConfigured } from "./labelStudio.js";
+import {
+  importLabelTask,
+  labelStudioImportConfigured,
+} from "./labelStudio.js";
+
+function localFilesVideoUrl(repoRel: string): string {
+  let rel = repoRel.replace(/\\/g, "/");
+  if (rel.startsWith("data/")) rel = rel.slice(5);
+  rel = rel.replace(/^\/+/, "");
+  const d = rel.split("/").map(encodeURIComponent).join("/");
+  return `/data/local-files/?d=${d}`;
+}
+
+function videoUrlForLabelStudio(repoRel: string): string {
+  const abs = path.resolve(REPO_ROOT, repoRel);
+  const dataRoot = path.resolve(REPO_ROOT, "data");
+  if (abs === dataRoot || abs.startsWith(dataRoot + path.sep)) {
+    return localFilesVideoUrl(repoRel);
+  }
+  if (LABEL_STUDIO_MEDIA_BASE && OACS_MEDIA_TOKEN) {
+    return mediaUrl(repoRel);
+  }
+  throw new Error("clip is outside data/; set LABEL_STUDIO_MEDIA_BASE and OACS_MEDIA_TOKEN");
+}
 import type { EventView } from "./types.js";
 
 export interface RetrainRecord {
   status: "queued" | "sent";
   queued_at: string;
   task_id?: number | null;
+  label_studio_project_id?: number | null;
+  label_studio_project_title?: string | null;
   label_studio_error?: string | null;
 }
 
@@ -21,6 +46,8 @@ export interface RetrainRecord {
 export async function flagIncorrectForRetrain(
   event: EventView,
   reviewer: string,
+  labelStudioProjectId: number | null,
+  labelStudioProjectTitle: string | null,
 ): Promise<RetrainRecord> {
   const queued_at = new Date().toISOString();
   const row = {
@@ -29,6 +56,8 @@ export async function flagIncorrectForRetrain(
     flagged_at: queued_at,
     model_label: event.model_prediction.label,
     model_version: event.model_prediction.model_version,
+    label_studio_project_id: labelStudioProjectId,
+    label_studio_project_title: labelStudioProjectTitle,
     reason: "reviewer_marked_incorrect",
     batch: "next",
     left_jpg: event.left_jpg,
@@ -39,44 +68,85 @@ export async function flagIncorrectForRetrain(
   fs.mkdirSync(path.dirname(RETRAIN_BATCH_JSONL), { recursive: true });
   fs.appendFileSync(RETRAIN_BATCH_JSONL, JSON.stringify(row) + "\n");
 
-  if (!labelStudioConfigured() || !LABEL_STUDIO_MEDIA_BASE || !OACS_MEDIA_TOKEN) {
-    return { status: "queued", queued_at, task_id: null, label_studio_error: null };
+  if (!labelStudioProjectId) {
+    return {
+      status: "queued",
+      queued_at,
+      task_id: null,
+      label_studio_project_id: null,
+      label_studio_project_title: labelStudioProjectTitle,
+      label_studio_error: "no Label Studio project selected",
+    };
+  }
+
+  if (!labelStudioImportConfigured()) {
+    return {
+      status: "queued",
+      queued_at,
+      task_id: null,
+      label_studio_project_id: labelStudioProjectId,
+      label_studio_project_title: labelStudioProjectTitle,
+      label_studio_error:
+        "Label Studio import unavailable — run ai/scripts/setup_labelstudio_taxonomy.sh",
+    };
   }
 
   const clip = clipForLabeling(event);
   if (!clip) {
-    return { status: "queued", queued_at, task_id: null, label_studio_error: "no clip to send" };
+    return {
+      status: "queued",
+      queued_at,
+      task_id: null,
+      label_studio_project_id: labelStudioProjectId,
+      label_studio_project_title: labelStudioProjectTitle,
+      label_studio_error: "no clip to send",
+    };
   }
 
   try {
     const pred = event.model_prediction;
     const confidence = Math.round((pred.confidence ?? 0) * 100);
     const when = pred.when ?? "—";
+    const modelSummary = `${pred.label} · ${confidence}% conf · ${pred.model_version}`;
     const hint = pred.evidence
-      ? `• ${pred.label} · conf=${confidence} · peak ${when} · ${pred.evidence}`
-      : `• ${pred.label} · conf=${confidence} · reviewer marked this detection incorrect in OACS`;
-    const imported = await importLabelTask({
+      ? `${pred.evidence}`
+      : "Reviewer marked this detection incorrect in OACS WebMMI.";
+    const imported = await importLabelTask(labelStudioProjectId, {
       event_id: event.event_id,
       task_key: event.event_id,
       camera_side: clip.side,
-      video: mediaUrl(clip.rel),
+      video: videoUrlForLabelStudio(clip.rel),
       fps: 25,
-      label_target: `Reviewer marked this detection incorrect. Model said ${pred.label}. Pick one class.`,
-      vlm_pass: pred.label,
-      vlm_hint: hint,
-      arc_window: `${clip.side} camera · peak ${when} · label the best human class.`,
-      suggested_class: pred.arc === false ? "False detection" : pred.label,
-      vlm_detections: pred.label,
+      label_target: `Detection incorrect — model said ${pred.label}. Pick correction type (required), optional class + box.`,
+      model_summary: modelSummary,
+      model_hint: hint,
+      arc_window: `${clip.side} camera · peak ${when}`,
     });
     if (imported.error) {
-      return { status: "queued", queued_at, task_id: null, label_studio_error: imported.error };
+      return {
+        status: "queued",
+        queued_at,
+        task_id: null,
+        label_studio_project_id: labelStudioProjectId,
+        label_studio_project_title: labelStudioProjectTitle,
+        label_studio_error: imported.error,
+      };
     }
-    return { status: "sent", queued_at, task_id: imported.taskId, label_studio_error: null };
+    return {
+      status: "sent",
+      queued_at,
+      task_id: imported.taskId,
+      label_studio_project_id: labelStudioProjectId,
+      label_studio_project_title: labelStudioProjectTitle,
+      label_studio_error: null,
+    };
   } catch (err) {
     return {
       status: "queued",
       queued_at,
       task_id: null,
+      label_studio_project_id: labelStudioProjectId,
+      label_studio_project_title: labelStudioProjectTitle,
       label_studio_error: err instanceof Error ? err.message : String(err),
     };
   }

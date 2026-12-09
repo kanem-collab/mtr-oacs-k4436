@@ -45,11 +45,16 @@ export const RETRAIN_BATCH_JSONL = path.join(CURATED_DIR, "retraining", "next-ba
 
 export const AUTH_USER = process.env.OACS_USER ?? "oacs";
 export const AUTH_PASSWORD = process.env.OACS_PASSWORD ?? "oacs";
-export const LABEL_STUDIO_URL = process.env.LABEL_STUDIO_URL ?? "";
+export const LABEL_STUDIO_URL =
+  process.env.LABEL_STUDIO_URL ?? "http://127.0.0.1:8081";
 export const LABEL_STUDIO_TOKEN = process.env.LABEL_STUDIO_API_TOKEN ?? "";
+/** Legacy fallback when MTR_demo is missing from the project list. */
 export const LABEL_STUDIO_PROJECT_ID = process.env.LABEL_STUDIO_PROJECT_ID ?? "";
-export const LABEL_STUDIO_EMAIL = process.env.LABEL_STUDIO_EMAIL ?? "";
-export const LABEL_STUDIO_PASSWORD = process.env.LABEL_STUDIO_PASSWORD ?? "";
+export const LABEL_STUDIO_DEFAULT_PROJECT_TITLE =
+  process.env.LABEL_STUDIO_DEFAULT_PROJECT_TITLE ?? "MTR_demo";
+/** Local dev Label Studio login (created by ensure_labelstudio_user.py). */
+export const LABEL_STUDIO_EMAIL = process.env.LABEL_STUDIO_EMAIL ?? "oacs@local";
+export const LABEL_STUDIO_PASSWORD = process.env.LABEL_STUDIO_PASSWORD ?? "oacs-local";
 export const LABEL_STUDIO_MEDIA_BASE = process.env.LABEL_STUDIO_MEDIA_BASE ?? "";
 export const OACS_MEDIA_TOKEN = process.env.OACS_MEDIA_TOKEN ?? "";
 

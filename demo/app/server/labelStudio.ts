@@ -1,76 +1,101 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import {
-  LABEL_STUDIO_EMAIL,
-  LABEL_STUDIO_PASSWORD,
+  LABEL_STUDIO_DEFAULT_PROJECT_TITLE,
   LABEL_STUDIO_PROJECT_ID,
   LABEL_STUDIO_URL,
+  REPO_ROOT,
 } from "./config.js";
 
+export function labelStudioPythonAvailable(): boolean {
+  const python =
+    process.env.LABEL_STUDIO_PYTHON ??
+    path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+  const script = path.join(REPO_ROOT, "ai", "scripts", "labelstudio_import_task.py");
+  return fs.existsSync(python) && fs.existsSync(script);
+}
+
+export function labelStudioApiConfigured(): boolean {
+  return labelStudioPythonAvailable();
+}
+
+export function labelStudioImportConfigured(): boolean {
+  return labelStudioPythonAvailable();
+}
+
+/** @deprecated use labelStudioApiConfigured */
 export function labelStudioConfigured(): boolean {
-  return Boolean(
-    LABEL_STUDIO_URL && LABEL_STUDIO_EMAIL && LABEL_STUDIO_PASSWORD && LABEL_STUDIO_PROJECT_ID,
+  return labelStudioApiConfigured();
+}
+
+export interface LabelStudioProjectOption {
+  id: number;
+  title: string;
+}
+
+export interface LabelStudioProjectsPayload {
+  configured: boolean;
+  import_ready: boolean;
+  label_studio_url: string;
+  default_project_title: string;
+  default_project_id: number | null;
+  projects: LabelStudioProjectOption[];
+  error: string | null;
+}
+
+function pickDefaultProjectId(projects: LabelStudioProjectOption[]): number | null {
+  const defaultMatch = projects.find(
+    (p) => p.title.toLowerCase() === LABEL_STUDIO_DEFAULT_PROJECT_TITLE.toLowerCase(),
   );
+  let defaultId = defaultMatch?.id ?? null;
+  if (defaultId === null && LABEL_STUDIO_PROJECT_ID) {
+    const legacy = Number(LABEL_STUDIO_PROJECT_ID);
+    if (projects.some((p) => p.id === legacy)) defaultId = legacy;
+  }
+  if (defaultId === null && projects.length) defaultId = projects[0].id;
+  return defaultId;
 }
 
-type Jar = Map<string, string>;
+function listProjectsFromLocalDb(): LabelStudioProjectOption[] {
+  const dbPath = path.join(REPO_ROOT, "data", "labelstudio", "label_studio.sqlite3");
+  if (!fs.existsSync(dbPath)) return [];
+  const python =
+    process.env.LABEL_STUDIO_PYTHON ??
+    path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+  if (!fs.existsSync(python)) return [];
 
-let session: Jar | null = null;
-
-function cookieHeader(jar: Jar): string {
-  return [...jar.entries()].map(([key, value]) => `${key}=${value}`).join("; ");
-}
-
-function storeCookies(jar: Jar, res: Response) {
-  const lines =
-    typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
-  for (const line of lines) {
-    const pair = line.split(";")[0] ?? "";
-    const eq = pair.indexOf("=");
-    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+  const code = `
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+rows = con.execute("SELECT id, title FROM project ORDER BY title COLLATE NOCASE").fetchall()
+print(json.dumps([{"id": int(i), "title": t} for i, t in rows]))
+`;
+  const result = spawnSync(python, ["-c", code, dbPath], { encoding: "utf8" });
+  if (result.status !== 0 || !result.stdout.trim()) return [];
+  try {
+    return JSON.parse(result.stdout) as LabelStudioProjectOption[];
+  } catch {
+    return [];
   }
 }
 
-async function login(): Promise<Jar> {
-  const base = LABEL_STUDIO_URL.replace(/\/$/, "");
-  const jar: Jar = new Map();
-  const page = await fetch(`${base}/user/login`);
-  storeCookies(jar, page);
-  const html = await page.text();
-  const csrf = /name="csrfmiddlewaretoken" value="([^"]+)"/.exec(html)?.[1];
-  if (!csrf) throw new Error("Label Studio login page had no CSRF token");
-  const body = new URLSearchParams({
-    email: LABEL_STUDIO_EMAIL,
-    password: LABEL_STUDIO_PASSWORD,
-    csrfmiddlewaretoken: csrf,
-  });
-  const res = await fetch(`${base}/user/login`, {
-    method: "POST",
-    redirect: "manual",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Referer: `${base}/user/login`,
-      Cookie: cookieHeader(jar),
-    },
-    body,
-  });
-  storeCookies(jar, res);
-  if (res.status >= 400) throw new Error(`Label Studio login failed (${res.status})`);
-  if (!jar.has("sessionid")) throw new Error("Label Studio login did not return a session");
-  return jar;
-}
-
-async function studioFetch(path: string, init: RequestInit, retry = true): Promise<Response> {
-  if (!session) session = await login();
-  const headers = new Headers(init.headers);
-  headers.set("Cookie", cookieHeader(session));
-  headers.set("Referer", LABEL_STUDIO_URL);
-  const csrf = session.get("csrftoken");
-  if (csrf && init.method && init.method !== "GET") headers.set("X-CSRFToken", csrf);
-  const res = await fetch(`${LABEL_STUDIO_URL.replace(/\/$/, "")}${path}`, { ...init, headers });
-  if ((res.status === 401 || res.status === 403) && retry) {
-    session = null;
-    return studioFetch(path, init, false);
-  }
-  return res;
+export async function listLabelStudioProjects(): Promise<LabelStudioProjectsPayload> {
+  const labelStudioUrl = LABEL_STUDIO_URL.replace(/\/$/, "");
+  const projects = listProjectsFromLocalDb();
+  return {
+    configured: labelStudioPythonAvailable(),
+    import_ready: labelStudioPythonAvailable(),
+    label_studio_url: labelStudioUrl,
+    default_project_title: LABEL_STUDIO_DEFAULT_PROJECT_TITLE,
+    default_project_id: pickDefaultProjectId(projects),
+    projects,
+    error: projects.length
+      ? null
+      : labelStudioPythonAvailable()
+        ? "no projects in Label Studio DB"
+        : "Label Studio venv missing",
+  };
 }
 
 export interface ImportedTask {
@@ -78,24 +103,36 @@ export interface ImportedTask {
   error: string | null;
 }
 
-/** Add one labeling task to the Positive classes project. */
+/** Import via Django (Label Studio 1.23 REST API rejects session/legacy tokens). */
 export async function importLabelTask(
+  projectId: number,
   data: Record<string, string | number>,
 ): Promise<ImportedTask> {
-  const res = await studioFetch(
-    `/api/projects/${LABEL_STUDIO_PROJECT_ID}/import?commit_to_project=true&return_task_ids=true`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify([data]),
-    },
+  const python =
+    process.env.LABEL_STUDIO_PYTHON ??
+    path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+  const script = path.join(REPO_ROOT, "ai", "scripts", "labelstudio_import_task.py");
+  if (!fs.existsSync(python) || !fs.existsSync(script)) {
+    return { taskId: null, error: "Label Studio venv or import script missing" };
+  }
+
+  const result = spawnSync(
+    python,
+    [script, "--project-id", String(projectId), "--data-json", JSON.stringify(data)],
+    { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
   );
-  const text = await res.text();
-  if (!res.ok) return { taskId: null, error: text.slice(0, 500) };
+  const out = (result.stdout || result.stderr || "").trim();
+  if (result.status !== 0) {
+    return { taskId: null, error: out.slice(0, 500) || `import exited ${result.status}` };
+  }
   try {
-    const body = JSON.parse(text) as { task_ids?: number[]; task_count?: number };
-    return { taskId: body.task_ids?.[0] ?? null, error: null };
+    const body = JSON.parse(out.split("\n").pop() ?? out) as {
+      task_id?: number;
+      error?: string | null;
+    };
+    if (body.error) return { taskId: null, error: body.error };
+    return { taskId: body.task_id ?? null, error: null };
   } catch {
-    return { taskId: null, error: null };
+    return { taskId: null, error: out.slice(0, 500) };
   }
 }

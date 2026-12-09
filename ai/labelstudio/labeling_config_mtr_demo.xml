@@ -1,0 +1,25 @@
+<View>
+  <Header value="MTR demo — detection corrections from OACS WebMMI. Review the clip, pick what was wrong, draw a box only if you are fixing spark/OHL location. Submit."/>
+  <Text name="label_target" value="$label_target" editable="false"/>
+  <Text name="model_summary" value="Model: $model_summary" editable="false"/>
+  <Text name="model_hint" value="$model_hint" editable="false"/>
+  <Choices name="correction" toName="video" choice="single" required="true">
+    <Choice value="False detection (no real arc/spark)" hotkey="f"/>
+    <Choice value="Wrong spark tier" hotkey="1"/>
+    <Choice value="Wrong arc timing / segment" hotkey="2"/>
+    <Choice value="Wrong OHL equipment class" hotkey="3"/>
+    <Choice value="Other / unsure" hotkey="4"/>
+  </Choices>
+  <Labels name="class" toName="video" allowEmpty="true">
+    <Label value="Normal spark" hotkey="n" background="#FFC107"/>
+    <Label value="Spark" hotkey="s" background="#FF9800"/>
+    <Label value="Excessive spark" hotkey="e" background="#F44336"/>
+    <Label value="Section insulator" hotkey="i" background="#9C27B0"/>
+    <Label value="Phase break (neutral section)" hotkey="p" background="#2196F3"/>
+    <Label value="False detection" hotkey="x" background="#5D4037"/>
+  </Labels>
+  <Video name="video" value="$video" framerate="$fps" height="480" timelineHeight="120"/>
+  <Text name="event_id" value="Event $event_id · $task_key" editable="false"/>
+  <Text name="peak_hint" value="$arc_window" editable="false"/>
+  <VideoRectangle name="box" toName="video"/>
+</View>

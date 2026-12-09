@@ -36,6 +36,7 @@ import { useNavigate } from "react-router-dom";
 import {
   deleteEvent,
   fetchEvents,
+  incorrectVerdictSuccessMessage,
   submitVerdict,
   fetchVlmStatus,
   runEventEquipmentDetection,
@@ -56,6 +57,8 @@ import {
   getSavedEquipmentConfThreshold,
   saveEquipmentConfThreshold,
 } from "../settings";
+import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
+import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 
 const { RangePicker } = DatePicker;
 
@@ -71,6 +74,7 @@ interface BulkProgressState {
 export function AlarmQueue() {
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const labelStudio = useLabelStudioProjects();
   const [data, setData] = useState<EventView[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -470,14 +474,12 @@ export function AlarmQueue() {
               danger
               icon={<CloseOutlined />}
               onClick={() =>
-                void submitVerdict(r.event_id, "incorrect", "oacs").then((updated) => {
-                  message.success(
-                    updated.retrain?.status === "sent"
-                      ? "Sent to Label Studio, project Positive classes (10), and the next retraining batch"
-                      : "Recorded for the next retraining batch. Label Studio is not connected yet.",
-                  );
-                  load();
-                })
+                void submitVerdict(r.event_id, "incorrect", "oacs", labelStudio.projectId).then(
+                  (updated) => {
+                    message.success(incorrectVerdictSuccessMessage(updated));
+                    load();
+                  },
+                )
               }
             />
           </Tooltip>
@@ -526,6 +528,14 @@ export function AlarmQueue() {
       content="Filter the OPMS event queue, then open an event to review synchronized media and capture verification labels."
       extra={[
         <Space key="queue-actions" direction="vertical" align="end" size={6}>
+          <div style={{ width: 280 }}>
+            <LabelStudioProjectSelect
+              size="small"
+              showOpenLink={false}
+              value={labelStudio.projectId}
+              onChange={labelStudio.setProjectId}
+            />
+          </div>
           <Space wrap>
             <Popconfirm
               title="Delete selected events?"

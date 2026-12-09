@@ -35,6 +35,8 @@ import {
   Tooltip,
   Typography,
 } from "antd";
+import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
+import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 import { useCallbackRef } from "./useCallbackRef";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -47,6 +49,7 @@ import {
   runEventEquipmentDetection,
   runEventVlm,
   saveLabel,
+  incorrectVerdictSuccessMessage,
   submitVerdict,
   saveSegments,
   type ArcSegment,
@@ -103,6 +106,7 @@ export function Verification() {
   const { message } = App.useApp();
   const { dark } = useThemeMode();
   const { reviewer } = useReviewer();
+  const labelStudio = useLabelStudioProjects();
 
   const [event, setEvent] = useState<EventView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -701,18 +705,17 @@ export function Verification() {
     const who = reviewer || "oacs";
     setSaving(true);
     try {
-      const updated = await submitVerdict(event.event_id, verdict, who);
+      const updated = await submitVerdict(
+        event.event_id,
+        verdict,
+        who,
+        verdict === "incorrect" ? labelStudio.projectId : undefined,
+      );
       setEvent(updated);
       if (verdict === "correct") {
         message.success("Marked correct. It stays out of the retraining batch.");
-      } else if (updated.retrain?.status === "sent") {
-        message.success(
-          "Marked incorrect. Sent to Label Studio, project Positive classes (10), and recorded for the next retraining batch.",
-        );
       } else {
-        message.success(
-          "Marked incorrect. Recorded for the next retraining batch. Label Studio is not connected on this machine, so the task is waiting to be imported.",
-        );
+        message.success(incorrectVerdictSuccessMessage(updated));
       }
     } catch {
       message.error("Could not save that decision");
@@ -1796,9 +1799,15 @@ export function Verification() {
             {/* human verification */}
             <Card size="small" title="Is this detection correct?">
               <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
-                If the detection is incorrect, the alarm is sent to Label Studio for you to flag, and it is recorded for the next retraining batch.
+                If the detection is incorrect, the alarm is sent to the Label Studio project below
+                and recorded for the next retraining batch.
               </Typography.Paragraph>
-              <Space style={{ width: "100%" }} direction="vertical">
+              <Space style={{ width: "100%" }} direction="vertical" size={12}>
+                <LabelStudioProjectSelect
+                  size="small"
+                  value={labelStudio.projectId}
+                  onChange={labelStudio.setProjectId}
+                />
                 <Button
                   type="primary"
                   block
@@ -1809,15 +1818,6 @@ export function Verification() {
                 </Button>
                 <Button danger block loading={saving} onClick={() => handleVerdict("incorrect")}>
                   Detection is incorrect
-                </Button>
-                <Button
-                  icon={<ExportOutlined />}
-                  href="http://192.168.50.214:8081/projects/4/data"
-                  target="_blank"
-                  rel="noreferrer"
-                  block
-                >
-                  Label Studio
                 </Button>
               </Space>
             </Card>

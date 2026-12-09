@@ -14,6 +14,8 @@ cd demo/app && npm install && npm run dev
 bash demo/deploy-local.sh
 ```
 
+`deploy-local.sh` defaults to **hot reload** on port **8787** (`tsx watch` + `vite build --watch`). One-shot prod build: `HOT_RELOAD=0 bash demo/deploy-local.sh`.
+
 ## Docker
 
 From the repo root:
@@ -29,3 +31,10 @@ docker compose down              # stop
 - The app needs `data/curated/catalog/events.jsonl` to list any alarms; it starts with an empty queue without it.
 - The port is published on `127.0.0.1` only. `OACS_BIND=0.0.0.0` shares it on the LAN (there is no login); `OACS_PORT=8788` changes the host port.
 - CPU only: "Run AI spark detection" and "Run OHL" need the GPU / Python model environments, which are not in this image yet.
+
+### Label Studio (incorrect detections)
+
+- Create/update the **MTR_demo** project:  
+  `.venv-labelstudio/bin/python ai/scripts/setup_labelstudio_mtr_demo_project.py`
+- In the WebMMI, **Verification** and **Alarm Queue** include a project dropdown (default **MTR_demo**). Choice is remembered in the browser.
+- Default **Label Studio** login (local): **oacs@local** / **oacs-local** (auto-created by `deploy-local.sh`). Override in `demo/app/.env`.
