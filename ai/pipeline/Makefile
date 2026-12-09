@@ -3,10 +3,10 @@ ROOT := $(abspath ../..)
 PY_LS := cd $(ROOT) && $(ROOT)/.venv-labelstudio/bin/python -m ai.pipeline
 PY_YOLO := cd $(ROOT) && $(ROOT)/.venv-yolo/bin/python -m ai.pipeline
 VAL ?= 0.2
-CONF ?= 0.25
+CONF ?= 0.5
 DEVICE ?= 0
 
-.PHONY: help ls export prepare-spark train-spark overlay overlay-legacy-si
+.PHONY: help ls export prepare-spark prepare-ohl train-spark train-ohl overlay overlay-legacy-si
 
 help:
 	@echo "Pipeline (run from repo): python -m ai.pipeline <command>"
@@ -28,8 +28,14 @@ prepare-spark:
 
 train-spark:
 	$(PY_YOLO) train spark --device $(DEVICE)
+prepare-ohl:
+	$(PY_LS) prepare ohl-structure
 
-overlay:
+train-spark:
+	$(PY_YOLO) train spark --device $(DEVICE)
+
+train-ohl:
+	$(PY_YOLO) train ohl --device $(DEVICE)
 	@test -n "$(EVENT)$(VIDEO)" || (echo "Set EVENT= or VIDEO="; exit 1)
 	@if [ -n "$(EVENT)" ]; then \
 	  $(PY_YOLO) demo overlay --event-id $(EVENT) --conf $(CONF) --device $(DEVICE) $(EXTRA); \

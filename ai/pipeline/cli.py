@@ -9,6 +9,7 @@ from pathlib import Path
 from ai.pipeline.demo import overlay as demo_overlay
 from ai.pipeline.export import section_insulator as export_si
 from ai.pipeline.export import taxonomy as export_taxonomy
+from ai.pipeline.prepare import ohl_structure as prepare_ohl
 from ai.pipeline.prepare import spark_tiers as prepare_spark
 from ai.pipeline.train import yolo as train_yolo
 
@@ -63,7 +64,16 @@ def main(argv: list[str] | None = None) -> int:
     pr = p_prep.add_subparsers(dest="target", required=True)
     p_sp = pr.add_parser("spark-dataset", help="normal + spark + excessive → spark_tiers/")
     p_sp.add_argument("--out", type=Path, default=prepare_spark.OUT_DIR)
-    p_sp.add_argument("--val-fraction", type=float, default=0.0)
+    p_sp.add_argument("--val-fraction", type=float, default=0.2)
+    p_sp.add_argument("--seed", type=int, default=42)
+
+    p_ohl = pr.add_parser(
+        "ohl-structure",
+        help="section_insulator + neutral_section → ohl_structure/ (nc=2)",
+    )
+    p_ohl.add_argument("--out", type=Path, default=prepare_ohl.OUT_DIR)
+    p_ohl.add_argument("--val-fraction", type=float, default=0.2)
+    p_ohl.add_argument("--seed", type=int, default=42)
 
     # train
     train_yolo.add_parser(sub)
@@ -75,15 +85,18 @@ def main(argv: list[str] | None = None) -> int:
     p_ov.add_argument("--video", type=Path)
     p_ov.add_argument("--event-id", type=str)
     p_ov.add_argument("--out", type=Path, default=None)
-    p_ov.add_argument("--conf", type=float, default=0.25)
+    p_ov.add_argument("--conf", type=float, default=0.5)
+    p_ov.add_argument("--spark-conf", type=float, default=0.3)
     p_ov.add_argument("--device", type=str, default="0")
     p_ov.add_argument("--max-frames", type=int, default=0)
     p_ov.add_argument("--classes", nargs="*", default=demo_overlay.DEFAULT_CLASSES)
     p_ov.add_argument("--frames-dir", type=Path, default=None)
+    p_ov.add_argument("--sample-index", type=int, default=None)
     p_ov.add_argument("--no-extract-frames", action="store_true")
     p_ov.add_argument("--no-video", action="store_true")
     p_ov.add_argument("--legacy-section-insulator", action="store_true")
     p_ov.add_argument("--spark-multiclass", action="store_true")
+    p_ov.add_argument("--ohl-structure", action="store_true")
 
     args = parser.parse_args(argv)
 
@@ -110,7 +123,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
     if args.stage == "prepare" and args.target == "spark-dataset":
-        return prepare_spark.main(_argv_from_ns(args, ("out", "val_fraction")))
+        return prepare_spark.main(_argv_from_ns(args, ("out", "val_fraction", "seed")))
+    if args.stage == "prepare" and args.target == "ohl-structure":
+        return prepare_ohl.main(_argv_from_ns(args, ("out", "val_fraction", "seed")))
     if args.stage == "train":
         return train_yolo.dispatch(args)
     if args.stage == "demo" and args.target == "overlay":
@@ -122,14 +137,17 @@ def main(argv: list[str] | None = None) -> int:
                     "event_id",
                     "out",
                     "conf",
+                    "spark_conf",
                     "device",
                     "max_frames",
                     "classes",
                     "frames_dir",
+                    "sample_index",
                     "no_extract_frames",
                     "no_video",
                     "legacy_section_insulator",
                     "spark_multiclass",
+                    "ohl_structure",
                 ),
             )
         )

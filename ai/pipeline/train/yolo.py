@@ -9,6 +9,8 @@ from pathlib import Path
 
 from ai.oacs_taxonomy import CLASS_ID_TO_LABEL, IDENTIFIED_CLASS_IDS
 from ai.pipeline.paths import (
+    OHL_STRUCTURE_DATA,
+    OHL_STRUCTURE_WEIGHTS,
     SECTION_INSULATOR_WEIGHTS,
     SECTION_INSULATOR_YOLO_DATA,
     SPARK_TIERS_DATA,
@@ -108,6 +110,15 @@ def job_spark_tiers() -> YoloTrainJob:
     )
 
 
+def job_ohl_structure() -> YoloTrainJob:
+    return YoloTrainJob(
+        name="2-class OHL equipment (section insulator + neutral section)",
+        data_yaml=OHL_STRUCTURE_DATA / "data.yaml",
+        out_dir=OHL_STRUCTURE_WEIGHTS,
+        patience=20,
+    )
+
+
 def job_section_insulator() -> YoloTrainJob:
     return YoloTrainJob(
         name="section insulator (production layout)",
@@ -135,6 +146,12 @@ def add_parser(subparsers) -> None:
     p_sp = sub.add_parser("spark", help="3-class spark model (prepare spark-dataset first)")
     _common(p_sp)
 
+    p_ohl = sub.add_parser(
+        "ohl",
+        help="2-class OHL equipment detector (prepare ohl-structure first)",
+    )
+    _common(p_ohl)
+
     p_si = sub.add_parser("section-insulator", help="Production insulator detector")
     _common(p_si)
 
@@ -148,6 +165,11 @@ def dispatch(args) -> int:
         return run_job(job, device=device)
     if args.target == "spark":
         job = job_spark_tiers()
+        job.epochs = args.epochs
+        job.model = args.model
+        return run_job(job, device=device)
+    if args.target == "ohl":
+        job = job_ohl_structure()
         job.epochs = args.epochs
         job.model = args.model
         return run_job(job, device=device)

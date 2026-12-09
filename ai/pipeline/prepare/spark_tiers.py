@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import random
 import shutil
 from pathlib import Path
 
 from ai.pipeline.paths import REPO_ROOT, SPARK_TIERS_DATA, TRAINING_ROOT
+from ai.pipeline.prepare import assign_splits_by_event, merge_label_lines, rewrite_label_lines
 
 OUT_DIR = SPARK_TIERS_DATA
 
@@ -26,7 +26,8 @@ def log(msg: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", type=Path, default=OUT_DIR)
-    p.add_argument("--val-fraction", type=float, default=0.0)
+    p.add_argument("--val-fraction", type=float, default=0.2)
+    p.add_argument("--seed", type=int, default=42)
     args = p.parse_args(argv)
 
     if args.out.exists():
@@ -34,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
 
     names_block = "names:\n" + "\n".join(f"  {i}: {name}" for _, i, name in SPARK_CLASS_IDS)
 
-    all_stems: list[tuple[str, Path, Path, int]] = []
+    all_samples: list[tuple[str, Path, Path, int]] = []
     for folder_id, class_idx, _ in SPARK_CLASS_IDS:
         src = TRAINING_ROOT / folder_id
         img_dir = src / "images" / "train"
@@ -46,31 +47,47 @@ def main(argv: list[str] | None = None) -> int:
             lbl = lbl_dir / f"{img.stem}.txt"
             if not lbl.is_file():
                 continue
-            all_stems.append((img.stem, img, lbl, class_idx))
+            all_samples.append((img.stem, img, lbl, class_idx))
 
-    if not all_stems:
+    if not all_samples:
         log("error: no spark training images found")
         return 1
 
-    rng = random.Random(42)
-    rng.shuffle(all_stems)
-    n_val = 0
-    if args.val_fraction > 0 and len(all_stems) > 1:
-        n_val = max(1, int(len(all_stems) * args.val_fraction))
+    by_stem: dict[str, list[tuple[str, Path, Path, int]]] = {}
+    stem_order: list[str] = []
+    for sample in all_samples:
+        stem = sample[0]
+        if stem not in by_stem:
+            stem_order.append(stem)
+            by_stem[stem] = []
+        by_stem[stem].append(sample)
 
-    for i, (stem, img, lbl, class_idx) in enumerate(all_stems):
-        split = "val" if i < n_val else "train"
+    split_map = assign_splits_by_event(stem_order, args.val_fraction, args.seed)
+
+    image_counts = {"train": 0, "val": 0}
+    box_counts = {"train": 0, "val": 0}
+    multi_box_frames = 0
+
+    for stem in stem_order:
+        samples = by_stem[stem]
+        split = split_map[stem]
+        img = samples[0][1]
         out_img = args.out / "images" / split / f"{stem}.jpg"
         out_lbl = args.out / "labels" / split / f"{stem}.txt"
         out_img.parent.mkdir(parents=True, exist_ok=True)
         out_lbl.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(img, out_img)
-        line = lbl.read_text(encoding="utf-8").strip().splitlines()[0]
-        parts = line.split()
-        if len(parts) >= 5:
-            parts[0] = str(class_idx)
-            out_lbl.write_text(" ".join(parts) + "\n", encoding="utf-8")
 
+        per_sample_lines = [rewrite_label_lines(lbl, class_idx) for _, _, lbl, class_idx in samples]
+        merged = merge_label_lines(per_sample_lines)
+        if len(merged) > 1:
+            multi_box_frames += 1
+        out_lbl.write_text("\n".join(merged) + ("\n" if merged else ""), encoding="utf-8")
+
+        image_counts[split] += 1
+        box_counts[split] += len(merged)
+
+    n_val = image_counts["val"]
     val_rel = "images/val" if n_val > 0 else "images/train"
     (args.out / "data.yaml").write_text(
         "\n".join(
@@ -84,8 +101,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
         encoding="utf-8",
     )
-    n_train = len(list((args.out / "images" / "train").glob("*.jpg")))
-    n_v = len(list((args.out / "images" / "val").glob("*.jpg"))) if n_val else 0
-    log(f"{args.out.relative_to(REPO_ROOT)}  train={n_train} val={n_v} total={len(all_stems)}")
+    n_train = image_counts["train"]
+    total_boxes = box_counts["train"] + box_counts["val"]
+    log(
+        f"{args.out.relative_to(REPO_ROOT)}  train={n_train} val={n_val} images, "
+        f"boxes={total_boxes}, multi-box frames: {multi_box_frames}"
+    )
     log("next: python -m ai.pipeline train spark")
     return 0

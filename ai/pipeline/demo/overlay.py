@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 from pathlib import Path
 
 import cv2
 
 from ai.oacs_taxonomy import CLASS_ID_TO_LABEL
+from ai.pipeline.demo.bundles import (
+    YOLO_V1,
+    YOLO_V1_PIPELINE,
+    demo_model_dir_name,
+    resolve_demo_bundle_id,
+)
 from ai.pipeline.paths import (
     DEMOS_DIR,
     LEGACY_SECTION_INSULATOR_WEIGHTS,
+    OHL_STRUCTURE_WEIGHTS,
     REPO_ROOT,
     SPARK_TIERS_WEIGHTS,
     TAXONOMY_YOLO_WEIGHTS,
@@ -20,6 +29,7 @@ from ai.pipeline.paths import (
 MODELS_ROOT = TAXONOMY_YOLO_WEIGHTS
 LEGACY_SECTION_INSULATOR = LEGACY_SECTION_INSULATOR_WEIGHTS
 SPARK_MULTICLASS = SPARK_TIERS_WEIGHTS / "best.pt"
+OHL_STRUCTURE = OHL_STRUCTURE_WEIGHTS / "best.pt"
 
 # BGR for OpenCV
 COLORS: dict[str, tuple[int, int, int]] = {
@@ -29,6 +39,28 @@ COLORS: dict[str, tuple[int, int, int]] = {
     "section_insulator": (0, 255, 0),
     "overlap": (255, 0, 255),
     "phase_break_neutral_section": (255, 255, 0),
+}
+
+SPARK_MC_ID_TO_NAME = {
+    0: "Normal spark",
+    1: "Spark",
+    2: "Excessive spark",
+}
+SPARK_MC_ID_TO_COLOR = {
+    0: COLORS["normal_spark"],
+    1: COLORS["spark"],
+    2: COLORS["excessive_spark"],
+}
+OHL_ID_TO_NAME = {
+    0: "Section insulator",
+    1: "Phase break (neutral section)",
+}
+DEFAULT_SPARK_CONF = 0.3
+DEFAULT_DETECTOR_CONF = 0.5
+
+OHL_ID_TO_COLOR = {
+    0: COLORS["section_insulator"],
+    1: COLORS["phase_break_neutral_section"],
 }
 
 DEFAULT_CLASSES = [
@@ -81,12 +113,87 @@ def load_models(
     return loaded
 
 
+def min_conf_for_model(model_id: str, spark_conf: float, detector_conf: float) -> float:
+    if model_id == "spark_multiclass":
+        return spark_conf
+    return detector_conf
+
+
+_SAMPLE_DIR_RE = re.compile(r"^SAMPLE_(\d+)_")
+
+
+def model_demo_root(demo_dir: Path, bundle_id: str) -> Path:
+    return demo_dir / demo_model_dir_name(bundle_id)
+
+
+def allocate_sample_dir(model_root: Path, video_stem: str, sample_index: int | None) -> Path:
+    """ai/models/demos/model_<bundle_id>/SAMPLE_<n>_<video_stem>/"""
+    model_root.mkdir(parents=True, exist_ok=True)
+    if sample_index is not None:
+        return model_root / f"SAMPLE_{sample_index}_{video_stem}"
+    max_n = 0
+    for child in model_root.iterdir():
+        if not child.is_dir():
+            continue
+        m = _SAMPLE_DIR_RE.match(child.name)
+        if m:
+            max_n = max(max_n, int(m.group(1)))
+    n = max_n + 1
+    while (model_root / f"SAMPLE_{n}_{video_stem}").exists():
+        n += 1
+    return model_root / f"SAMPLE_{n}_{video_stem}"
+
+
+def write_sample_meta(
+    sample_dir: Path,
+    *,
+    bundle_id: str,
+    source_video: Path,
+    spark_conf: float,
+    detector_conf: float,
+    active_heads: list[str],
+    weights_map: dict[str, Path] | None,
+) -> None:
+    rel_video = (
+        source_video.relative_to(REPO_ROOT).as_posix()
+        if source_video.is_relative_to(REPO_ROOT)
+        else str(source_video)
+    )
+    meta: dict = {
+        "demo_bundle": demo_model_dir_name(bundle_id),
+        "bundle_id": bundle_id,
+        "source_video": rel_video,
+        "spark_conf": spark_conf,
+        "detector_conf": detector_conf,
+        "active_heads": active_heads,
+    }
+    if bundle_id == YOLO_V1:
+        meta["pipeline"] = YOLO_V1_PIPELINE
+    if weights_map:
+        meta["weights"] = {
+            k: v.relative_to(REPO_ROOT).as_posix() if v.is_relative_to(REPO_ROOT) else str(v)
+            for k, v in weights_map.items()
+        }
+    (sample_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--video", type=Path, help="Input MP4")
     p.add_argument("--event-id", type=str, help="e.g. 488094 → curated/clips/taxonomy_label/<id>_right.mp4")
     p.add_argument("--out", type=Path, default=None)
-    p.add_argument("--conf", type=float, default=0.25)
+    p.add_argument(
+        "--conf",
+        type=float,
+        default=DEFAULT_DETECTOR_CONF,
+        help="Minimum confidence for OHL, legacy SI, and per-class taxonomy heads (default 0.5)",
+    )
+    p.add_argument(
+        "--spark-conf",
+        type=float,
+        default=DEFAULT_SPARK_CONF,
+        help="Minimum confidence for spark tiers / spark_multiclass (default 0.3)",
+    )
     p.add_argument("--device", type=str, default="0")
     p.add_argument("--max-frames", type=int, default=0, help="0 = all frames")
     p.add_argument("--classes", nargs="*", default=DEFAULT_CLASSES)
@@ -94,7 +201,13 @@ def main(argv: list[str] | None = None) -> int:
         "--frames-dir",
         type=Path,
         default=None,
-        help="Save annotated JPG per frame with detections (default: ai/models/demos/<stem>_detection_frames/)",
+        help="Override frame dump dir (default: .../SAMPLE_n_<stem>/frames/)",
+    )
+    p.add_argument(
+        "--sample-index",
+        type=int,
+        default=None,
+        help="SAMPLE_<n>_<video_stem> under model_<bundle>/ (default: next free index)",
     )
     p.add_argument("--no-extract-frames", action="store_true")
     p.add_argument("--no-video", action="store_true", help="Skip writing overlay MP4")
@@ -107,6 +220,14 @@ def main(argv: list[str] | None = None) -> int:
         "--spark-multiclass",
         action="store_true",
         help="Single YOLO with 3 spark tiers (ai/models/spark-tiers-yolo/best.pt)",
+    )
+    p.add_argument(
+        "--ohl-structure",
+        action="store_true",
+        help=(
+            "2-class OHL equipment model (Section insulator + neutral section, "
+            "ai/models/ohl-structure-yolo/best.pt)"
+        ),
     )
     args = p.parse_args(argv)
 
@@ -121,30 +242,74 @@ def main(argv: list[str] | None = None) -> int:
     demo_dir = DEMOS_DIR
     legacy = args.legacy_section_insulator
     spark_mc = args.spark_multiclass
-    class_ids = args.classes
+    ohl = args.ohl_structure
+
+    if legacy and (spark_mc or ohl):
+        log(
+            "error: --legacy-section-insulator cannot be combined with "
+            "--spark-multiclass or --ohl-structure"
+        )
+        return 1
+
+    class_ids: list[str]
     weights_map: dict[str, Path] | None = None
-    if spark_mc:
-        if not SPARK_MULTICLASS.is_file():
-            log(f"error: missing {SPARK_MULTICLASS} — train spark multiclass first")
-            return 1
-        class_ids = ["spark_multiclass"]
-        weights_map = {"spark_multiclass": SPARK_MULTICLASS}
-        tag = "spark_multiclass"
+
+    if spark_mc or ohl:
+        weights_map = {}
+        class_ids = []
+        if spark_mc:
+            if not SPARK_MULTICLASS.is_file():
+                log(f"error: missing {SPARK_MULTICLASS} — train spark multiclass first")
+                return 1
+            class_ids.append("spark_multiclass")
+            weights_map["spark_multiclass"] = SPARK_MULTICLASS
+        if ohl:
+            if not OHL_STRUCTURE.is_file():
+                log(f"error: missing {OHL_STRUCTURE} — train ohl structure first")
+                return 1
+            class_ids.append("ohl_structure")
+            weights_map["ohl_structure"] = OHL_STRUCTURE
     elif legacy:
         class_ids = ["section_insulator"]
         weights_map = {"section_insulator": LEGACY_SECTION_INSULATOR}
         if not LEGACY_SECTION_INSULATOR.is_file():
             log(f"error: missing {LEGACY_SECTION_INSULATOR}")
             return 1
+    else:
+        class_ids = list(args.classes)
 
-    if not spark_mc:
-        tag = "legacy_section_insulator" if legacy else "taxonomy_yolo"
-    out = args.out or (demo_dir / f"{video.stem}_{tag}_overlay.mp4")
+    bundle_id = resolve_demo_bundle_id(
+        spark_multiclass=spark_mc,
+        ohl_structure=ohl,
+        legacy_section_insulator=legacy,
+    )
+    sample_dir = allocate_sample_dir(
+        model_demo_root(demo_dir, bundle_id),
+        video.stem,
+        args.sample_index,
+    )
+    if args.sample_index is not None and sample_dir.exists() and any(sample_dir.iterdir()):
+        log(f"error: sample dir already exists and is non-empty: {sample_dir}")
+        return 1
+    sample_dir.mkdir(parents=True, exist_ok=True)
+    write_sample_meta(
+        sample_dir,
+        bundle_id=bundle_id,
+        source_video=video,
+        spark_conf=args.spark_conf,
+        detector_conf=args.conf,
+        active_heads=class_ids,
+        weights_map=weights_map,
+    )
+
+    out = args.out or (sample_dir / f"{video.stem}_overlay.mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
     extract_frames = not args.no_extract_frames
-    frames_dir = args.frames_dir or (demo_dir / f"{video.stem}_{tag}_frames")
+    frames_dir = args.frames_dir or (sample_dir / "frames")
     manifest_f = None
     if extract_frames:
+        if frames_dir.exists():
+            shutil.rmtree(frames_dir)
         frames_dir.mkdir(parents=True, exist_ok=True)
         manifest_f = (frames_dir / "manifest.jsonl").open("w", encoding="utf-8")
 
@@ -178,20 +343,11 @@ def main(argv: list[str] | None = None) -> int:
             break
 
         frame_boxes: list[dict] = []
-        id_to_name = {
-            0: "Normal spark",
-            1: "Spark",
-            2: "Excessive spark",
-        }
-        id_to_color = {
-            0: COLORS["normal_spark"],
-            1: COLORS["spark"],
-            2: COLORS["excessive_spark"],
-        }
         for cid, model in models:
+            min_conf = min_conf_for_model(cid, args.spark_conf, args.conf)
             results = model.predict(
                 frame,
-                conf=args.conf,
+                conf=min_conf,
                 device=args.device,
                 verbose=False,
                 imgsz=640,
@@ -203,8 +359,12 @@ def main(argv: list[str] | None = None) -> int:
                 conf = float(box.conf[0])
                 if cid == "spark_multiclass":
                     cls_i = int(box.cls[0])
-                    label = id_to_name.get(cls_i, f"class_{cls_i}")
-                    color = id_to_color.get(cls_i, (200, 200, 200))
+                    label = SPARK_MC_ID_TO_NAME.get(cls_i, f"class_{cls_i}")
+                    color = SPARK_MC_ID_TO_COLOR.get(cls_i, (200, 200, 200))
+                elif cid == "ohl_structure":
+                    cls_i = int(box.cls[0])
+                    label = OHL_ID_TO_NAME.get(cls_i, f"class_{cls_i}")
+                    color = OHL_ID_TO_COLOR.get(cls_i, (200, 200, 200))
                 else:
                     label = CLASS_ID_TO_LABEL.get(cid, cid)
                     color = COLORS.get(cid, (200, 200, 200))
@@ -217,8 +377,8 @@ def main(argv: list[str] | None = None) -> int:
                     }
                 )
                 cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-                tag = f"{label} {conf:.2f}"
-                (tw, _), _ = cv2.getTextSize(tag, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+                box_caption = f"{label} {conf:.2f}"
+                (tw, _), _ = cv2.getTextSize(box_caption, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
                 cv2.rectangle(
                     frame,
                     (x1, max(0, y1 - 24)),
@@ -228,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 cv2.putText(
                     frame,
-                    tag,
+                    box_caption,
                     (x1 + 2, max(16, y1 - 8)),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.6,
@@ -279,8 +439,10 @@ def main(argv: list[str] | None = None) -> int:
     if manifest_f is not None:
         manifest_f.close()
     if not args.no_video:
-        log(f"wrote {out} ({frame_i} frames, {total_boxes} box draws, conf>={args.conf})")
+        conf_note = f"spark>={args.spark_conf}, other>={args.conf}"
+        log(f"wrote {out} ({frame_i} frames, {total_boxes} box draws, {conf_note})")
     if frames_saved:
         log(f"extracted {frames_saved} frames -> {frames_dir} (manifest.jsonl)")
+    log(f"sample: {sample_dir.relative_to(REPO_ROOT)}")
     return 0
 
