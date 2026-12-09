@@ -1,6 +1,4 @@
 import {
-  CheckOutlined,
-  CloseOutlined,
   CommentOutlined,
   DeleteOutlined,
   ExperimentOutlined,
@@ -36,8 +34,6 @@ import { useNavigate } from "react-router-dom";
 import {
   deleteEvent,
   fetchEvents,
-  incorrectVerdictSuccessMessage,
-  submitVerdict,
   fetchVlmStatus,
   runEventEquipmentDetection,
   runEventVlm,
@@ -48,8 +44,6 @@ import {
 import {
   HUMAN_LABELS,
   MODEL_LABELS,
-  humanLabelColor,
-  modelArcText,
   modelLabelColor,
 } from "../constants";
 import {
@@ -86,6 +80,7 @@ export function AlarmQueue() {
   });
 
   const [filters, setFilters] = useState<EventQuery>({});
+  const [queueView, setQueueView] = useState<"all" | "non-alerts">("all");
   const [vlm, setVlm] = useState<VlmStatus | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "delete" | null>(null);
@@ -330,12 +325,23 @@ export function AlarmQueue() {
       .filter(Boolean)
       .join(" · ");
 
+    const classNames = [
+      ...new Set(
+        [detection.sides.left, detection.sides.right].flatMap((side) =>
+          (side?.segments ?? []).map((seg) => seg.class_name).filter(Boolean),
+        ),
+      ),
+    ];
+    const label = classNames.length
+      ? classNames.join(" · ")
+      : detection.summary.detected
+        ? "Detected"
+        : "No OHL";
+
     return (
       <Tooltip title={tooltip}>
         <Space size={4}>
-          <Tag color={detection.summary.detected ? "green" : "default"}>
-            {detection.summary.detected ? "Detected" : "No OHL"}
-          </Tag>
+          <Tag color={detection.summary.detected ? "green" : "default"}>{label}</Tag>
           {detection.summary.segment_count > 0 && (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {detection.summary.segment_count}
@@ -381,59 +387,34 @@ export function AlarmQueue() {
         ),
     },
     {
-      title: "Human label",
-      dataIndex: "human_label",
-      key: "human_label",
-      width: 200,
-      render: (l: string | null) =>
-        l ? (
-          <Tag color={humanLabelColor(l)}>{l}</Tag>
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
-    },
-    {
-      title: "AI spark",
-      key: "model",
-      width: 150,
+      title: "Confidence",
+      key: "confidence",
+      width: 110,
       render: (_, r) => {
         const p = r.model_prediction;
-        if (p.arc === null) {
-          return <Typography.Text type="secondary">Not analyzed</Typography.Text>;
-        }
+        if (p.arc === null) return <Typography.Text type="secondary">—</Typography.Text>;
+        return <Typography.Text>{(p.confidence * 100).toFixed(0)}%</Typography.Text>;
+      },
+    },
+    {
+      title: "Spark label",
+      key: "spark",
+      width: 140,
+      render: (_, r) => {
+        const p = r.model_prediction;
+        if (p.arc === null) return <Typography.Text type="secondary">Not analyzed</Typography.Text>;
         return (
           <Tooltip title={p.evidence ?? undefined}>
-            <Space size={4}>
-              <Tag color={modelLabelColor(p.label)}>{modelArcText(p.arc)}</Tag>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {(p.confidence * 100).toFixed(0)}%
-              </Typography.Text>
-            </Space>
+            <Tag color={modelLabelColor(p.label)}>{p.label}</Tag>
           </Tooltip>
         );
       },
     },
     {
-      title: "OHL",
+      title: "OHL label",
       key: "ohl",
-      width: 130,
+      width: 180,
       render: (_, r) => renderOhlStatus(r),
-    },
-    {
-      title: "Arc",
-      key: "arc",
-      width: 70,
-      align: "center",
-      render: (_, r) =>
-        r.arc_segments.length > 0 ? (
-          <Tooltip title={`${r.arc_segments.length} arc segment(s)`}>
-            <Badge count={r.arc_segments.length} color="#1677ff">
-              <ThunderboltFilled style={{ color: "#fa8c16", fontSize: 16 }} />
-            </Badge>
-          </Tooltip>
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
     },
     {
       title: "Notes",
@@ -452,37 +433,13 @@ export function AlarmQueue() {
     {
       title: "Actions",
       key: "actions",
-      width: 150,
+      width: 180,
       align: "center",
       render: (_, r) => (
-        <Space size={0} onClick={(event) => event.stopPropagation()}>
-          <Tooltip title="Detection is correct">
-            <Button
-              type="text"
-              icon={<CheckOutlined />}
-              onClick={() =>
-                void submitVerdict(r.event_id, "correct", "oacs").then(() => {
-                  message.success("Marked correct");
-                  load();
-                })
-              }
-            />
-          </Tooltip>
-          <Tooltip title="Detection is incorrect — send to Label Studio and the next retraining batch">
-            <Button
-              type="text"
-              danger
-              icon={<CloseOutlined />}
-              onClick={() =>
-                void submitVerdict(r.event_id, "incorrect", "oacs", labelStudio.projectId).then(
-                  (updated) => {
-                    message.success(incorrectVerdictSuccessMessage(updated));
-                    load();
-                  },
-                )
-              }
-            />
-          </Tooltip>
+        <Space size={4} onClick={(event) => event.stopPropagation()}>
+          <Button size="small" onClick={() => navigate(`/verify/${r.event_id}`)}>
+            Review detection
+          </Button>
         <Popconfirm
           title="Delete event from queue?"
           description={`Remove event ${r.event_id} and its saved labels/detections.`}
@@ -525,7 +482,7 @@ export function AlarmQueue() {
         title: "Alarm Queue",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Alarm Queue" }] },
       }}
-      content="Filter the OPMS event queue, then open an event to review synchronized media and capture verification labels."
+      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Use Review detection to open an event."
       extra={[
         <Space key="queue-actions" direction="vertical" align="end" size={6}>
           <div style={{ width: 280 }}>
@@ -684,6 +641,20 @@ export function AlarmQueue() {
 
       <Card size="small" style={{ marginBottom: 16 }}>
         <Row gutter={[12, 12]}>
+          <Col xs={24} md={8} lg={5}>
+            <Select
+              style={{ width: "100%" }}
+              value={queueView}
+              options={[
+                { label: "All events", value: "all" },
+                { label: "Non-alerts", value: "non-alerts" },
+              ]}
+              onChange={(value: "all" | "non-alerts") => {
+                setQueueView(value);
+                patch({ prediction: value === "non-alerts" ? ["No Arc"] : undefined });
+              }}
+            />
+          </Col>
           <Col xs={24} md={8} lg={6}>
             <Input.Search
               allowClear
@@ -791,10 +762,6 @@ export function AlarmQueue() {
           size="middle"
           scroll={{ x: 1080 }}
           onChange={onTableChange}
-          onRow={(record) => ({
-            onClick: () => navigate(`/verify/${record.event_id}`),
-            style: { cursor: "pointer" },
-          })}
           pagination={{
             current: page,
             pageSize,

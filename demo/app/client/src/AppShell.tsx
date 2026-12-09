@@ -4,7 +4,6 @@ import {
   DashboardOutlined,
   ExperimentOutlined,
   SettingOutlined,
-  ThunderboltFilled,
   UnorderedListOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -27,7 +26,6 @@ const menuRoute = {
   routes: [
     { path: "/dashboard", name: "Dashboard", icon: <DashboardOutlined /> },
     { path: "/queue", name: "Alarm Queue", icon: <UnorderedListOutlined /> },
-    { path: "/verify", name: "Verification", icon: <ThunderboltFilled /> },
     { path: "/performance", name: "Model Performance", icon: <ExperimentOutlined /> },
     { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
   ],
