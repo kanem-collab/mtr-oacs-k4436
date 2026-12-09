@@ -19,6 +19,25 @@ After taxonomy export:
 
 Or via Make from repo root: `make -C ai/pipeline prepare-ohl` then `make -C ai/pipeline train-ohl`.
 
+## Spark dual-head (experimental)
+
+Same `spark_tiers` dataset as the 3-class YOLO model, but one network with two heads: class-agnostic spark detection (nc=1) plus a tier classifier on RoI-pooled features.
+
+```bash
+.venv-yolo/bin/python -m ai.pipeline train spark-dualhead --device 0
+.venv-yolo/bin/python -m ai.pipeline train spark-dualhead --smoke --device 0
+```
+
+Or: `make -C ai/pipeline train-spark-dualhead`. Weights: `ai/models/spark-dualhead-yolo/v2.1/dualhead.pt` (versioned folders: `v2.0/` = early-stopped run, `v2.1/` = full 120-epoch recipe).
+
+Demo overlay (dual-head spark + optional OHL; outputs under `ai/models/demos/model_yolo_v2.1/`):
+
+```bash
+.venv-yolo/bin/python -m ai.pipeline demo overlay --video path/to/clip.mp4 --spark-dualhead --ohl-structure
+```
+
+Use `--spark-conf` (default 0.45) as the stage-1 spark confidence floor.
+
 ## Demo overlay (two-branch)
 
 After `train spark` and `train ohl`:
@@ -27,7 +46,7 @@ After `train spark` and `train ohl`:
 .venv-yolo/bin/python -m ai.pipeline demo overlay --video path/to/clip.mp4 --spark-multiclass --ohl-structure
 ```
 
-Default confidence floors: **sparks 0.3** (`--spark-conf`), **OHL / legacy / per-class heads 0.5** (`--conf`).
+Default confidence floors: **sparks 0.45** (`--spark-conf`), **OHL / legacy / per-class heads 0.5** (`--conf`).
 
 Outputs land under `ai/models/demos/model_yolo_v1/SAMPLE_<n>_<video_stem>/` for the current pipeline (`--spark-multiclass` / `--ohl-structure`). See `ai/models/demos/README.md`.
 

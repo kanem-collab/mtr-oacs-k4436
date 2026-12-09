@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 720" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="1240" height="720" fill="#ffffff"/>
+
+  <text x="40" y="46" font-size="24" font-weight="700" fill="#0f172a">OACS Spark Detection - Dual-Head Model (v2.1)</text>
+  <text x="40" y="72" font-size="13" fill="#64748b">One model, one forward pass, two confidences per detection - detect first (is it a spark?), then classify (which tier?)</text>
+
+  <rect x="40" y="130" width="160" height="96" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="120" y="160" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">OPMS frame</text>
+  <text x="120" y="182" text-anchor="middle" font-size="12" fill="#475569">1920x1080</text>
+  <text x="120" y="202" text-anchor="middle" font-size="12" fill="#475569">letterbox to 640x640</text>
+
+  <rect x="250" y="118" width="200" height="130" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="350" y="146" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">YOLO11n</text>
+  <text x="350" y="166" text-anchor="middle" font-size="12" fill="#475569">layers 0-22 (pretrained)</text>
+  <text x="350" y="184" text-anchor="middle" font-size="12" fill="#475569">backbone, then PAN neck</text>
+  <text x="350" y="206" text-anchor="middle" font-size="11" fill="#94a3b8">P3 80x80, P4 40x40, P5 20x20</text>
+  <text x="350" y="226" text-anchor="middle" font-size="11" fill="#94a3b8">shared trunk</text>
+
+  <rect x="510" y="96" width="240" height="118" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+  <text x="630" y="124" text-anchor="middle" font-size="14" font-weight="700" fill="#1d4ed8">STAGE 1 - L23a Detect</text>
+  <text x="630" y="146" text-anchor="middle" font-size="12" fill="#334155">nc=1, single class "Spark"</text>
+  <text x="630" y="166" text-anchor="middle" font-size="12" fill="#334155">class-agnostic: all 232 labeled</text>
+  <text x="630" y="184" text-anchor="middle" font-size="12" fill="#334155">boxes train this head</text>
+  <text x="630" y="202" text-anchor="middle" font-size="11" fill="#64748b">output: boxes + spark confidence</text>
+
+  <rect x="510" y="272" width="240" height="158" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+  <text x="630" y="300" text-anchor="middle" font-size="14" font-weight="700" fill="#1d4ed8">STAGE 2 - L23b tier head</text>
+  <text x="630" y="322" text-anchor="middle" font-size="12" fill="#334155">RoI-align on P3 at each box (4x4)</text>
+  <text x="630" y="342" text-anchor="middle" font-size="12" fill="#334155">then MLP, 3 tier logits</text>
+  <text x="630" y="362" text-anchor="middle" font-size="12" fill="#334155">Normal / Spark / Excessive</text>
+  <rect x="530" y="380" width="200" height="36" rx="6" fill="#ffffff" stroke="#dc2626" stroke-dasharray="5 4"/>
+  <text x="630" y="402" text-anchor="middle" font-size="11" fill="#dc2626">+ "not a spark" reject (planned v2.2)</text>
+
+  <line x1="200" y1="178" x2="242" y2="178" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+  <path d="M450 160 L 502 160" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+  <path d="M450 220 L 480 220 L 480 350 L 502 350" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+  <path d="M630 214 L 630 262" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+  <text x="648" y="242" font-size="11" fill="#64748b">RoIs at stage-1 boxes</text>
+
+  <text x="762" y="132" font-size="11" fill="#64748b">spark conf &gt;= 0.45 to keep</text>
+
+  <rect x="850" y="130" width="350" height="250" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1025" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">Per-detection record</text>
+  <text x="876" y="184" font-size="12" font-family="ui-monospace, Menlo, monospace" fill="#334155">box_xyxy: [x1, y1, x2, y2]</text>
+  <text x="876" y="206" font-size="12" font-family="ui-monospace, Menlo, monospace" fill="#1d4ed8">spark_conf: 0.65</text>
+  <text x="990" y="206" font-size="10" fill="#64748b">from stage 1 (detect)</text>
+  <text x="876" y="228" font-size="12" font-family="ui-monospace, Menlo, monospace" fill="#1d4ed8">tier: "Excessive spark"</text>
+  <text x="1000" y="228" font-size="10" fill="#64748b">from stage 2 (classify)</text>
+  <text x="876" y="250" font-size="12" font-family="ui-monospace, Menlo, monospace" fill="#1d4ed8">tier_conf: 0.97</text>
+  <rect x="876" y="272" width="298" height="86" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="890" y="296" font-size="11" fill="#64748b">drawn on video as:</text>
+  <text x="890" y="318" font-size="14" font-weight="700" fill="#0f172a">Base spark - 0.65,</text>
+  <text x="890" y="340" font-size="14" font-weight="700" fill="#0f172a">Excessive spark 0.97</text>
+
+  <path d="M752 155 L 790 155 L 790 200 L 842 200" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+  <path d="M752 351 L 790 351 L 790 236 L 842 236" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <rect x="40" y="470" width="1160" height="210" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <line x1="40" y1="470" x2="1200" y2="470" stroke="#e2e8f0"/>
+  <text x="120" y="502" font-size="13" font-weight="700" fill="#0f172a">Runtime context</text>
+  <text x="120" y="528" font-size="12" fill="#475569">Runs in parallel with the OHL branch</text>
+  <text x="120" y="550" font-size="12" fill="#475569">(nc=2: section insulator + neutral section).</text>
+  <text x="120" y="572" font-size="12" fill="#475569">Planned v2.2: FP reject class + box</text>
+  <text x="120" y="594" font-size="12" fill="#475569">plausibility filter; temporal hysteresis</text>
+  <text x="120" y="616" font-size="12" fill="#475569">for duration classes 8/9.</text>
+
+  <text x="426" y="502" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Training (v2.1 recipe)</text>
+  <text x="426" y="528" text-anchor="middle" font-size="12" fill="#475569">letterbox + flip / scale / HSV augmentation</text>
+  <text x="426" y="550" text-anchor="middle" font-size="12" fill="#475569">full 120 epochs, warmup + cosine, no early stop</text>
+  <text x="426" y="572" text-anchor="middle" font-size="12" fill="#475569">joint loss: detection (all boxes = class 0)</text>
+  <text x="426" y="594" text-anchor="middle" font-size="12" fill="#475569">+ cross-entropy on tier labels</text>
+  <text x="426" y="616" text-anchor="middle" font-size="12" fill="#475569">tier doubt cannot leak into detection:</text>
+  <text x="426" y="636" text-anchor="middle" font-size="12" fill="#475569">separate heads, separate losses</text>
+
+  <text x="820" y="502" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Held-out performance</text>
+  <text x="820" y="528" text-anchor="middle" font-size="12" fill="#475569">tier top-1 accuracy: 0.84 (random = 0.33)</text>
+  <text x="820" y="550" text-anchor="middle" font-size="12" fill="#475569">box IoU vs labels: 0.47 (v1 baseline 0.56)</text>
+  <text x="820" y="572" text-anchor="middle" font-size="12" fill="#475569">two confidences per box: uncertainty lives</text>
+  <text x="820" y="594" text-anchor="middle" font-size="12" fill="#475569">in the tier label, not the detection</text>
+  <text x="820" y="616" text-anchor="middle" font-size="12" fill="#475569">weights: ai/models/spark-dualhead-yolo/v2.1/</text>
+
+  <text x="40" y="706" font-size="11" fill="#94a3b8">mtr-overhead-line-alarm / ai/pipeline/train/spark_dualhead.py / train: python -m ai.pipeline train spark-dualhead / Dec 2026</text>
+</svg>

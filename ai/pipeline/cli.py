@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ov.add_argument("--event-id", type=str)
     p_ov.add_argument("--out", type=Path, default=None)
     p_ov.add_argument("--conf", type=float, default=0.5)
-    p_ov.add_argument("--spark-conf", type=float, default=0.3)
+    p_ov.add_argument("--spark-conf", type=float, default=0.45)
     p_ov.add_argument("--device", type=str, default="0")
     p_ov.add_argument("--max-frames", type=int, default=0)
     p_ov.add_argument("--classes", nargs="*", default=demo_overlay.DEFAULT_CLASSES)
@@ -96,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ov.add_argument("--no-video", action="store_true")
     p_ov.add_argument("--legacy-section-insulator", action="store_true")
     p_ov.add_argument("--spark-multiclass", action="store_true")
+    p_ov.add_argument("--spark-dualhead", action="store_true")
     p_ov.add_argument("--ohl-structure", action="store_true")
 
     args = parser.parse_args(argv)
@@ -147,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
                     "no_video",
                     "legacy_section_insulator",
                     "spark_multiclass",
+                    "spark_dualhead",
                     "ohl_structure",
                 ),
             )

@@ -14,6 +14,8 @@ from ai.oacs_taxonomy import CLASS_ID_TO_LABEL
 from ai.pipeline.demo.bundles import (
     YOLO_V1,
     YOLO_V1_PIPELINE,
+    YOLO_V2_1,
+    YOLO_V2_1_PIPELINE,
     demo_model_dir_name,
     resolve_demo_bundle_id,
 )
@@ -22,6 +24,7 @@ from ai.pipeline.paths import (
     LEGACY_SECTION_INSULATOR_WEIGHTS,
     OHL_STRUCTURE_WEIGHTS,
     REPO_ROOT,
+    SPARK_DUALHEAD_WEIGHTS,
     SPARK_TIERS_WEIGHTS,
     TAXONOMY_YOLO_WEIGHTS,
 )
@@ -29,6 +32,7 @@ from ai.pipeline.paths import (
 MODELS_ROOT = TAXONOMY_YOLO_WEIGHTS
 LEGACY_SECTION_INSULATOR = LEGACY_SECTION_INSULATOR_WEIGHTS
 SPARK_MULTICLASS = SPARK_TIERS_WEIGHTS / "best.pt"
+SPARK_DUALHEAD_CKPT = SPARK_DUALHEAD_WEIGHTS / "dualhead.pt"
 OHL_STRUCTURE = OHL_STRUCTURE_WEIGHTS / "best.pt"
 
 # BGR for OpenCV
@@ -51,11 +55,17 @@ SPARK_MC_ID_TO_COLOR = {
     1: COLORS["spark"],
     2: COLORS["excessive_spark"],
 }
+# Dual-head tier strings (stage 2) → same BGR colors as multiclass spark tiers.
+TIER_NAME_TO_COLOR_KEY = {
+    "Normal spark": "normal_spark",
+    "Spark": "spark",
+    "Excessive spark": "excessive_spark",
+}
 OHL_ID_TO_NAME = {
     0: "Section insulator",
     1: "Phase break (neutral section)",
 }
-DEFAULT_SPARK_CONF = 0.3
+DEFAULT_SPARK_CONF = 0.45
 DEFAULT_DETECTOR_CONF = 0.5
 
 OHL_ID_TO_COLOR = {
@@ -169,6 +179,8 @@ def write_sample_meta(
     }
     if bundle_id == YOLO_V1:
         meta["pipeline"] = YOLO_V1_PIPELINE
+    if bundle_id == YOLO_V2_1:
+        meta["pipeline"] = YOLO_V2_1_PIPELINE
     if weights_map:
         meta["weights"] = {
             k: v.relative_to(REPO_ROOT).as_posix() if v.is_relative_to(REPO_ROOT) else str(v)
@@ -192,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         "--spark-conf",
         type=float,
         default=DEFAULT_SPARK_CONF,
-        help="Minimum confidence for spark tiers / spark_multiclass (default 0.3)",
+        help="Minimum confidence for spark tiers / spark_multiclass (default 0.45)",
     )
     p.add_argument("--device", type=str, default="0")
     p.add_argument("--max-frames", type=int, default=0, help="0 = all frames")
@@ -222,6 +234,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Single YOLO with 3 spark tiers (ai/models/spark-tiers-yolo/best.pt)",
     )
     p.add_argument(
+        "--spark-dualhead",
+        action="store_true",
+        help=(
+            "Dual-head spark model (stage 1 spark detect + stage 2 tier, "
+            "ai/models/spark-dualhead-yolo/dualhead.pt)"
+        ),
+    )
+    p.add_argument(
         "--ohl-structure",
         action="store_true",
         help=(
@@ -242,21 +262,39 @@ def main(argv: list[str] | None = None) -> int:
     demo_dir = DEMOS_DIR
     legacy = args.legacy_section_insulator
     spark_mc = args.spark_multiclass
+    spark_dh = args.spark_dualhead
     ohl = args.ohl_structure
 
-    if legacy and (spark_mc or ohl):
+    if spark_mc and spark_dh:
+        log("error: --spark-multiclass and --spark-dualhead are mutually exclusive")
+        return 1
+
+    if legacy and (spark_mc or spark_dh or ohl):
         log(
             "error: --legacy-section-insulator cannot be combined with "
-            "--spark-multiclass or --ohl-structure"
+            "--spark-multiclass, --spark-dualhead, or --ohl-structure"
         )
         return 1
 
     class_ids: list[str]
     weights_map: dict[str, Path] | None = None
+    spark_dualhead_model = None
 
-    if spark_mc or ohl:
+    if spark_dh or spark_mc or ohl:
         weights_map = {}
         class_ids = []
+        if spark_dh:
+            if not SPARK_DUALHEAD_CKPT.is_file():
+                log(f"error: missing {SPARK_DUALHEAD_CKPT} — train spark-dualhead first")
+                return 1
+            weights_map["spark_dualhead"] = SPARK_DUALHEAD_CKPT
+            import torch
+
+            from ai.pipeline.train.spark_dualhead import load_model
+
+            dev = torch.device(f"cuda:{args.device}" if args.device.isdigit() else args.device)
+            log(f"loading spark dual-head from {SPARK_DUALHEAD_CKPT}")
+            spark_dualhead_model = load_model(SPARK_DUALHEAD_CKPT, dev)
         if spark_mc:
             if not SPARK_MULTICLASS.is_file():
                 log(f"error: missing {SPARK_MULTICLASS} — train spark multiclass first")
@@ -280,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
 
     bundle_id = resolve_demo_bundle_id(
         spark_multiclass=spark_mc,
+        spark_dualhead=spark_dh,
         ohl_structure=ohl,
         legacy_section_insulator=legacy,
     )
@@ -298,7 +337,10 @@ def main(argv: list[str] | None = None) -> int:
         source_video=video,
         spark_conf=args.spark_conf,
         detector_conf=args.conf,
-        active_heads=class_ids,
+        active_heads=(
+            (["spark_dualhead"] if spark_dh else [])
+            + class_ids
+        ),
         weights_map=weights_map,
     )
 
@@ -314,9 +356,13 @@ def main(argv: list[str] | None = None) -> int:
         manifest_f = (frames_dir / "manifest.jsonl").open("w", encoding="utf-8")
 
     models = load_models(class_ids, args.device, weights_map)
-    if not models:
+    if not models and spark_dualhead_model is None:
         log("error: no weights under ai/models/taxonomy-yolo/")
         return 1
+
+    predict_frame_fn = None
+    if spark_dualhead_model is not None:
+        from ai.pipeline.train.spark_dualhead import predict_frame as predict_frame_fn
 
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
@@ -343,6 +389,48 @@ def main(argv: list[str] | None = None) -> int:
             break
 
         frame_boxes: list[dict] = []
+
+        if predict_frame_fn is not None:
+            dh_hits = predict_frame_fn(spark_dualhead_model, frame, conf=args.spark_conf)
+            for hit in dh_hits:
+                x1, y1, x2, y2 = map(int, hit["box_xyxy"])
+                tier_label = hit["tier"]
+                spark_conf = hit["spark_conf"]
+                tier_conf = hit["tier_conf"]
+                color_key = TIER_NAME_TO_COLOR_KEY.get(tier_label, "spark")
+                color = COLORS.get(color_key, (200, 200, 200))
+                caption = f"Base spark - {spark_conf:.2f}, {tier_label} {tier_conf:.2f}"
+                frame_boxes.append(
+                    {
+                        "class_id": "spark_dualhead",
+                        "label": tier_label,
+                        "spark_conf": round(spark_conf, 4),
+                        "tier_conf": round(tier_conf, 4),
+                        "conf": round(spark_conf, 4),
+                        "xyxy": [x1, y1, x2, y2],
+                    }
+                )
+                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                (tw, _), _ = cv2.getTextSize(caption, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
+                cv2.rectangle(
+                    frame,
+                    (x1, max(0, y1 - 24)),
+                    (x1 + tw + 4, max(16, y1 - 4)),
+                    (0, 0, 0),
+                    -1,
+                )
+                cv2.putText(
+                    frame,
+                    caption,
+                    (x1 + 2, max(16, y1 - 8)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55,
+                    color,
+                    2,
+                    cv2.LINE_AA,
+                )
+                total_boxes += 1
+
         for cid, model in models:
             min_conf = min_conf_for_model(cid, args.spark_conf, args.conf)
             results = model.predict(
@@ -411,20 +499,30 @@ def main(argv: list[str] | None = None) -> int:
         if writer is not None:
             writer.write(frame)
         if frame_boxes:
-            log(
-                f"frame {frame_i}: "
-                + " | ".join(f"{d['label']} conf={d['conf']:.3f}" for d in frame_boxes)
-            )
+            parts: list[str] = []
+            for d in frame_boxes:
+                if d["class_id"] == "spark_dualhead":
+                    parts.append(
+                        f"Base spark - {d['spark_conf']:.2f}, {d['label']} {d['tier_conf']:.2f}"
+                    )
+                else:
+                    parts.append(f"{d['label']} conf={d['conf']:.3f}")
+            log(f"frame {frame_i}: " + " | ".join(parts))
         if frame_boxes and manifest_f is not None:
             stem = f"f{frame_i:05d}"
             jpg = frames_dir / f"{stem}.jpg"
             cv2.imwrite(str(jpg), frame)
             frames_saved += 1
+            img_ref = (
+                jpg.relative_to(REPO_ROOT).as_posix()
+                if jpg.is_relative_to(REPO_ROOT)
+                else str(jpg)
+            )
             manifest_f.write(
                 json.dumps(
                     {
                         "frame": frame_i,
-                        "image": jpg.relative_to(REPO_ROOT).as_posix(),
+                        "image": img_ref,
                         "time_s": (frame_i - 1) / fps,
                         "detections": frame_boxes,
                     },

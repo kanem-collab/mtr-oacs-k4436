@@ -6,7 +6,7 @@ VAL ?= 0.2
 CONF ?= 0.5
 DEVICE ?= 0
 
-.PHONY: help ls export prepare-spark prepare-ohl train-spark train-ohl overlay overlay-legacy-si
+.PHONY: help ls export prepare-spark prepare-ohl train-spark train-spark-dualhead train-ohl overlay overlay-legacy-si
 
 help:
 	@echo "Pipeline (run from repo): python -m ai.pipeline <command>"
@@ -15,6 +15,7 @@ help:
 	@echo "make export [VAL=0.2]"
 	@echo "make prepare-spark"
 	@echo "make train-spark          # after prepare-spark (GPU)"
+	@echo "make train-spark-dualhead # experimental dual-head spark (GPU)"
 	@echo "make overlay EVENT=488094 [EXTRA='--legacy-section-insulator']"
 
 ls:
@@ -28,6 +29,10 @@ prepare-spark:
 
 train-spark:
 	$(PY_YOLO) train spark --device $(DEVICE)
+
+train-spark-dualhead:
+	$(PY_YOLO) train spark-dualhead --device $(DEVICE)
+
 prepare-ohl:
 	$(PY_LS) prepare ohl-structure
 

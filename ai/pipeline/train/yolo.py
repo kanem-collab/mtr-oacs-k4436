@@ -155,6 +155,15 @@ def add_parser(subparsers) -> None:
     p_si = sub.add_parser("section-insulator", help="Production insulator detector")
     _common(p_si)
 
+    p_dh = sub.add_parser(
+        "spark-dualhead",
+        help="Dual-head spark model — 1-class detect + tier head (see spark_dualhead.py)",
+    )
+    p_dh.add_argument("--epochs", type=int, default=80)
+    p_dh.add_argument("--device", type=str, default="0")
+    p_dh.add_argument("--batch-size", type=int, default=8)
+    p_dh.add_argument("--smoke", action="store_true")
+
 
 def dispatch(args) -> int:
     device = args.device
@@ -178,4 +187,11 @@ def dispatch(args) -> int:
         job.epochs = args.epochs
         job.model = args.model
         return run_job(job, device=device)
+    if args.target == "spark-dualhead":
+        from ai.pipeline.train import spark_dualhead
+
+        argv = ["--epochs", str(args.epochs), "--device", device, "--batch-size", str(args.batch_size)]
+        if getattr(args, "smoke", False):
+            argv.append("--smoke")
+        return spark_dualhead.main(argv)
     raise AssertionError(args.target)
