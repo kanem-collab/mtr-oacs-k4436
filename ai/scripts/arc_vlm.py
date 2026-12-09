@@ -454,8 +454,9 @@ def analyze_frames(
     max_new_tokens: int = 512,
     prompt: str = ARC_PROMPT_V2,
     save_dir: Path | None = None,
+    reconcile_arc: bool = True,
 ) -> str:
-    """Run the validated frames-mode arc analysis and return the reconciled text."""
+    """Run frames-mode VLM analysis; optionally reconcile ARC/EVIDENCE (spark pass only)."""
     import torch
 
     downsample_mode = "4x" if detail == "fine" else "16x"

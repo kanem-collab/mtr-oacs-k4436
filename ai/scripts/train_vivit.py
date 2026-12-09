@@ -168,6 +168,7 @@ def save_checkpoint(
     is_best: bool = False,
     auto_crop_side: bool = False,
     frame_cache: str | None = None,
+    classes: list[str] | None = None,
 ) -> None:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(checkpoint_dir)
@@ -175,7 +176,7 @@ def save_checkpoint(
     meta = {
         "model_id": model_id,
         "epoch": epoch,
-        "classes": DEMO_CLASSES,
+        "classes": classes or DEMO_CLASSES,
         "trim_start_s": trim_start,
         "trim_end_s": trim_end,
         "num_frames": num_frames,
@@ -262,7 +263,26 @@ def main() -> int:
         action="store_true",
         help="Fail if a clip is missing from --frame-cache",
     )
+    p.add_argument(
+        "--taxonomy",
+        action="store_true",
+        help="Use 20-class OACS taxonomy (data/curated/taxonomy/vivit manifests).",
+    )
     args = p.parse_args()
+
+    classes = DEMO_CLASSES
+    label2id = LABEL2ID
+    id2label = ID2LABEL
+    if args.taxonomy:
+        from taxonomy_vivit_labels import (  # noqa: WPS433
+            ID2LABEL as T_ID2LABEL,
+            LABEL2ID as T_LABEL2ID,
+            TAXONOMY_CLASSES,
+        )
+
+        classes = TAXONOMY_CLASSES
+        label2id = T_LABEL2ID
+        id2label = T_ID2LABEL
 
     if not args.train_jsonl.exists():
         log(f"error: run scripts/build_vivit_manifest.py first ({args.train_jsonl})")
@@ -275,9 +295,9 @@ def main() -> int:
     image_processor = VivitImageProcessor.from_pretrained(args.model)
     model = VivitForVideoClassification.from_pretrained(
         args.model,
-        num_labels=len(DEMO_CLASSES),
-        id2label=ID2LABEL,
-        label2id=LABEL2ID,
+        num_labels=len(classes),
+        id2label=id2label,
+        label2id=label2id,
         ignore_mismatched_sizes=True,
     ).to(device)
     log("[vivit] model ready")
@@ -438,6 +458,7 @@ def main() -> int:
             is_best=is_best,
             auto_crop_side=args.auto_crop_side,
             frame_cache=frame_cache_str,
+            classes=classes,
         )
         log(f"[vivit]   saved epoch checkpoint → {epoch_dir}")
 
@@ -459,6 +480,7 @@ def main() -> int:
                 is_best=True,
                 auto_crop_side=args.auto_crop_side,
                 frame_cache=frame_cache_str,
+                classes=classes,
             )
 
         msg += f" ({time.time() - epoch_t0:.1f}s)"
@@ -479,6 +501,7 @@ def main() -> int:
             num_frames=args.num_frames,
             auto_crop_side=args.auto_crop_side,
             frame_cache=frame_cache_str,
+            classes=classes,
         )
 
     log(f"[vivit] done — best checkpoint: {args.output_dir}")

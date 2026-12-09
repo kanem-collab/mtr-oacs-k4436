@@ -73,12 +73,12 @@
 
 ### E6 — Model development (starts **week of 9 Dec**)
 
-E6-1 and E6-2 need **E4-1** + **E2-1** (complete identified + false-positive list for v1). **E6-4** needs **E2-2** sent + labels per class (Helan); same **Mon 8 Dec** rule — train on Kodifly v0 if Eunice is silent. See `ai/TODO.md`.
+E6-1 and E6-2 need **E4-1** + **E2-1** (complete identified + false-positive list for v1). **E6-4** needs **E2-2** sent + labels per class (Helan); same **Mon 8 Dec** rule — train on Kodifly v0 if Eunice is silent. See `ai/pipeline/README.md`.
 
 | # | SP | Ticket | Done when |
 |---|-----|--------|-----------|
 | E6-1 | 3 | Event catalog + splits | Run `build_event_catalog.py` on inventory; train/val/test split by line/date; list bad media |
-| E6-2 | 3 | Baseline + reproduce | Brightness/duration baseline; match YOLO/ViViT numbers in `ai/models.mdc` on fixed eval set |
+| E6-2 | 3 | Baseline + reproduce | Brightness/duration baseline; match YOLO/ViViT numbers in `ai/pipeline/MODELS.md` on fixed eval set |
 | E6-3 | 5 | Training pipeline | Multi-class head for full taxonomy; VL both views; predictions export in `event_id` format for `demo/app/server` |
 | E6-4 | 8 | Train v1 (all taxonomy labels) | One model covering **every** identified + false-positive class in E2-1; trained on human-reviewed labels; basic metric log only (accuracy not a gate this sprint) |
 | E6-5 | 2 | IR training plan | Which events have IR; full IR training ticket after E1-3 / samples |

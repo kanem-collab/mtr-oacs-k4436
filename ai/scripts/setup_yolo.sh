@@ -16,9 +16,9 @@ fi
 # shellcheck disable=SC1091
 source "$VENV/bin/activate"
 uv pip install -U pip wheel
+# cu124 wheels match typical host drivers; bare "torch>=2.1" can pull cu132 (no GPU on older stacks).
+uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 uv pip install \
-  "torch>=2.1" \
-  "torchvision>=0.16" \
   "ultralytics>=8.3" \
   "pillow>=10.0" \
   "redis>=5.0" \

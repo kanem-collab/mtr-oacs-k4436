@@ -2,7 +2,7 @@
 
 # Per-class detection plan
 
-**Labelled data** below is verified against `data/curated/labels/` (44 human labels: 14 True Arc / 30 No Arc; 19 arc segments with start/end/duration in ms) and `ai/models.mdc` as of 4 Dec. The 16 Dec demo requires no new labelling: the prototype runs on demo-rules suggestions and the existing labelled set (`docs/sprints/2026-12-03-system-prototype.md`), and staff confirmations during the demo become the first real labels. Bulk labelling starts only after Eunice confirms the class list (huddle item 8; internal fallback Mon 8 Dec).
+**Labelled data** below is verified against `data/curated/labels/` (44 human labels: 14 True Arc / 30 No Arc; 19 arc segments with start/end/duration in ms) and `ai/pipeline/MODELS.md` as of 4 Dec. The 16 Dec demo requires no new labelling: the prototype runs on demo-rules suggestions and the existing labelled set (`docs/sprints/2026-12-03-system-prototype.md`), and staff confirmations during the demo become the first real labels. Bulk labelling starts only after Eunice confirms the class list (huddle item 8; internal fallback Mon 8 Dec).
 
 ## All 20 classes: model and label status
 
@@ -13,7 +13,7 @@
 | 3 | Excessive spark | Spark detector (RF-DETR-S) `arc` box → peak frame → ConvNeXt-T severity classifier | **None** | 200 arc boxes (shared with tiers) + 100 tier crops |
 | 4 | Yellow flame | Spark detector (RF-DETR-S) `arc` box → peak frame → ConvNeXt-T severity classifier; IR variant uses shape and temporal extent (no colour cue) | **None** | 200 arc boxes (shared with tiers) + 100 tier crops (oversampled in training) |
 | 5 | Section insulator | Structure detector (RF-DETR-S) full frame | **Yes**: 1,922 LS tasks → 210 train / 52 val | 0 (200 floor already covered) |
-| 6 | Overlap | ViViT-B clip classifier (Overlap context class, already trained) | **Yes**: 1,181 train / 254 val / 254 test clips, folder-derived (models.mdc §3) | 0 |
+| 6 | Overlap | ViViT-B clip classifier (Overlap context class, already trained) | **Yes**: 1,181 train / 254 val / 254 test clips, folder-derived (ai/pipeline/MODELS.md §3) | 0 |
 | 7 | Neutral section / phase break | Structure detector (RF-DETR-S) full frame (replaces crop stage) | **Partial**: crop-level only, 331 bboxes → 265 train / 66 val, no full-frame labels | 200 full-frame boxes |
 | 8 | Arc, short duration | Spark detector per-frame scores + hysteresis | **Partial**: 19 arc segments; band TBD with MTR | ~30 more arc segments (~50 floor, both bands) |
 | 9 | Arc, long duration | Spark detector per-frame scores + hysteresis | **Partial**: 19 arc segments; band TBD with MTR | ~30 more arc segments (~50 floor, both bands) |
@@ -29,7 +29,7 @@
 | 3.9 | Glare / reflection | ViViT-B 10-class FP clip classifier, gated behind arc detector | **None** | 100 clips |
 | 3.10 | Other false positive | ViViT-B + open-set rejection → human queue | **None** | 100 clips |
 
-The floors are measured where we can measure them: the 200-per-detector-class figure comes from our own 210-image run reaching 0.926 mAP50 (models.mdc §1). The 100-per-class figures for the classifier classes are estimates. These floors make the models run; the F1 ≥ 0.80 gate (PS §5.5.3) may force higher counts, and PS §3.3.19 allows up to 2,000 samples per class. Per-class detail follows.
+The floors are measured where we can measure them: the 200-per-detector-class figure comes from our own 210-image run reaching 0.926 mAP50 (ai/pipeline/MODELS.md §1). The 100-per-class figures for the classifier classes are estimates. These floors make the models run; the F1 ≥ 0.80 gate (PS §5.5.3) may force higher counts, and PS §3.3.19 allows up to 2,000 samples per class. Per-class detail follows.
 
 ## Classes 1–4: Spark type (Normal spark · Spark · Excessive spark · Yellow flame)
 
@@ -51,32 +51,32 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
 ## Class 5: Section insulator
 
 - **Use:** RF-DETR-S, class `section_insulator`, full frame, native high resolution.
-- **Justification:** The class is already detectable: our YOLO11n reaches mAP50 0.926 (mAP50-95 0.527 on 52 val images, models.mdc §1). The open problems are licensing, localization quality, and dataset size: AGPL blocks delivery, boxes are loose at high IoU, and a 210-image training set carries overfitting risk (models.mdc §1). RF-DETR-S addresses all three: Apache 2.0, +9 COCO AP50-95 over YOLO11-S at equal latency (53.0 vs 44.4, [RF-DETR benchmarks](https://rfdetr.roboflow.com/latest/learn/benchmarks/)), and reuse of the existing 1,922 LS annotations (models.mdc §1).
+- **Justification:** The class is already detectable: our YOLO11n reaches mAP50 0.926 (mAP50-95 0.527 on 52 val images, ai/pipeline/MODELS.md §1). The open problems are licensing, localization quality, and dataset size: AGPL blocks delivery, boxes are loose at high IoU, and a 210-image training set carries overfitting risk (ai/pipeline/MODELS.md §1). RF-DETR-S addresses all three: Apache 2.0, +9 COCO AP50-95 over YOLO11-S at equal latency (53.0 vs 44.4, [RF-DETR benchmarks](https://rfdetr.roboflow.com/latest/learn/benchmarks/)), and reuse of the existing 1,922 LS annotations (ai/pipeline/MODELS.md §1).
 - **Training strategy:**
-  - Re-export the `mtr_section_insulator` LS project (1,922 annotated tasks, models.mdc §1; YOLO txt → COCO json) into the unified 3-class dataset.
+  - Re-export the `mtr_section_insulator` LS project (1,922 annotated tasks, ai/pipeline/MODELS.md §1; YOLO txt → COCO json) into the unified 3-class dataset.
   - Train at **native 1536 px**: native high resolution outperformed all slicing configurations, and both clearly outperformed 640-native inference (0.75 / 0.74 / 0.50 mAP50; [MDPI Sensors UAV study](https://www.mdpi.com/1424-8220/26/23/7396)).
   - Add hard negatives: `Overlap` and Appendix H frames (PS Appendix H) as explicit background.
   - SAHI slicing (512–640 tiles, 20–30% overlap) held in reserve for far-away hardware: +6.8 AP without retraining in FCOS ([SAHI docs](https://obss.github.io/sahi/)); VisDrone mAP50 28.35→39.30 with slicing fine-tune ([ICONS-IoT 2025](https://doi.org/10.1109/icons-iot65216.2025.11211466)).
-- **Labelled data: yes.** 1,922 LS tasks → 210 train / 52 val (models.mdc §1); sufficient to start, thin for TML/TCL coverage.
+- **Labelled data: yes.** 1,922 LS tasks → 210 train / 52 val (ai/pipeline/MODELS.md §1); sufficient to start, thin for TML/TCL coverage.
 - **Papers & weights:** RF-DETR-S: [paper, ICLR 2026](https://arxiv.org/abs/2511.09554); COCO checkpoints Apache 2.0, auto-download. **Training required:** fine-tune. Fallback D-FINE-S: [paper, ICLR 2025](https://arxiv.org/abs/2410.13842); COCO checkpoints Apache 2.0 (Objects365 checkpoints **not** commercial-cleared); training required. Detector decision: one-day bake-off, YOLO11s vs RF-DETR-S on the same labels and validation split, winner ships; YOLO ships closed-source only with an Ultralytics Enterprise License ([license page](https://www.ultralytics.com/license)).
 
 ## Class 6: Overlap
 
 - **Use:** ViViT-B clip classifier, existing Overlap context class, records overlap on the alarm; the mapping table and landmarks supplement. No bounding-box detector is involved.
-- **Justification:** The model is already trained and measured: F1 0.966 on Overlap from the 3-class clip classifier (models.mdc §3). The box detector does not label overlap, but clip-level classification does, which is sufficient for recording the category on the alarm.
-- **Training strategy:** None required. The training labels derive from the OPMS folder structure (`data/Overlap/`, models.mdc §3); human verification of those folder-derived labels is worthwhile before using them beyond context recording.
-- **Labelled data: yes.** 1,181 train / 254 val / 254 test clips, folder-derived (models.mdc §3).
+- **Justification:** The model is already trained and measured: F1 0.966 on Overlap from the 3-class clip classifier (ai/pipeline/MODELS.md §3). The box detector does not label overlap, but clip-level classification does, which is sufficient for recording the category on the alarm.
+- **Training strategy:** None required. The training labels derive from the OPMS folder structure (`data/Overlap/`, ai/pipeline/MODELS.md §3); human verification of those folder-derived labels is worthwhile before using them beyond context recording.
+- **Labelled data: yes.** 1,181 train / 254 val / 254 test clips, folder-derived (ai/pipeline/MODELS.md §3).
 - **Papers & weights:** ViViT-B, same as Classes 3.1–3.10 (paper and HF weights there).
 
 ## Class 7: Neutral section / phase break
 
 - **Use:** RF-DETR-S, class `neutral_section`, **full frame**, replacing the current two-stage crop pipeline.
-- **Justification:** The crop model shows the appearance is learnable (mAP50 0.919 on crops, models.mdc §2), but it only fires after the insulator detector triggers (two-stage crop pipeline, models.mdc §2), leaving a coverage hole for neutral sections that appear without an insulator detection first. A single full-frame structure detector closes the hole and simplifies the stack.
+- **Justification:** The crop model shows the appearance is learnable (mAP50 0.919 on crops, ai/pipeline/MODELS.md §2), but it only fires after the insulator detector triggers (two-stage crop pipeline, ai/pipeline/MODELS.md §2), leaving a coverage hole for neutral sections that appear without an insulator detection first. A single full-frame structure detector closes the hole and simplifies the stack.
 - **Training strategy:**
-  - Convert the 331 crop annotations back to full-frame coordinates (models.mdc §2; scripted, since crops came from detector boxes and the offset is recoverable).
+  - Convert the 331 crop annotations back to full-frame coordinates (ai/pipeline/MODELS.md §2; scripted, since crops came from detector boxes and the offset is recoverable).
   - Mine additional full-frame neutral-section boxes from `data/Neutral Section/` clips with LocateAnything/Gemini pre-labels, then have humans verify in LS.
   - Watch the insulator–neutral-section confusion pair (the two look similar in frame); evaluate the confusion matrix before promoting.
-- **Labelled data: partial.** Crop-level only: 379 LS tasks (331 with bboxes) → 265 train / 66 val crops (models.mdc §2); no full-frame labels.
+- **Labelled data: partial.** Crop-level only: 379 LS tasks (331 with bboxes) → 265 train / 66 val crops (ai/pipeline/MODELS.md §2); no full-frame labels.
 - **Papers & weights:** detector per Class 5 (RF-DETR-S, paper and weights there). Pre-labeler LocateAnything-3B: open weights ([NVIDIA HF](https://huggingface.co/nvidia/LocateAnything-3B)), already in `models/`, **no training**.
 
 ## Classes 8–9: Arc duration (short / long)
@@ -99,7 +99,7 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
 ## Classes 3.1–3.10: False alarms (Appendix H patterns etc.)
 
 - **Use:** ViViT-B clip classifier, 10 classes, **gated**: it only runs when the frame-level arc detector reports no arc. Uncertainty triggers open-set rejection into 3.10 and the human queue.
-- **Justification:** Our ViViT-B pipeline is proven (macro-F1 0.958 on the current 3-class clip task, models.mdc §3), so extending its schema is the least-effort path. VideoMAE V2 is stronger on benchmarks (K400 90.0 vs ViViT-L 81.7; 1,011M params, [backbone survey](https://arxiv.org/html/2405.05584v1)) but its ~1B parameters are unnecessary at our scale. Two-stage gating keeps the FP classifier from ever seeing real arcs, and calibrated rejection (MSP threshold on validation; [ORE, arXiv 2103.02603](https://arxiv.org/html/2103.02603v2); [PostMax, ECCV 2024](https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/01043.pdf)) keeps class 3.10 accurate when an unknown trigger appears; this is the adverse-lighting false-detection defence.
+- **Justification:** Our ViViT-B pipeline is proven (macro-F1 0.958 on the current 3-class clip task, ai/pipeline/MODELS.md §3), so extending its schema is the least-effort path. VideoMAE V2 is stronger on benchmarks (K400 90.0 vs ViViT-L 81.7; 1,011M params, [backbone survey](https://arxiv.org/html/2405.05584v1)) but its ~1B parameters are unnecessary at our scale. Two-stage gating keeps the FP classifier from ever seeing real arcs, and calibrated rejection (MSP threshold on validation; [ORE, arXiv 2103.02603](https://arxiv.org/html/2103.02603v2); [PostMax, ECCV 2024](https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/01043.pdf)) keeps class 3.10 accurate when an unknown trigger appears; this is the adverse-lighting false-detection defence.
 - **Training strategy:**
   - Retrain `train_vivit.py` with 10 FP classes: Appendix H reference frames (PS Appendix H) + FP-10 no-arc clips + glare set.
   - Calibrate per-class thresholds on held-out validation; low max-score rejects to 3.10.
@@ -118,7 +118,7 @@ One severity classifier outputs all four tiers. The tiers are mutually exclusive
 3. **Condition-targeted augmentation** (Albumentations, [arXiv 1809.06839](https://arxiv.org/abs/1809.06839)): `RandomSunFlare(physics_based)`, `LensFlare`, `PlanckianJitter`, `PhotoMetricDistort`, motion blur, noise ([transform docs](https://albumentations.ai/docs/api-reference/albumentations/augmentations/pixel/transforms/)). These synthesise the FP-3.4–3.9 glare and lighting family and cover PS §4.5.8's named transforms. Pair each original with its augmented copy in-batch so clear-condition performance is preserved ([structured augmentation strategy, arXiv 2408.17311](https://arxiv.org/html/2408.17311)); avoid extreme settings on every transform.
 4. **Continuous hard-negative mining:** Appendix H frames (PS Appendix H) and Eunice-rule frames (kick-off `summary.md`: flash away from contact is a false alarm) as detector background; every MMI correction in production becomes a new hard negative automatically.
 5. **Open-set rejection with calibrated thresholds** ([ORE](https://arxiv.org/html/2103.02603v2), [PostMax](https://www.ecva.net/papers/eccv_2024/papers_ECCV/papers/01043.pdf)) routes low-confidence outputs to the human queue instead of producing confident predictions on unknowns.
-6. **Small-object recall:** ROI contact crop (side classifier + auto-crop, models.mdc §4) for sparks; native 1536 px for equipment ([MDPI study](https://www.mdpi.com/1424-8220/26/23/7396)); SAHI in reserve ([SAHI docs](https://obss.github.io/sahi/)).
+6. **Small-object recall:** ROI contact crop (side classifier + auto-crop, ai/pipeline/MODELS.md §4) for sparks; native 1536 px for equipment ([MDPI study](https://www.mdpi.com/1424-8220/26/23/7396)); SAHI in reserve ([SAHI docs](https://obss.github.io/sahi/)).
 7. **Per-class calibration + per-class thresholds**, the EAL comparison methodology, per PS §5.5.3.
 8. **Separate fine-tunes per line and modality (TML/TCL × VL/IR)**, a PS §3.3.19 requirement that also serves as the deployment-scale generalization strategy.
 
@@ -200,4 +200,4 @@ EAL test set + scoring method · short/long ms threshold · IR clip availability
 
 **Annotation:** [Label Studio](https://github.com/HumanSignal/label-studio/) · [TimelineLabels](https://labelstud.io/tags/timelinelabels) · [active learning docs](https://github.com/HumanSignal/label-studio/blob/develop/docs/source/guide/active_learning.md) · [CVAT/LS/Roboflow comparison](https://habr.com/ru/articles/969000/)
 
-**Internal:** `docs/reference/9.5_OHLMonitoring_v4.pdf` (East Rail YOLOv5 OACS, retraining loop, class distribution) · `ai/models.mdc` (our metrics) · kick-off speaker notes (brightness-baseline failure; EAL F1) · `ai/README.md` §1 (contract gates)
+**Internal:** `docs/reference/9.5_OHLMonitoring_v4.pdf` (East Rail YOLOv5 OACS, retraining loop, class distribution) · `ai/pipeline/MODELS.md` (our metrics) · kick-off speaker notes (brightness-baseline failure; EAL F1) · `ai/README.md` §1 (contract gates)

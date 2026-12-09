@@ -12,15 +12,20 @@ import json
 import random
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse, parse_qs
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "ai"))
+from oacs_taxonomy import CLASS_ID_TO_LABEL  # noqa: E402
+
 DEFAULT_DB = REPO_ROOT / "data" / "labelstudio" / "label_studio.sqlite3"
 DEFAULT_FRAMES = REPO_ROOT / "data" / "curated" / "frames"
-DEFAULT_OUT = REPO_ROOT / "data" / "curated" / "yolo" / "neutral_section_crop"
+DEFAULT_OUT = REPO_ROOT / "data" / "training" / "phase_break_neutral_section"
 PROJECT_TITLE = "mtr_neutral_section"
-CLASS_NAME = "neutral section"
+LS_CLASS_ALIASES = {"neutral section", "Phase break (neutral section)"}
+TAXONOMY_LABEL = CLASS_ID_TO_LABEL["phase_break_neutral_section"]
 
 
 def log(msg: str) -> None:
@@ -191,7 +196,7 @@ def write_dataset(
                 "names:",
                 f"  0: {CLASS_NAME}",
                 "",
-            ]
+                f"  0: {TAXONOMY_LABEL}",
         ),
         encoding="utf-8",
     )
@@ -213,7 +218,11 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--copy-images", action="store_true")
     p.add_argument("--project-id", type=int, default=0)
-    args = p.parse_args()
+    p.add_argument(
+        "--symlink-images",
+        action="store_true",
+        help="Symlink JPGs (default: copy into output tree).",
+    )
 
     if not args.db.is_file():
         log(f"error: Label Studio DB not found: {args.db}")
@@ -236,7 +245,7 @@ def main() -> int:
         args.seed,
         args.copy_images,
     )
-
+        args.symlink_images,
     log(f"exported {len(samples)} annotated crops -> {args.out}")
     log(f"  train={stats['train']}  val={stats['val']}  boxes={stats['total_boxes']}")
     log(f"  sources: {stats['by_source']}")
