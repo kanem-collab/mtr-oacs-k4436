@@ -3,6 +3,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   ExperimentOutlined,
+  ExportOutlined,
   PauseCircleFilled,
   PlayCircleFilled,
   RetweetOutlined,
@@ -1808,6 +1809,15 @@ export function Verification() {
                 </Button>
                 <Button danger block loading={saving} onClick={() => handleVerdict("incorrect")}>
                   Detection is incorrect
+                </Button>
+                <Button
+                  icon={<ExportOutlined />}
+                  href="http://192.168.50.214:8081/projects/4/data"
+                  target="_blank"
+                  rel="noreferrer"
+                  block
+                >
+                  Label Studio
                 </Button>
               </Space>
             </Card>
