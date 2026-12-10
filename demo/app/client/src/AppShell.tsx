@@ -19,6 +19,7 @@ import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
 import { Verification } from "./pages/Verification";
+import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
 
 const menuRoute = {
@@ -54,7 +55,7 @@ function Logo({ collapsed = false, onDark = false }: { collapsed?: boolean; onDa
   );
 }
 
-function ReviewerControl() {
+function ReviewerControl({ compact = false }: { compact?: boolean }) {
   const { reviewer, setReviewer } = useReviewer();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(reviewer);
@@ -86,6 +87,20 @@ function ReviewerControl() {
     </div>
   );
 
+  const trigger = compact ? (
+    <Tooltip title={reviewer ? `Reviewer: ${reviewer}` : "Set your name"}>
+      <Button type="text" size="small" icon={<UserOutlined />} style={{ color: "#ffffff", padding: "0 6px" }} />
+    </Tooltip>
+  ) : reviewer ? (
+    <Button type="text" icon={<UserOutlined />}>
+      {reviewer}
+    </Button>
+  ) : (
+    <Tag color="warning" icon={<UserOutlined />} style={{ cursor: "pointer", margin: 0 }}>
+      Set your name
+    </Tag>
+  );
+
   return (
     <Popover
       content={content}
@@ -95,15 +110,7 @@ function ReviewerControl() {
       onOpenChange={setOpen}
       placement="bottomRight"
     >
-      {reviewer ? (
-        <Button type="text" icon={<UserOutlined />}>
-          {reviewer}
-        </Button>
-      ) : (
-        <Tag color="warning" icon={<UserOutlined />} style={{ cursor: "pointer", margin: 0 }}>
-          Set your name
-        </Tag>
-      )}
+      {trigger}
     </Popover>
   );
 }
@@ -112,7 +119,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const { dark, toggle } = useThemeMode();
-  const { setReviewer } = useReviewer();
+  const { reviewer, setReviewer } = useReviewer();
   const [authed, setAuthed] = useState(() => !!getToken());
   const [collapsed, setCollapsed] = useState(false);
 
@@ -170,6 +177,7 @@ export function AppShell() {
         fixSiderbar
         fixedHeader
         siderWidth={kodiflyTokens.siderWidth}
+        collapsedButtonRender={false}
         location={{ pathname: location.pathname }}
         route={menuRoute}
         token={{
@@ -190,42 +198,54 @@ export function AppShell() {
         )}
         menuFooterRender={(props) =>
           props?.collapsed ? null : (
-            <div style={{ padding: "0 16px", color: "rgba(255,255,255,0.45)", fontSize: 12 }}>
-              <div>Kodifly · OPMS Alarm Review</div>
-              <div>minicpm-v-4.6-arc-v1</div>
+            <div style={{ padding: "0 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, overflow: "hidden" }}>
+                <span
+                  style={{
+                    background: kodiflyTokens.brandPrimary,
+                    color: "#fff",
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    flex: "none",
+                  }}
+                >
+                  {(reviewer || "DR").slice(0, 2).toUpperCase()}
+                </span>
+                <Typography.Text ellipsis style={{ color: "#fff", fontSize: 12, flex: "1 1 auto", minWidth: 0 }}>
+                  {reviewer || "Reviewer"}
+                </Typography.Text>
+                <ReviewerControl compact />
+                <Tooltip title={dark ? "Switch to light" : "Switch to dark"}>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={dark ? <BulbFilled /> : <BulbOutlined />}
+                    onClick={toggle}
+                    style={{ color: "rgba(255,255,255,0.75)", padding: "0 6px", flex: "none" }}
+                  />
+                </Tooltip>
+                <Button
+                  type="text"
+                  size="small"
+                  onClick={signOut}
+                  style={{ color: "rgba(255,255,255,0.75)", padding: "0 6px", fontSize: 12, flex: "none" }}
+                >
+                  Sign out
+                </Button>
+              </div>
+              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 12 }}>
+                <div>Kodifly · OPMS Alarm Review</div>
+                <div>minicpm-v-4.6-arc-v1</div>
+              </div>
             </div>
           )
         }
-        avatarProps={{
-          src: undefined,
-          title: "Demo Reviewer",
-          size: 40,
-          shape: "circle",
-          style: {
-            background: kodiflyTokens.brandPrimary,
-            flex: "0 0 40px",
-            width: 40,
-            height: 40,
-            borderRadius: "50%",
-          },
-          children: "DR",
-          render: (_props, dom) => (
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>{dom}</div>
-          ),
-        }}
-        actionsRender={() => [
-          <Button key="signout" type="text" onClick={signOut} style={{ color: "#ffffff" }}>
-            Sign out
-          </Button>,
-          <ReviewerControl key="reviewer" />,
-          <Tooltip key="theme" title={dark ? "Switch to light" : "Switch to dark"}>
-            <Button
-              type="text"
-              icon={dark ? <BulbFilled /> : <BulbOutlined />}
-              onClick={toggle}
-            />
-          </Tooltip>,
-        ]}
         headerTitleRender={(_logo, title) => (
           <Space>
             <Logo onDark={dark} />
@@ -239,6 +259,7 @@ export function AppShell() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/queue" element={<AlarmQueue />} />
+          <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
           <Route path="/performance" element={<ModelPerformancePage />} />

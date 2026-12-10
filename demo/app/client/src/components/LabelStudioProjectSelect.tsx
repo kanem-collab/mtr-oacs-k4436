@@ -7,6 +7,8 @@ type Props = {
   onChange?: (projectId: number | null) => void;
   showOpenLink?: boolean;
   size?: "small" | "middle" | "large";
+  /** Horizontal alignment of label + select (default start). */
+  align?: "start" | "center";
 };
 
 /** Shared Label Studio target project picker (default MTR_demo). */
@@ -15,6 +17,7 @@ export function LabelStudioProjectSelect({
   onChange,
   showOpenLink = true,
   size = "middle",
+  align = "start",
 }: Props) {
   const internal = useLabelStudioProjects();
   const useControlled = controlledValue !== undefined && onChange !== undefined;
@@ -45,12 +48,24 @@ export function LabelStudioProjectSelect({
     );
   }
 
+  const centered = align === "center";
+
   return (
-    <Space direction="vertical" size={4} style={{ width: "100%" }}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+    <Space
+      direction="vertical"
+      size={4}
+      style={{
+        width: "100%",
+        alignItems: centered ? "center" : "stretch",
+      }}
+    >
+      <Typography.Text
+        type="secondary"
+        style={{ fontSize: 12, display: "block", textAlign: centered ? "center" : "start", width: "100%" }}
+      >
         Send incorrect detections to
       </Typography.Text>
-      <Space.Compact style={{ width: "100%" }}>
+      <Space.Compact style={{ width: "100%", maxWidth: centered ? 280 : undefined }}>
         <Select
           size={size}
           style={{ flex: 1, minWidth: 0 }}

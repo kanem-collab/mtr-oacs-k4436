@@ -8,17 +8,36 @@ import {
   AUTH_PASSWORD,
   AUTH_USER,
   OACS_MEDIA_TOKEN,
+  DEMO_ALARM_QUEUE_EVENT_IDS,
   DEMO_UPLOADS_DIR,
   IMPORTER_SCRIPT,
   MEDIA_ISSUES_CSV,
   PORT,
   REPO_ROOT,
   SERVE_ROOTS,
+  OACS_EQUIPMENT_CONF_MIN,
+  OACS_SPARK_CONF_MIN,
 } from "./config.js";
 import { listLabelStudioProjects } from "./labelStudio.js";
-import { flagIncorrectForRetrain } from "./retrain.js";
+import {
+  batchAiJob,
+  getLatestStagingBatch,
+  importStagingToAlarmQueue,
+  readStagingBatch,
+  startBatchAiDetection,
+  updateStagingSelection,
+} from "./batchAi.js";
+import { handleDetectionVerdict, type DetectionVerdictTarget } from "./retrain.js";
+import {
+  getRetrainStatus,
+  maybeRunScheduledRetrain,
+  readRetrainSchedule,
+  startRetrainJob,
+  writeRetrainSchedule,
+} from "./retrain.js";
 import { buildModelPerformance, buildStats } from "./analytics.js";
 import { equipment } from "./equipment.js";
+import { spark } from "./spark.js";
 import { generateExport, persistExport, type ExportName } from "./exports.js";
 import { store } from "./store.js";
 import {
@@ -28,7 +47,7 @@ import {
   type UploadImportGroup,
 } from "./uploads.js";
 import { vlm } from "./vlm.js";
-import type { ArcSegment, EquipmentDetectionResult, EventView } from "./types.js";
+import type { ArcSegment, EquipmentDetectionResult, EventView, SparkDetectionResult } from "./types.js";
 
 process.on("unhandledRejection", (reason) => {
   console.error("[oacs] unhandled rejection:", reason);
@@ -38,13 +57,22 @@ process.on("uncaughtException", (err) => {
 });
 
 store.load();
-console.log(`[oacs] loaded ${store.catalog.size} events`);
+void store.configureDemoV21AlarmQueue().then((r) => {
+  console.log(
+    `[oacs] loaded ${store.catalog.size} events; demo alarm queue: ${r.queue_size}`,
+  );
+});
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
 const sessions = new Map<string, string>();
+
+void maybeRunScheduledRetrain(store.allViews());
+setInterval(() => {
+  void maybeRunScheduledRetrain(store.allViews());
+}, 60 * 60 * 1000);
 
 app.post("/api/login", (req, res) => {
   const { username, password } = req.body ?? {};
@@ -91,12 +119,22 @@ function splitCsv(value: unknown): string[] {
   return value.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+function sparkFilterBucket(v: EventView): string {
+  const s = v.spark_detection;
+  if (s.status === "not_analyzed") return "Not analyzed";
+  if (s.status === "error") return "Error";
+  if (!s.summary.detected) return "No spark";
+  return s.summary.peak_tier ?? "Spark";
+}
+
 function applyFilters(views: EventView[], q: express.Request["query"]): EventView[] {
+  const catalogMode = q.catalog as string | undefined;
   const search = (q.search as string)?.toLowerCase().trim();
   const contexts = splitCsv(q.context);
   const status = q.status as string | undefined;
   const completeness = q.completeness as string | undefined;
   const ohl = q.ohl as string | undefined;
+  const spark = q.spark as string | undefined;
   const predictions = splitCsv(q.prediction);
   const humanLabels = splitCsv(q.human_label);
   const hasArc = q.hasArc === "true";
@@ -104,6 +142,8 @@ function applyFilters(views: EventView[], q: express.Request["query"]): EventVie
   const dateTo = q.dateTo as string | undefined;
 
   return views.filter((v) => {
+    // Alarm queue is opt-in: only rows with in_alarm_queue === true (Admin import or demo reset).
+    if (catalogMode !== "all" && v.metadata.in_alarm_queue !== true) return false;
     if (search && !v.event_id.toLowerCase().includes(search)) return false;
     if (contexts.length && !contexts.includes(v.context_label)) return false;
     if (status === "verified" && v.verification_status !== "verified") return false;
@@ -124,9 +164,23 @@ function applyFilters(views: EventView[], q: express.Request["query"]): EventVie
     ) {
       return false;
     }
-    if (predictions.length && !predictions.includes(v.model_prediction.label)) return false;
-    if (humanLabels.length) {
-      if (!v.human_label || !humanLabels.includes(v.human_label)) return false;
+    if (spark === "not_analyzed" && v.spark_detection.status !== "not_analyzed") return false;
+    if (spark === "error" && v.spark_detection.status !== "error") return false;
+    if (
+      spark === "detected" &&
+      (v.spark_detection.status !== "analyzed" || !v.spark_detection.summary.detected)
+    ) {
+      return false;
+    }
+    if (
+      spark === "none" &&
+      (v.spark_detection.status !== "analyzed" || v.spark_detection.summary.detected)
+    ) {
+      return false;
+    }
+    if (predictions.length && !predictions.includes(sparkFilterBucket(v))) return false;
+    if (humanLabels.length && (!v.human_label || !humanLabels.includes(v.human_label))) {
+      return false;
     }
     if (hasArc && v.arc_segments.length === 0) return false;
     if (dateFrom && (!v.event_date || v.event_date < dateFrom)) return false;
@@ -136,6 +190,12 @@ function applyFilters(views: EventView[], q: express.Request["query"]): EventVie
 }
 
 function queueSortValue(view: EventView, sortField: string): unknown {
+  if (sortField === "spark_peak_conf") {
+    return view.spark_detection.summary.max_spark_conf;
+  }
+  if (sortField === "spark_tier") {
+    return view.spark_detection.summary.peak_tier ?? "";
+  }
   if (sortField === "event_date" || sortField === "sort_key") {
     const uploadRank = view.source_group === "demo_upload" ? "1" : "0";
     return `${uploadRank}_${(view as any)[sortField] ?? ""}`;
@@ -192,41 +252,64 @@ app.post("/api/events/:id/verdict", async (req, res) => {
   if (verdict !== "correct" && verdict !== "incorrect") {
     return res.status(400).json({ error: "verdict must be correct or incorrect" });
   }
+  const detectionRaw = req.body?.detection;
+  if (
+    !detectionRaw ||
+    typeof detectionRaw.detection_id !== "string" ||
+    (detectionRaw.side !== "left" && detectionRaw.side !== "right") ||
+    !Number.isFinite(Number(detectionRaw.start_ms)) ||
+    !Number.isFinite(Number(detectionRaw.end_ms))
+  ) {
+    return res.status(400).json({
+      error: "detection required: { detection_id, side, start_ms, end_ms } in source video time",
+    });
+  }
+  const totalAi = Number(req.body?.total_ai_detections);
   const reviewer = String(req.body?.reviewer || DEFAULT_REVIEWER);
   const existing = store.getView(req.params.id);
   if (!existing) return res.status(404).json({ error: "not found" });
 
+  const catalog = await listLabelStudioProjects();
   let labelStudioProjectId: number | null = null;
   let labelStudioProjectTitle: string | null = null;
-  if (verdict === "incorrect") {
-    const catalog = await listLabelStudioProjects();
-    const rawId = req.body?.label_studio_project_id;
-    if (rawId !== undefined && rawId !== null && rawId !== "") {
-      const id = Number(rawId);
-      const match = catalog.projects.find((p) => p.id === id);
-      if (match) {
-        labelStudioProjectId = match.id;
-        labelStudioProjectTitle = match.title;
-      }
-    }
-    if (labelStudioProjectId === null && catalog.default_project_id !== null) {
-      labelStudioProjectId = catalog.default_project_id;
-      labelStudioProjectTitle =
-        catalog.projects.find((p) => p.id === catalog.default_project_id)?.title ??
-        catalog.default_project_title;
+  const rawId = req.body?.label_studio_project_id;
+  if (rawId !== undefined && rawId !== null && rawId !== "") {
+    const id = Number(rawId);
+    const match = catalog.projects.find((p) => p.id === id);
+    if (match) {
+      labelStudioProjectId = match.id;
+      labelStudioProjectTitle = match.title;
     }
   }
+  if (labelStudioProjectId === null && catalog.default_project_id !== null) {
+    labelStudioProjectId = catalog.default_project_id;
+    labelStudioProjectTitle =
+      catalog.projects.find((p) => p.id === catalog.default_project_id)?.title ??
+      catalog.default_project_title;
+  }
 
-  const retrain =
-    verdict === "incorrect"
-      ? await flagIncorrectForRetrain(
-          existing,
-          reviewer,
-          labelStudioProjectId,
-          labelStudioProjectTitle,
-        )
-      : null;
-  const view = await store.recordVerdict(req.params.id, verdict, reviewer, retrain);
+  const target: DetectionVerdictTarget = {
+    detection_id: detectionRaw.detection_id,
+    side: detectionRaw.side,
+    start_ms: Number(detectionRaw.start_ms),
+    end_ms: Number(detectionRaw.end_ms),
+    verdict,
+  };
+
+  const retrain = await handleDetectionVerdict(
+    existing,
+    target,
+    reviewer,
+    labelStudioProjectId,
+    labelStudioProjectTitle,
+  );
+  const view = await store.recordVerdict(
+    req.params.id,
+    target,
+    reviewer,
+    retrain,
+    Number.isFinite(totalAi) && totalAi > 0 ? totalAi : undefined,
+  );
   if (!view) return res.status(404).json({ error: "not found" });
   res.json(view);
 });
@@ -398,13 +481,63 @@ async function analyzeOne(view: EventView): Promise<EventView | null> {
   return store.upsertPrediction(view.event_id, modelPrediction);
 }
 
+function repoRelMedia(absOrRel: string): string {
+  const abs = path.isAbsolute(absOrRel) ? absOrRel : path.resolve(REPO_ROOT, absOrRel);
+  return path.relative(REPO_ROOT, abs).split(path.sep).join("/");
+}
+
+function equipmentBakeBaseVideos(view: EventView): Partial<Record<"left" | "right", string>> {
+  const out: Partial<Record<"left" | "right", string>> = {};
+  for (const side of ["left", "right"] as const) {
+    const rel = view.equipment_detection.sides[side]?.annotated_video;
+    if (rel) out[side] = path.resolve(REPO_ROOT, rel);
+  }
+  return out;
+}
+
+function relativizeSparkSide(
+  view: EventView,
+  side: "left" | "right",
+  block: NonNullable<SparkDetectionResult["sides"]["left"]>,
+) {
+  return {
+    ...block,
+    video: side === "left" ? view.left_mp4 : view.right_mp4,
+    annotated_video: block.annotated_video ? repoRelMedia(block.annotated_video) : block.annotated_video,
+    annotated_frames: block.annotated_frames?.map((f) => ({
+      ...f,
+      image_path: repoRelMedia(f.image_path),
+    })),
+  };
+}
+
+async function analyzeSparkOne(view: EventView): Promise<EventView | null> {
+  const videos = analyzableVideos(view);
+  if (!videos.left && !videos.right) throw new Error("No playable media to analyze");
+  const raw = await spark.analyze(view.event_id, videos, {
+    confidenceThreshold: OACS_SPARK_CONF_MIN,
+    bakeBaseVideos: equipmentBakeBaseVideos(view),
+  });
+  const relResult: SparkDetectionResult = {
+    ...raw,
+    event_id: view.event_id,
+    sides: {
+      left: raw.sides.left ? relativizeSparkSide(view, "left", raw.sides.left) : undefined,
+      right: raw.sides.right ? relativizeSparkSide(view, "right", raw.sides.right) : undefined,
+    },
+  };
+  return store.upsertSparkDetection(view.event_id, relResult);
+}
+
 async function analyzeEquipmentOne(
   view: EventView,
   options: { confidenceThreshold?: number } = {},
 ): Promise<EventView | null> {
   const videos = analyzableVideos(view);
   if (!videos.left && !videos.right) throw new Error("No playable media to analyze");
-  const result = await equipment.analyze(view.event_id, videos, options);
+  const result = await equipment.analyze(view.event_id, videos, {
+    confidenceThreshold: options.confidenceThreshold ?? OACS_EQUIPMENT_CONF_MIN,
+  });
   const relResult: EquipmentDetectionResult = {
     ...result,
     sides: {
@@ -412,12 +545,18 @@ async function analyzeEquipmentOne(
         ? {
             ...result.sides.left,
             video: view.left_mp4,
+            annotated_video: result.sides.left.annotated_video
+              ? repoRelMedia(result.sides.left.annotated_video)
+              : result.sides.left.annotated_video,
           }
         : undefined,
       right: result.sides.right
         ? {
             ...result.sides.right,
             video: view.right_mp4,
+            annotated_video: result.sides.right.annotated_video
+              ? repoRelMedia(result.sides.right.annotated_video)
+              : result.sides.right.annotated_video,
           }
         : undefined,
     },
@@ -624,6 +763,249 @@ app.get("/api/admin/equipment-detection-status", (_req, res) => {
   res.json({ ...equipmentJob, ...equipment.status() });
 });
 
+// ---------------- Spark dual-head detection (resident worker) ----------------
+
+interface SparkJob {
+  running: boolean;
+  total: number;
+  processed: number;
+  lastEvent: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+const sparkJob: SparkJob = {
+  running: false,
+  total: 0,
+  processed: 0,
+  lastEvent: null,
+  startedAt: null,
+  finishedAt: null,
+  error: null,
+};
+
+app.post("/api/events/:id/run-spark-detection", async (req, res) => {
+  const view = store.getView(req.params.id);
+  if (!view) return res.status(404).json({ error: "not found" });
+  if (!spark.isAvailable()) {
+    return res.status(500).json({
+      error:
+        "Spark detector unavailable. Add ai/scripts/spark_detect_server.py and dual-head weights.",
+    });
+  }
+  try {
+    const updated = await analyzeSparkOne(view);
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "run_spark_detection_event",
+      event_id: view.event_id,
+      detail: updated?.spark_detection.summary.peak_tier ?? "",
+    });
+    res.json(updated);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+app.post("/api/admin/run-spark-detection", (req, res) => {
+  if (sparkJob.running) {
+    return res.status(409).json({ ok: false, error: "Spark detection already running" });
+  }
+  if (!spark.isAvailable()) {
+    return res.status(500).json({
+      ok: false,
+      error:
+        "Spark detector unavailable. Add ai/scripts/spark_detect_server.py and dual-head weights.",
+    });
+  }
+
+  const reanalyze = req.body?.reanalyze === true;
+  const targets: EventView[] = [];
+  for (const view of store.allViews()) {
+    if (view.verification_status !== "unverified") continue;
+    if (!reanalyze && view.spark_detection.status === "analyzed") continue;
+    const videos = analyzableVideos(view);
+    if (!videos.left && !videos.right) continue;
+    targets.push(view);
+  }
+
+  if (targets.length === 0) {
+    return res.json({ ok: true, started: false, total: 0, message: "Nothing to analyze" });
+  }
+
+  sparkJob.running = true;
+  sparkJob.total = targets.length;
+  sparkJob.processed = 0;
+  sparkJob.lastEvent = null;
+  sparkJob.startedAt = new Date().toISOString();
+  sparkJob.finishedAt = null;
+  sparkJob.error = null;
+
+  res.json({ ok: true, started: true, total: targets.length });
+
+  void (async () => {
+    let lastError: string | null = null;
+    for (let i = 0; i < targets.length; i++) {
+      const view = targets[i];
+      try {
+        await analyzeSparkOne(view);
+      } catch (e) {
+        lastError = `${view.event_id}: ${(e as Error).message}`;
+      }
+      sparkJob.processed = i + 1;
+      sparkJob.lastEvent = view.event_id;
+    }
+    sparkJob.running = false;
+    sparkJob.finishedAt = new Date().toISOString();
+    sparkJob.error = lastError;
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "run_spark_detection",
+      detail: `analyzed ${sparkJob.processed}/${sparkJob.total} events`,
+    });
+  })();
+});
+
+app.get("/api/admin/spark-detection-status", (_req, res) => {
+  res.json({ ...sparkJob, ...spark.status() });
+});
+
+// ---------------- Batch AI detection (staged → import alarm queue) ----------------
+
+app.post("/api/admin/demo-alarm-queue", async (_req, res) => {
+  try {
+    const result = await store.configureDemoV21AlarmQueue();
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "demo_alarm_queue",
+      detail: `${result.queue_size} events: ${DEMO_ALARM_QUEUE_EVENT_IDS.join(", ")}`,
+    });
+    res.json({ ok: true, ...result, event_ids: DEMO_ALARM_QUEUE_EVENT_IDS });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e as Error).message });
+  }
+});
+
+app.post("/api/admin/clear-alarm-queue", async (_req, res) => {
+  try {
+    const result = await store.clearAlarmQueue();
+    await store.log({
+      actor: DEFAULT_REVIEWER,
+      action: "clear_alarm_queue",
+      detail: `${result.cleared} catalog row(s)`,
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e as Error).message });
+  }
+});
+
+app.post("/api/admin/batch-ai-detection", (req, res) => {
+  if (batchAiJob.running) {
+    return res.status(409).json({ ok: false, error: "Batch AI detection already running" });
+  }
+  try {
+    const limitRaw = req.body?.limit;
+    const limit =
+      typeof limitRaw === "number" && limitRaw > 0
+        ? Math.floor(limitRaw)
+        : typeof limitRaw === "string" && /^\d+$/.test(limitRaw)
+          ? parseInt(limitRaw, 10)
+          : undefined;
+    const started = startBatchAiDetection(store, {
+      runSpark: req.body?.spark !== false,
+      runEquipment: req.body?.equipment !== false,
+      runVlm: req.body?.vlm === true,
+      reanalyze: req.body?.reanalyze === true,
+      limit,
+    });
+    res.json({ ok: true, started: true, ...started });
+  } catch (e) {
+    res.status(409).json({ ok: false, error: (e as Error).message });
+  }
+});
+
+app.get("/api/admin/batch-ai-detection-status", async (_req, res) => {
+  const latest = await getLatestStagingBatch();
+  res.json({ ...batchAiJob, latest_batch_id: latest?.batch_id ?? batchAiJob.batch_id });
+});
+
+app.get("/api/admin/alarm-queue-staging/:batchId", async (req, res) => {
+  const batch = await readStagingBatch(req.params.batchId);
+  if (!batch) return res.status(404).json({ error: "batch not found" });
+  res.json(batch);
+});
+
+app.post("/api/admin/reload-ai-jsonl", (_req, res) => {
+  store.loadSparkDetections();
+  store.loadEquipmentDetections();
+  res.json({ ok: true });
+});
+
+app.patch("/api/admin/alarm-queue-staging/:batchId", async (req, res) => {
+  const selections = req.body?.selections;
+  if (!Array.isArray(selections)) {
+    return res.status(400).json({ error: "selections[] required" });
+  }
+  let batch = await readStagingBatch(req.params.batchId);
+  if (!batch) return res.status(404).json({ error: "batch not found" });
+  for (const sel of selections) {
+    if (sel?.event_id == null) continue;
+    batch =
+      (await updateStagingSelection(
+        req.params.batchId,
+        String(sel.event_id),
+        !!sel.selected,
+      )) ?? batch;
+  }
+  res.json(batch);
+});
+
+app.post("/api/admin/alarm-queue-staging/:batchId/import", async (req, res) => {
+  const mode = req.body?.mode === "replace" ? "replace" : "merge";
+  try {
+    const result = await importStagingToAlarmQueue(store, req.params.batchId, mode);
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
+// ---------------- Spark retrain schedule / manual job ----------------
+
+app.get("/api/admin/retrain-status", (_req, res) => {
+  res.json(getRetrainStatus(store.allViews()));
+});
+
+app.put("/api/admin/retrain-schedule", async (req, res) => {
+  const body = req.body ?? {};
+  const current = readRetrainSchedule();
+  const merged: RetrainSchedule = {
+    ...current,
+    ...body,
+    interval_days: body.interval_days ?? current.interval_days,
+    min_verified_labels: body.min_verified_labels ?? current.min_verified_labels,
+  };
+  if (merged.interval_days < 1 || merged.min_verified_labels < 1) {
+    return res.status(400).json({ error: "interval_days and min_verified_labels must be >= 1" });
+  }
+  await writeRetrainSchedule(merged);
+  res.json(getRetrainStatus(store.allViews()));
+});
+
+app.post("/api/admin/retrain-now", async (req, res) => {
+  try {
+    const job = await startRetrainJob({
+      smoke: req.body?.smoke === true,
+      triggeredBy: "manual",
+    });
+    res.json({ ok: true, job });
+  } catch (e) {
+    res.status(409).json({ ok: false, error: (e as Error).message });
+  }
+});
+
 app.post("/api/admin/rescan", (_req, res) => {
   const py = spawn("python3", [IMPORTER_SCRIPT], { cwd: REPO_ROOT });
   let out = "";
@@ -653,6 +1035,7 @@ app.get("/api/exports/:name", async (req, res) => {
     "human_labels.csv",
     "equipment_detections.jsonl",
     "equipment_detection_segments.csv",
+    "spark_predictions.jsonl",
   ];
   if (!valid.includes(name)) return res.status(404).json({ error: "unknown export" });
   const filter = req.query.filter as

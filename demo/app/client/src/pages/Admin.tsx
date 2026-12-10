@@ -1,7 +1,10 @@
 import {
   CloudDownloadOutlined,
+  ExperimentOutlined,
   ExportOutlined,
+  LinkOutlined,
   ReloadOutlined,
+  ThunderboltFilled,
   WarningOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
@@ -9,22 +12,44 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Col,
   Divider,
+  InputNumber,
   List,
+  Progress,
+  Radio,
   Row,
   Space,
+  Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
-import { useEffect, useState } from "react";
+import type { ColumnsType } from "antd/es/table";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   exportUrl,
   fetchActivity,
+  fetchAlarmQueueStaging,
+  fetchBatchAiStatus,
   fetchIssues,
+  fetchRetrainStatus,
+  importAlarmQueueStaging,
+  patchAlarmQueueStaging,
   rescan,
+  startBatchAiDetection,
+  runRetrainNow,
+  updateRetrainSchedule,
+  type AlarmQueueStagingBatch,
+  type AlarmQueueStagingRow,
+  type BatchAiJobStatus,
+  type RetrainSchedule,
+  type RetrainStatus,
 } from "../api";
+import { sparkTierColor } from "../constants";
 
 const EXPORTS = [
   {
@@ -58,11 +83,23 @@ const EXPORTS = [
     desc: "Raw section-insulator frame boxes plus smoothed left/right detection ranges.",
   },
   {
+    name: "spark_predictions.jsonl",
+    title: "Spark dual-head predictions (JSONL)",
+    desc: "Per-event spark tier, segments, and frame metadata from the dual-head worker.",
+  },
+  {
     name: "equipment_detection_segments.csv",
     title: "OHL detection segments (CSV)",
     desc: "Flattened event/side/start/end summary for demo review and reporting.",
   },
 ];
+
+function stagingStatusTag(status: string) {
+  if (status === "done") return <Tag color="success">done</Tag>;
+  if (status === "error") return <Tag color="error">error</Tag>;
+  if (status === "skipped") return <Tag>skipped</Tag>;
+  return <Tag color="processing">pending</Tag>;
+}
 
 export function AdminPage() {
   const { message } = App.useApp();
@@ -72,12 +109,108 @@ export function AdminPage() {
   >([]);
   const [rescanning, setRescanning] = useState(false);
 
+  const [batchClipLimit, setBatchClipLimit] = useState(200);
+  const [batchJob, setBatchJob] = useState<BatchAiJobStatus | null>(null);
+  const [staging, setStaging] = useState<AlarmQueueStagingBatch | null>(null);
+  const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
+  const [batchStarting, setBatchStarting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const batchPollRef = useRef<number | null>(null);
+
+  const [retrain, setRetrain] = useState<RetrainStatus | null>(null);
+  const [scheduleDraft, setScheduleDraft] = useState<RetrainSchedule | null>(null);
+  const [retrainBusy, setRetrainBusy] = useState(false);
+  const retrainPollRef = useRef<number | null>(null);
+
   const loadActivity = () => fetchActivity().then((r) => setActivity(r.entries));
+
+  const loadStaging = useCallback(async (batchId: string) => {
+    try {
+      setStaging(await fetchAlarmQueueStaging(batchId));
+    } catch {
+      /* batch may still be writing */
+    }
+  }, []);
+
+  const stopBatchPoll = useCallback(() => {
+    if (batchPollRef.current != null) {
+      window.clearInterval(batchPollRef.current);
+      batchPollRef.current = null;
+    }
+  }, []);
+
+  const pollBatchJob = useCallback(() => {
+    stopBatchPoll();
+    batchPollRef.current = window.setInterval(async () => {
+      try {
+        const status = await fetchBatchAiStatus();
+        setBatchJob(status);
+        if (status.batch_id) void loadStaging(status.batch_id);
+        if (!status.running) {
+          stopBatchPoll();
+          if (status.batch_id) void loadStaging(status.batch_id);
+          loadActivity();
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 2000);
+  }, [loadStaging, stopBatchPoll]);
+
+  const stopRetrainPoll = useCallback(() => {
+    if (retrainPollRef.current != null) {
+      window.clearInterval(retrainPollRef.current);
+      retrainPollRef.current = null;
+    }
+  }, []);
+
+  const pollRetrain = useCallback(() => {
+    stopRetrainPoll();
+    retrainPollRef.current = window.setInterval(async () => {
+      try {
+        const status = await fetchRetrainStatus();
+        setRetrain(status);
+        setScheduleDraft(status.schedule);
+        if (!status.job.running) {
+          stopRetrainPoll();
+          loadActivity();
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 5000);
+  }, [stopRetrainPoll, loadActivity]);
+
+  const loadRetrain = useCallback(async () => {
+    try {
+      const status = await fetchRetrainStatus();
+      setRetrain(status);
+      setScheduleDraft(status.schedule);
+      return status;
+    } catch {
+      /* server route may be unavailable during rollout */
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     fetchIssues().then((r) => setIssues(r.rows));
     loadActivity();
-  }, []);
+    fetchBatchAiStatus()
+      .then((status) => {
+        setBatchJob(status);
+        if (status.batch_id) void loadStaging(status.batch_id);
+        if (status.running) pollBatchJob();
+      })
+      .catch(() => {});
+    void loadRetrain().then((status) => {
+      if (status?.job.running) pollRetrain();
+    });
+    return () => {
+      stopBatchPoll();
+      stopRetrainPoll();
+    };
+  }, [loadRetrain, loadStaging, pollBatchJob, pollRetrain, stopBatchPoll, stopRetrainPoll]);
 
   const doRescan = async () => {
     setRescanning(true);
@@ -97,6 +230,134 @@ export function AdminPage() {
     window.open(exportUrl(name, filter), "_blank");
     setTimeout(loadActivity, 600);
   };
+
+  const runBatchAi = async () => {
+    setBatchStarting(true);
+    try {
+      const res = await startBatchAiDetection({
+        spark: true,
+        equipment: true,
+        vlm: false,
+        reanalyze: false,
+        limit: batchClipLimit > 0 ? batchClipLimit : undefined,
+      });
+      message.success(`Batch AI detection started (${res.total} catalog events)`);
+      pollBatchJob();
+      const status = await fetchBatchAiStatus();
+      setBatchJob(status);
+      if (res.batch_id) void loadStaging(res.batch_id);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "Batch AI detection failed to start");
+    } finally {
+      setBatchStarting(false);
+    }
+  };
+
+  const setRowSelection = async (rows: AlarmQueueStagingRow[], selected: boolean) => {
+    if (!staging) return;
+    const selections = rows.map((row) => ({ event_id: row.event_id, selected }));
+    try {
+      setStaging(await patchAlarmQueueStaging(staging.batch_id, selections));
+    } catch {
+      message.error("Could not update import selection");
+    }
+  };
+
+  const importStagedQueue = async () => {
+    if (!staging) return;
+    setImporting(true);
+    try {
+      const res = await importAlarmQueueStaging(staging.batch_id, importMode);
+      message.success(
+        `Imported ${res.imported_count} event(s) — alarm queue now ${res.queue_size} row(s)`,
+      );
+      setStaging(await fetchAlarmQueueStaging(staging.batch_id));
+      loadActivity();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const saveRetrainSchedule = async () => {
+    if (!scheduleDraft) return;
+    setRetrainBusy(true);
+    try {
+      setRetrain(await updateRetrainSchedule(scheduleDraft));
+      message.success("Retrain schedule saved");
+    } catch {
+      message.error("Could not save retrain schedule");
+    } finally {
+      setRetrainBusy(false);
+    }
+  };
+
+  const kickRetrain = async (smoke: boolean) => {
+    setRetrainBusy(true);
+    try {
+      await runRetrainNow({ smoke });
+      message.success(smoke ? "Smoke retrain started" : "Retrain job started");
+      pollRetrain();
+      await loadRetrain();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "Could not start retrain");
+    } finally {
+      setRetrainBusy(false);
+    }
+  };
+
+  const stagingColumns: ColumnsType<AlarmQueueStagingRow> = [
+    { title: "Event", dataIndex: "event_id", width: 90 },
+    {
+      title: "AI label",
+      dataIndex: "ai_label",
+      render: (label: string, row) => (
+        <Tag color={sparkTierColor(row.spark_peak_tier ?? label)}>{label}</Tag>
+      ),
+    },
+    {
+      title: "Conf.",
+      width: 72,
+      render: (_, row) => {
+        const conf = row.spark_peak_conf;
+        return conf == null ? "—" : `${(conf * 100).toFixed(0)}%`;
+      },
+    },
+    {
+      title: "Spark",
+      dataIndex: "spark_status",
+      width: 72,
+      render: (v: string) => stagingStatusTag(v),
+    },
+    {
+      title: "OHL",
+      dataIndex: "equipment_status",
+      width: 64,
+      render: (v: string) => stagingStatusTag(v),
+    },
+    {
+      title: "VLM",
+      dataIndex: "vlm_status",
+      width: 64,
+      render: (v: string) => stagingStatusTag(v),
+    },
+    {
+      title: "Import",
+      width: 72,
+      align: "center",
+      render: (_, row) => (
+        <Checkbox
+          checked={row.selected_for_import}
+          onChange={(e) => void setRowSelection([row], e.target.checked)}
+        />
+      ),
+    },
+  ];
+
+  const batchPercent = batchJob?.total
+    ? Math.round((batchJob.processed / batchJob.total) * 100)
+    : 0;
 
   return (
     <PageContainer
@@ -180,6 +441,290 @@ export function AdminPage() {
                 </List.Item>
               )}
             />
+          </Card>
+        </Col>
+      </Row>
+
+      <Divider />
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={14}>
+          <Card
+            size="small"
+            title={
+              <Space>
+                <ThunderboltFilled /> Batch AI detection
+              </Space>
+            }
+          >
+            <Typography.Paragraph type="secondary">
+              Runs <strong>spark dual-head</strong> (alarm tier + boxes) and <strong>OHL equipment</strong>{" "}
+              (separate YOLO — used on the verification gantt) on catalog clips. Results land in{" "}
+              <Typography.Text code>alarm_queue_staging</Typography.Text> until{" "}
+              <strong>Import to alarm queue</strong>. VLM validation stays per-event on the queue or
+              verification page.
+            </Typography.Paragraph>
+            <Space wrap style={{ marginBottom: 12 }} align="center">
+              <Typography.Text type="secondary">Clip limit</Typography.Text>
+              <InputNumber
+                min={1}
+                max={5000}
+                value={batchClipLimit}
+                onChange={(v) => {
+                  if (typeof v === "number" && v > 0) setBatchClipLimit(v);
+                }}
+                style={{ width: 100 }}
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                (catalog order; leave high for full scan)
+              </Typography.Text>
+            </Space>
+            <Button
+              type="primary"
+              loading={batchStarting || batchJob?.running}
+              disabled={batchJob?.running}
+              onClick={() => void runBatchAi()}
+            >
+              Run batch AI detection
+            </Button>
+            {batchJob && (batchJob.running || batchJob.finished_at) && (
+              <div style={{ marginTop: 12 }}>
+                <Space direction="vertical" style={{ width: "100%" }} size={4}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {batchJob.running
+                      ? `Processing ${batchJob.processed}/${batchJob.total}`
+                      : `Finished ${batchJob.processed}/${batchJob.total}`}
+                    {batchJob.current_event_id ? ` · ${batchJob.current_event_id}` : ""}
+                    {batchJob.batch_id ? ` · batch ${batchJob.batch_id}` : ""}
+                  </Typography.Text>
+                  <Progress
+                    percent={batchPercent}
+                    size="small"
+                    status={batchJob.error ? "exception" : batchJob.running ? "active" : "success"}
+                  />
+                  {batchJob.error && (
+                    <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                      {batchJob.error}
+                    </Typography.Text>
+                  )}
+                </Space>
+              </div>
+            )}
+            {staging && staging.rows.length > 0 && (
+              <>
+                <Divider style={{ margin: "12px 0" }} />
+                <Space wrap style={{ marginBottom: 8 }}>
+                  <Typography.Text strong>Staged events</Typography.Text>
+                  <Tag color={staging.status === "imported" ? "success" : "blue"}>
+                    {staging.status}
+                  </Tag>
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      void setRowSelection(
+                        staging.rows.filter((r) => r.spark_peak_tier),
+                        true,
+                      )
+                    }
+                  >
+                    Select all alerts
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => void setRowSelection(staging.rows, false)}
+                  >
+                    Select none
+                  </Button>
+                </Space>
+                <Table
+                  size="small"
+                  rowKey="event_id"
+                  dataSource={staging.rows}
+                  columns={stagingColumns}
+                  pagination={{ pageSize: 8 }}
+                  scroll={{ x: 720 }}
+                />
+                <Space wrap style={{ marginTop: 12 }}>
+                  <Radio.Group
+                    value={importMode}
+                    onChange={(e) => setImportMode(e.target.value)}
+                    optionType="button"
+                    size="small"
+                    options={[
+                      { label: "Merge queue", value: "merge" },
+                      { label: "Replace queue", value: "replace" },
+                    ]}
+                  />
+                  <Button
+                    type="primary"
+                    loading={importing}
+                    disabled={staging.status === "imported"}
+                    onClick={() => void importStagedQueue()}
+                  >
+                    Import to alarm queue
+                  </Button>
+                  <Link to="/queue">
+                    <Button size="small" icon={<LinkOutlined />}>
+                      Open alarm queue
+                    </Button>
+                  </Link>
+                </Space>
+              </>
+            )}
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={10}>
+          <Card
+            size="small"
+            title={
+              <Space>
+                <ExperimentOutlined /> AI retraining (spark dual-head)
+              </Space>
+            }
+          >
+            <Typography.Paragraph type="secondary">
+              Demonstrates the contract retraining loop: verified labels and incorrect-detection
+              flags (Verification → Label Studio) feed a manifest; this job trains a{" "}
+              <strong>candidate</strong> weight file — production weights are not swapped
+              automatically.
+            </Typography.Paragraph>
+            {retrain && (
+              <>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Readiness — labels {retrain.readiness.labelled_total}/
+                  {retrain.readiness.target_min_labels}, arc positives{" "}
+                  {retrain.readiness.positives_total}/{retrain.readiness.target_min_positives}
+                  {retrain.queued_incorrect_count > 0
+                    ? ` · ${retrain.queued_incorrect_count} incorrect queued`
+                    : ""}
+                </Typography.Text>
+                <Progress
+                  percent={Math.round(retrain.readiness.progress_labels * 100)}
+                  size="small"
+                  style={{ marginBottom: 4 }}
+                />
+                <Progress
+                  percent={Math.round(retrain.readiness.progress_positives * 100)}
+                  size="small"
+                  status="active"
+                  style={{ marginBottom: 12 }}
+                />
+              </>
+            )}
+            {scheduleDraft && (
+              <Space direction="vertical" style={{ width: "100%" }} size={8}>
+                <Space wrap>
+                  <Typography.Text>Schedule enabled</Typography.Text>
+                  <Switch
+                    checked={scheduleDraft.enabled}
+                    onChange={(enabled) =>
+                      setScheduleDraft((s) => (s ? { ...s, enabled } : s))
+                    }
+                  />
+                </Space>
+                <Space wrap>
+                  <Typography.Text>Every</Typography.Text>
+                  <InputNumber
+                    min={1}
+                    max={365}
+                    value={scheduleDraft.interval_days}
+                    onChange={(v) =>
+                      setScheduleDraft((s) =>
+                        s && typeof v === "number" ? { ...s, interval_days: v } : s,
+                      )
+                    }
+                  />
+                  <Typography.Text>days</Typography.Text>
+                  <Typography.Text>Min verified labels</Typography.Text>
+                  <InputNumber
+                    min={1}
+                    max={10000}
+                    value={scheduleDraft.min_verified_labels}
+                    onChange={(v) =>
+                      setScheduleDraft((s) =>
+                        s && typeof v === "number" ? { ...s, min_verified_labels: v } : s,
+                      )
+                    }
+                  />
+                </Space>
+                <Space wrap>
+                  <Switch
+                    checked={scheduleDraft.run_when_ready}
+                    onChange={(run_when_ready) =>
+                      setScheduleDraft((s) => (s ? { ...s, run_when_ready } : s))
+                    }
+                  />
+                  <Typography.Text type="secondary">
+                    Also run when readiness threshold met
+                  </Typography.Text>
+                </Space>
+                <Button size="small" loading={retrainBusy} onClick={() => void saveRetrainSchedule()}>
+                  Save schedule
+                </Button>
+              </Space>
+            )}
+            <Divider style={{ margin: "12px 0" }} />
+            <Space wrap>
+              <Button
+                type="primary"
+                loading={retrainBusy || retrain?.job.running}
+                disabled={retrain?.job.running}
+                onClick={() => void kickRetrain(false)}
+              >
+                Retrain AI now
+              </Button>
+              <Tooltip title="Short dry-run for demo status panel">
+                <Button
+                  loading={retrainBusy || retrain?.job.running}
+                  disabled={retrain?.job.running}
+                  onClick={() => void kickRetrain(true)}
+                >
+                  Smoke retrain (quick)
+                </Button>
+              </Tooltip>
+            </Space>
+            {retrain?.job && (
+              <Card size="small" style={{ marginTop: 12 }} type="inner">
+                <Space direction="vertical" size={4} style={{ width: "100%" }}>
+                  <Space>
+                    <Tag color={retrain.job.running ? "processing" : "default"}>
+                      {retrain.job.running ? "running" : "idle"}
+                    </Tag>
+                    {retrain.job.triggered_by && (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        via {retrain.job.triggered_by}
+                        {retrain.job.smoke ? " · smoke" : ""}
+                      </Typography.Text>
+                    )}
+                  </Space>
+                  {retrain.job.finished_at && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Last finished {new Date(retrain.job.finished_at).toLocaleString()}
+                    </Typography.Text>
+                  )}
+                  {retrain.job.error && (
+                    <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                      {retrain.job.error}
+                    </Typography.Text>
+                  )}
+                  {retrain.job.log_tail && (
+                    <Typography.Paragraph
+                      code
+                      style={{
+                        fontSize: 11,
+                        maxHeight: 120,
+                        overflow: "auto",
+                        whiteSpace: "pre-wrap",
+                        marginBottom: 0,
+                      }}
+                    >
+                      {retrain.job.log_tail}
+                    </Typography.Paragraph>
+                  )}
+                </Space>
+              </Card>
+            )}
           </Card>
         </Col>
       </Row>

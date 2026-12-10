@@ -95,6 +95,7 @@ export interface EquipmentDetectionResult {
   sides: {
     left?: {
       video: string | null;
+      annotated_video?: string | null;
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
@@ -104,6 +105,7 @@ export interface EquipmentDetectionResult {
     };
     right?: {
       video: string | null;
+      annotated_video?: string | null;
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
@@ -134,6 +136,159 @@ export interface EquipmentDetectionStatus {
   modelState: "cold" | "loading" | "ready" | "error";
   modelError: string | null;
   pending: number;
+}
+
+export interface SparkDetectionBox {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  tier: string;
+  spark_conf: number;
+  tier_conf: number;
+  xyxy_px: [number, number, number, number];
+  xywh_norm: [number, number, number, number];
+}
+
+export interface SparkFrameScore {
+  frame_index: number;
+  timestamp_ms: number;
+  spark_conf: number;
+}
+
+export interface SparkDetectionSegment {
+  side: "left" | "right";
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  frame_count: number;
+  max_spark_conf: number;
+}
+
+export interface SparkAnnotatedFrame {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  image_path: string;
+  box_count: number;
+}
+
+export interface SparkDetectionResult {
+  event_id: string;
+  status: "not_analyzed" | "analyzed" | "error";
+  model_version: string;
+  confidence_threshold?: number | null;
+  analyzed_at: string | null;
+  error: string | null;
+  sides: {
+    left?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      frame_scores: SparkFrameScore[];
+      boxes: SparkDetectionBox[];
+      segments: SparkDetectionSegment[];
+      annotated_frames?: SparkAnnotatedFrame[];
+      peak?: SparkDetectionBox | null;
+    };
+    right?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      frame_scores: SparkFrameScore[];
+      boxes: SparkDetectionBox[];
+      segments: SparkDetectionSegment[];
+      annotated_frames?: SparkAnnotatedFrame[];
+      peak?: SparkDetectionBox | null;
+    };
+  };
+  summary: {
+    detected: boolean;
+    peak_tier: string | null;
+    max_spark_conf: number;
+    peak_tier_conf?: number | null;
+    peak_timestamp_ms: number | null;
+    peak_side?: "left" | "right" | null;
+    segment_count: number;
+    box_count: number;
+    annotated_frame_count?: number;
+    suggested_fp_label?: string | null;
+  };
+}
+
+export interface BatchAiDetectionOptions {
+  spark?: boolean;
+  equipment?: boolean;
+  vlm?: boolean;
+  reanalyze?: boolean;
+  /** Cap catalog scan (newest playable events first). Omit = entire catalog. */
+  limit?: number;
+}
+
+export interface BatchAiJobStatus {
+  running: boolean;
+  batch_id: string | null;
+  total: number;
+  processed: number;
+  current_event_id: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  options?: BatchAiDetectionOptions;
+}
+
+export interface AlarmQueueStagingRow {
+  event_id: string;
+  ai_label: string;
+  spark_peak_tier: string | null;
+  spark_peak_conf: number | null;
+  ohl_class: string | null;
+  vlm_label: string | null;
+  spark_status: "pending" | "done" | "error" | "skipped";
+  equipment_status: "pending" | "done" | "error" | "skipped";
+  vlm_status: "pending" | "done" | "error" | "skipped";
+  selected_for_import: boolean;
+  error?: string | null;
+}
+
+export interface AlarmQueueStagingBatch {
+  batch_id: string;
+  status: "running" | "complete" | "imported" | "error";
+  started_at: string;
+  finished_at: string | null;
+  error: string | null;
+  options: BatchAiDetectionOptions & { source?: "catalog" };
+  total?: number;
+  processed?: number;
+  current_event_id?: string | null;
+  rows: AlarmQueueStagingRow[];
+}
+
+export interface RetrainSchedule {
+  enabled: boolean;
+  interval_days: number;
+  min_verified_labels: number;
+  run_when_ready: boolean;
+  last_scheduled_check_at: string | null;
+  next_run_at: string | null;
+}
+
+export interface RetrainJobStatus {
+  running: boolean;
+  started_at: string | null;
+  finished_at: string | null;
+  pid: number | null;
+  exit_code: number | null;
+  log_tail: string;
+  smoke: boolean;
+  triggered_by: "manual" | "schedule" | "threshold" | string;
+  error: string | null;
+}
+
+export interface RetrainStatus {
+  schedule: RetrainSchedule;
+  job: RetrainJobStatus;
+  readiness: ModelPerformance["readiness"];
+  queued_incorrect_count: number;
 }
 
 export interface UploadStagedFile {
@@ -225,6 +380,19 @@ export interface EventView {
   reviewer: string | null;
   reviewed_at: string | null;
   detection_verdict?: "correct" | "incorrect" | null;
+  detection_verdicts?: Record<
+    string,
+    {
+      detection_id: string;
+      side: "left" | "right";
+      start_ms: number;
+      end_ms: number;
+      verdict: "correct" | "incorrect";
+      reviewed_at: string;
+      ls_task_id?: number | null;
+    }
+  > | null;
+  spark_detection?: SparkDetectionResult;
   retrain?: {
     status: "queued" | "sent";
     queued_at: string;
@@ -404,33 +572,50 @@ export function login(username: string, password: string) {
 export const fetchLabelStudioProjects = () =>
   jsonFetch<LabelStudioProjectsResponse>(`${BASE}/label-studio/projects`);
 
+export interface VerdictDetectionPayload {
+  detection_id: string;
+  side: "left" | "right";
+  /** Bounds in source video time (ms). */
+  start_ms: number;
+  end_ms: number;
+}
+
 export const submitVerdict = (
   id: string,
   verdict: "correct" | "incorrect",
   reviewer: string,
-  labelStudioProjectId?: number | null,
+  detection: VerdictDetectionPayload,
+  opts?: { labelStudioProjectId?: number | null; totalAiDetections?: number },
 ) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/verdict`, {
     method: "POST",
     body: JSON.stringify({
       verdict,
       reviewer,
-      ...(labelStudioProjectId != null ? { label_studio_project_id: labelStudioProjectId } : {}),
+      detection,
+      total_ai_detections: opts?.totalAiDetections,
+      ...(opts?.labelStudioProjectId != null
+        ? { label_studio_project_id: opts.labelStudioProjectId }
+        : {}),
     }),
   });
 
-export function incorrectVerdictSuccessMessage(updated: EventView): string {
+export function verdictSuccessMessage(updated: EventView): string {
   const project = updated.retrain?.label_studio_project_title;
   if (updated.retrain?.status === "sent") {
     return project
-      ? `Marked incorrect — task added to ${project}.`
-      : "Marked incorrect — task added to Label Studio.";
+      ? `Segment saved — raw clip sent to ${project}.`
+      : "Segment saved — raw clip sent to Label Studio.";
   }
   const err = updated.retrain?.label_studio_error?.trim();
   if (err) {
-    return `Marked incorrect — retraining queue updated. Label Studio import failed: ${err}`;
+    return `Verdict saved. Label Studio import failed: ${err}`;
   }
-  return "Marked incorrect — retraining queue updated.";
+  return "Verdict saved.";
+}
+
+export function incorrectVerdictSuccessMessage(updated: EventView): string {
+  return verdictSuccessMessage(updated);
 }
 
 export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
@@ -478,9 +663,12 @@ export const runVlm = (reanalyze = false) =>
 export const fetchVlmStatus = () =>
   jsonFetch<VlmStatus>(`${BASE}/admin/vlm-status`);
 
-/** Analyze a single event with the resident AI spark detection worker; returns the updated event. */
 export const runEventVlm = (id: string) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/run-vlm`, { method: "POST" });
+
+/** Spark dual-head detection on one event; returns the updated event. */
+export const runEventSparkDetection = (id: string) =>
+  jsonFetch<EventView>(`${BASE}/events/${id}/run-spark-detection`, { method: "POST" });
 
 export const runEventEquipmentDetection = (id: string, confidenceThreshold?: number) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/run-equipment-detection`, {
@@ -510,6 +698,48 @@ export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
   }
   return res.json() as Promise<UploadBatch>;
 }
+
+export const startBatchAiDetection = (opts: BatchAiDetectionOptions = {}) =>
+  jsonFetch<{ ok: boolean; started: boolean; batch_id: string; total: number }>(
+    `${BASE}/admin/batch-ai-detection`,
+    { method: "POST", body: JSON.stringify(opts) },
+  );
+
+export const fetchBatchAiStatus = () =>
+  jsonFetch<BatchAiJobStatus>(`${BASE}/admin/batch-ai-detection-status`);
+
+export const fetchAlarmQueueStaging = (batchId: string) =>
+  jsonFetch<AlarmQueueStagingBatch>(`${BASE}/admin/alarm-queue-staging/${batchId}`);
+
+export const patchAlarmQueueStaging = (
+  batchId: string,
+  selections: Array<{ event_id: string; selected: boolean }>,
+) =>
+  jsonFetch<AlarmQueueStagingBatch>(`${BASE}/admin/alarm-queue-staging/${batchId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ selections }),
+  });
+
+export const importAlarmQueueStaging = (batchId: string, mode: "merge" | "replace") =>
+  jsonFetch<{ ok: boolean; imported_count: number; queue_size: number }>(
+    `${BASE}/admin/alarm-queue-staging/${batchId}/import`,
+    { method: "POST", body: JSON.stringify({ mode }) },
+  );
+
+export const fetchRetrainStatus = () =>
+  jsonFetch<RetrainStatus>(`${BASE}/admin/retrain-status`);
+
+export const updateRetrainSchedule = (schedule: Partial<RetrainSchedule>) =>
+  jsonFetch<RetrainStatus>(`${BASE}/admin/retrain-schedule`, {
+    method: "PUT",
+    body: JSON.stringify(schedule),
+  });
+
+export const runRetrainNow = (options?: { smoke?: boolean }) =>
+  jsonFetch<{ ok: boolean; started: boolean }>(`${BASE}/admin/retrain-now`, {
+    method: "POST",
+    body: JSON.stringify(options ?? {}),
+  });
 
 export const importDemoMedia = (payload: UploadImportRequest) =>
   jsonFetch<{ ok: boolean; imported: number; event_ids: string[] }>(

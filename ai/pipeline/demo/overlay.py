@@ -224,6 +224,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-extract-frames", action="store_true")
     p.add_argument("--no-video", action="store_true", help="Skip writing overlay MP4")
     p.add_argument(
+        "--force",
+        action="store_true",
+        help="Rewrite an existing SAMPLE_<n> directory (default: refuse if non-empty)",
+    )
+    p.add_argument(
         "--legacy-section-insulator",
         action="store_true",
         help="Use models/yolo-section-insulator/best.pt only (original 0.926 mAP50 run)",
@@ -328,8 +333,10 @@ def main(argv: list[str] | None = None) -> int:
         args.sample_index,
     )
     if args.sample_index is not None and sample_dir.exists() and any(sample_dir.iterdir()):
-        log(f"error: sample dir already exists and is non-empty: {sample_dir}")
-        return 1
+        if not args.force:
+            log(f"error: sample dir already exists and is non-empty: {sample_dir}")
+            return 1
+        shutil.rmtree(sample_dir)
     sample_dir.mkdir(parents=True, exist_ok=True)
     write_sample_meta(
         sample_dir,

@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ov.add_argument("--sample-index", type=int, default=None)
     p_ov.add_argument("--no-extract-frames", action="store_true")
     p_ov.add_argument("--no-video", action="store_true")
+    p_ov.add_argument("--force", action="store_true")
     p_ov.add_argument("--legacy-section-insulator", action="store_true")
     p_ov.add_argument("--spark-multiclass", action="store_true")
     p_ov.add_argument("--spark-dualhead", action="store_true")
@@ -146,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
                     "sample_index",
                     "no_extract_frames",
                     "no_video",
+                    "force",
                     "legacy_section_insulator",
                     "spark_multiclass",
                     "spark_dualhead",

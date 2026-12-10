@@ -8,11 +8,15 @@
     "dev:server": "tsx server/index.ts",
     "dev:client": "npm --prefix client run dev",
     "dev": "concurrently -n server,client -c blue,green \"npm run dev:server\" \"npm run dev:client\"",
+    "build": "tsc -p tsconfig.json",
     "build:client": "npm --prefix client run build",
     "start": "tsx server/index.ts",
     "start:watch": "tsx watch --clear-screen=false server/index.ts",
     "watch": "concurrently -n server,client -c blue,green \"npm run start:watch\" \"npm run build:client:watch\"",
-    "build:client:watch": "npm --prefix client run build:watch"
+    "build:client:watch": "npm --prefix client run build:watch",
+    "demo:sync-queue": "tsx scripts/sync-demo-queue.ts",
+    "demo:detect-and-queue": "bash -c 'cd ../.. && .venv-yolo/bin/python ai/scripts/detect_demo_v21_queue.py && npm run demo:sync-queue'",
+    "demo:reset-and-queue": "bash scripts/reset-demo-v21-pipeline.sh"
   },
   "dependencies": {
     "cors": "^2.8.5",

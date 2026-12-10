@@ -31,6 +31,8 @@ export const EXPORTS_DIR = path.join(CURATED_DIR, "exports");
 export const DEMO_UPLOADS_DIR = path.join(RAW_DIR, "demo_uploads");
 
 export const EVENTS_JSONL = path.join(CATALOG_DIR, "events.jsonl");
+
+export { DEMO_V21_EVENT_IDS as DEMO_ALARM_QUEUE_EVENT_IDS } from "./demoCatalog.js";
 export const MEDIA_ISSUES_CSV = path.join(CATALOG_DIR, "media_issues.csv");
 
 export const HUMAN_LABELS_JSONL = path.join(LABELS_DIR, "human_labels.jsonl");
@@ -40,8 +42,20 @@ export const ACTIVITY_LOG_JSONL = path.join(LABELS_DIR, "activity_log.jsonl");
 export const VLM_PREDICTIONS_JSONL = path.join(LABELS_DIR, "vlm_predictions.jsonl");
 export const VLM_MANIFEST_JSON = path.join(LABELS_DIR, "vlm_manifest.json");
 export const EQUIPMENT_DETECTIONS_JSONL = path.join(LABELS_DIR, "equipment_detections.jsonl");
+
+/** Min confidence passed to detect workers and used to hide sub-threshold segments in UI. */
+export const OACS_SPARK_CONF_MIN = 0.45;
+export const OACS_EQUIPMENT_CONF_MIN = 0.5;
+export const SPARK_PREDICTIONS_JSONL = path.join(LABELS_DIR, "spark_predictions.jsonl");
+export const SPARK_FRAMES_DIR = path.join(CURATED_DIR, "spark_frames");
+export const ALARM_QUEUE_STAGING_DIR = path.join(CATALOG_DIR, "alarm_queue_staging");
 export const UPLOAD_BATCHES_JSONL = path.join(LABELS_DIR, "upload_batches.jsonl");
-export const RETRAIN_BATCH_JSONL = path.join(CURATED_DIR, "retraining", "next-batch.jsonl");
+export const RETRAINING_DIR = path.join(CURATED_DIR, "retraining");
+export const RETRAIN_BATCH_JSONL = path.join(RETRAINING_DIR, "next-batch.jsonl");
+export const RETRAIN_SCHEDULE_JSON = path.join(RETRAINING_DIR, "schedule.json");
+export const RETRAIN_LAST_JOB_JSON = path.join(RETRAINING_DIR, "last-job.json");
+export const RETRAIN_LAST_JOB_LOG = path.join(RETRAINING_DIR, "last-job.log");
+export const RETRAIN_SPARK_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "retrain_spark_demo.py");
 
 export const AUTH_USER = process.env.OACS_USER ?? "oacs";
 export const AUTH_PASSWORD = process.env.OACS_PASSWORD ?? "oacs";
@@ -81,11 +95,24 @@ export const OHL_NEUTRAL_SECTION_WEIGHTS =
   process.env.OHL_NEUTRAL_SECTION_WEIGHTS ??
   path.join(REPO_ROOT, "models", "yolo-neutral-section-crop", "best.pt");
 
+// Spark dual-head detector wiring (resident stdio worker).
+export const SPARK_DETECT_PYTHON = process.env.SPARK_DETECT_PYTHON ?? OHL_DETECT_PYTHON;
+export const SPARK_DETECT_SERVER_SCRIPT = path.join(
+  REPO_ROOT,
+  "ai",
+  "scripts",
+  "spark_detect_server.py",
+);
+export const SPARK_DUALHEAD_WEIGHTS =
+  process.env.SPARK_DUALHEAD_WEIGHTS ??
+  path.join(REPO_ROOT, "ai", "models", "spark-dualhead-yolo", "v2.1", "dualhead.pt");
+
 export const PORT = Number(process.env.PORT ?? 8787);
 
 // Directories under which media files may be served (path traversal guard).
 // Media lives under data/{Overlap,Neutral Section,Section Insulator,...} as well as raw/ and curated/.
-export const SERVE_ROOTS = [DATA_DIR];
+export const DEMO_OVERLAYS_DIR = path.join(REPO_ROOT, "ai", "models", "demos");
+export const SERVE_ROOTS = [DATA_DIR, DEMO_OVERLAYS_DIR];
 
 export const HUMAN_LABELS = [
   "True Arc",

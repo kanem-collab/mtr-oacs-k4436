@@ -1,4 +1,4 @@
-export const DEFAULT_EQUIPMENT_CONF_THRESHOLD = 0.35;
+export const DEFAULT_EQUIPMENT_CONF_THRESHOLD = 0.5;
 
 const EQUIPMENT_CONF_THRESHOLD_KEY = "oacs.equipmentConfThreshold";
 

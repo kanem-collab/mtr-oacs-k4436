@@ -31,7 +31,7 @@ export function buildStats(views: EventView[]) {
     inc(byContext, v.context_label);
 
     if (modelIsArcPositive(v.model_prediction)) modelCandidatePositives++;
-    if (v.model_prediction.arc !== null) aiSparkAnalyzed++;
+    if (v.spark_detection.status === "analyzed") aiSparkAnalyzed++;
     if (v.equipment_detection.status === "analyzed") {
       equipmentAnalyzed++;
       equipmentSegments += v.equipment_detection.summary.segment_count;

@@ -23,7 +23,8 @@ export type ExportName =
   | "training_manifest.jsonl"
   | "human_labels.csv"
   | "equipment_detections.jsonl"
-  | "equipment_detection_segments.csv";
+  | "equipment_detection_segments.csv"
+  | "spark_predictions.jsonl";
 
 export interface ExportResult {
   filename: string;
@@ -49,6 +50,12 @@ export function generateExport(
         .filter((v) => v.equipment_detection.status === "analyzed")
         .map((v) => JSON.stringify(v.equipment_detection));
       return jsonl("equipment_detections.jsonl", lines);
+    }
+    case "spark_predictions.jsonl": {
+      const lines = views
+        .filter((v) => v.spark_detection.status === "analyzed")
+        .map((v) => JSON.stringify(v.spark_detection));
+      return jsonl("spark_predictions.jsonl", lines);
     }
     case "equipment_detection_segments.csv": {
       const rows: Record<string, unknown>[] = [];

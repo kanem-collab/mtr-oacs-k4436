@@ -36,15 +36,19 @@ import {
   fetchEvents,
   fetchVlmStatus,
   runEventEquipmentDetection,
+  runEventSparkDetection,
   runEventVlm,
   type EventQuery,
   type EventView,
   type VlmStatus,
 } from "../api";
 import {
+  formatQueueAiLabel,
   HUMAN_LABELS,
   MODEL_LABELS,
-  modelLabelColor,
+  NON_ALERT_AI_LABELS,
+  sparkDetectionFor,
+  sparkTierColor,
 } from "../constants";
 import {
   clampEquipmentConfThreshold,
@@ -57,7 +61,7 @@ import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 const { RangePicker } = DatePicker;
 
 interface BulkProgressState {
-  kind: "vlm" | "equipment";
+  kind: "vlm" | "equipment" | "spark";
   total: number;
   processed: number;
   ok: number;
@@ -83,7 +87,9 @@ export function AlarmQueue() {
   const [queueView, setQueueView] = useState<"all" | "non-alerts">("all");
   const [vlm, setVlm] = useState<VlmStatus | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
-  const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "delete" | null>(null);
+  const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "spark" | "delete" | null>(
+    null,
+  );
   const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null);
   const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(
     getSavedEquipmentConfThreshold,
@@ -129,8 +135,8 @@ export function AlarmQueue() {
         if (!status.running) {
           stopPolling();
           load();
-          if (status.error) message.error(`AI spark detection failed: ${status.error}`);
-          else message.success(`AI spark detection complete (${status.processed} events)`);
+          if (status.error) message.error(`AI Validation (VLM) failed: ${status.error}`);
+          else message.success(`AI Validation (VLM) complete (${status.processed} events)`);
         }
       } catch {
         /* keep polling */
@@ -168,6 +174,53 @@ export function AlarmQueue() {
     setSelectedRowKeys((keys) => keys.filter((key) => !idSet.has(String(key))));
   };
 
+  const runSelectedSparkDetection = async () => {
+    if (!selectedEventIds.length) return;
+    const ids = selectedEventIds;
+    setBulkRunning("spark");
+    setBulkProgress({
+      kind: "spark",
+      total: ids.length,
+      processed: 0,
+      ok: 0,
+      failed: 0,
+      currentId: null,
+    });
+    let ok = 0;
+    let failed = 0;
+    try {
+      for (const id of ids) {
+        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
+        try {
+          replaceEvent(await runEventSparkDetection(id));
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+        setBulkProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                processed: ok + failed,
+                ok,
+                failed,
+                currentId: ok + failed >= ids.length ? null : prev.currentId,
+              }
+            : prev,
+        );
+      }
+      if (failed) {
+        message.warning(`AI detection finished: ${ok} updated, ${failed} failed`);
+      } else {
+        message.success(`AI detection finished for ${ok} selected event(s)`);
+      }
+      setSelectedRowKeys([]);
+    } finally {
+      setBulkRunning(null);
+      setBulkProgress(null);
+    }
+  };
+
   const runSelectedVlm = async () => {
     if (!selectedEventIds.length) return;
     const ids = selectedEventIds;
@@ -203,11 +256,15 @@ export function AlarmQueue() {
             : prev,
         );
       }
-      if (failed) message.warning(`AI spark detection finished: ${ok} updated, ${failed} failed`);
-      else message.success(`AI spark detection finished for ${ok} selected event(s)`);
+      if (failed) {
+        message.warning(`AI Validation (VLM) finished: ${ok} updated, ${failed} failed`);
+      } else {
+        message.success(`AI Validation (VLM) finished for ${ok} selected event(s)`);
+      }
       setSelectedRowKeys([]);
     } finally {
       setBulkRunning(null);
+      setBulkProgress(null);
     }
   };
 
@@ -389,23 +446,41 @@ export function AlarmQueue() {
     {
       title: "Confidence",
       key: "confidence",
-      width: 110,
+      width: 100,
+      sorter: true,
       render: (_, r) => {
-        const p = r.model_prediction;
-        if (p.arc === null) return <Typography.Text type="secondary">—</Typography.Text>;
-        return <Typography.Text>{(p.confidence * 100).toFixed(0)}%</Typography.Text>;
+        const spark = sparkDetectionFor(r);
+        if (spark.status === "not_analyzed") {
+          return <Typography.Text type="secondary">—</Typography.Text>;
+        }
+        const conf =
+          spark.summary.peak_tier_conf != null
+            ? spark.summary.peak_tier_conf
+            : spark.summary.max_spark_conf;
+        if (!spark.summary.detected && spark.status === "analyzed") {
+          return <Typography.Text type="secondary">—</Typography.Text>;
+        }
+        return <Typography.Text>{(conf * 100).toFixed(0)}%</Typography.Text>;
       },
     },
     {
-      title: "Spark label",
-      key: "spark",
-      width: 140,
+      title: "AI label",
+      key: "ai_label",
+      width: 220,
       render: (_, r) => {
-        const p = r.model_prediction;
-        if (p.arc === null) return <Typography.Text type="secondary">Not analyzed</Typography.Text>;
+        const spark = sparkDetectionFor(r);
+        const label = formatQueueAiLabel(r);
+        if (spark.status === "error") {
+          return (
+            <Tooltip title={spark.error ?? "Spark detection failed"}>
+              <Tag color="error">{label}</Tag>
+            </Tooltip>
+          );
+        }
+        const tierTag = spark.summary.peak_tier ?? label;
         return (
-          <Tooltip title={p.evidence ?? undefined}>
-            <Tag color={modelLabelColor(p.label)}>{p.label}</Tag>
+          <Tooltip title={label}>
+            <Tag color={sparkTierColor(tierTag)}>{label}</Tag>
           </Tooltip>
         );
       },
@@ -511,24 +586,24 @@ export function AlarmQueue() {
                 Delete selected
               </Button>
             </Popconfirm>
-            <Tooltip title="Run AI spark detection on the selected events">
+            <Tooltip title="Run spark dual-head detection (primary alarm AI)">
+              <Button
+                icon={<ThunderboltFilled />}
+                disabled={!selectedRowKeys.length || !!bulkRunning}
+                loading={bulkRunning === "spark"}
+                onClick={runSelectedSparkDetection}
+              >
+                Run AI detection
+              </Button>
+            </Tooltip>
+            <Tooltip title="Optional MiniCPM validator — does not set queue tier">
               <Button
                 icon={<ExperimentOutlined />}
                 disabled={!selectedRowKeys.length || !!bulkRunning || vlmRunning}
                 loading={bulkRunning === "vlm"}
                 onClick={runSelectedVlm}
               >
-                Run AI spark detection
-              </Button>
-            </Tooltip>
-            <Tooltip title="Run overhead line equipment detection on the selected events">
-              <Button
-                icon={<ThunderboltFilled />}
-                disabled={!selectedRowKeys.length || !!bulkRunning}
-                loading={bulkRunning === "equipment"}
-                onClick={runSelectedEquipmentDetection}
-              >
-                Run OHL selected
+                AI Validation (VLM)
               </Button>
             </Tooltip>
           </Space>
@@ -575,13 +650,17 @@ export function AlarmQueue() {
             <Space wrap>
               {bulkProgress.kind === "vlm" ? (
                 <ExperimentOutlined style={{ color: "#1677ff" }} />
+              ) : bulkProgress.kind === "spark" ? (
+                <ThunderboltFilled style={{ color: "#fa541c" }} />
               ) : (
                 <ThunderboltFilled style={{ color: "#fa8c16" }} />
               )}
               <Typography.Text strong>
                 {bulkProgress.kind === "vlm"
-                  ? "AI spark detection"
-                  : "OHL equipment detection"}
+                  ? "AI Validation (VLM)"
+                  : bulkProgress.kind === "spark"
+                    ? "AI detection (spark dual-head)"
+                    : "OHL equipment detection"}
                 {bulkRunning === bulkProgress.kind ? " running" : " complete"}
               </Typography.Text>
               <Typography.Text type="secondary">
@@ -612,7 +691,7 @@ export function AlarmQueue() {
             <Space>
               <ExperimentOutlined style={{ color: "#1677ff" }} />
               <Typography.Text strong>
-                {vlmRunning ? "AI spark detection running" : "Last AI spark detection"}
+                {vlmRunning ? "AI Validation (VLM) running" : "Last AI Validation (VLM)"}
               </Typography.Text>
               <Typography.Text type="secondary">
                 {vlm.processed}/{vlm.total} events
@@ -651,7 +730,9 @@ export function AlarmQueue() {
               ]}
               onChange={(value: "all" | "non-alerts") => {
                 setQueueView(value);
-                patch({ prediction: value === "non-alerts" ? ["No Arc"] : undefined });
+                patch({
+                  prediction: value === "non-alerts" ? [...NON_ALERT_AI_LABELS] : undefined,
+                });
               }}
             />
           </Col>
@@ -716,7 +797,7 @@ export function AlarmQueue() {
               mode="multiple"
               allowClear
               style={{ width: "100%" }}
-              placeholder="Model prediction"
+              placeholder="AI label (spark)"
               options={MODEL_LABELS.map((c) => ({ label: c, value: c }))}
               onChange={(v) => patch({ prediction: v })}
               maxTagCount="responsive"

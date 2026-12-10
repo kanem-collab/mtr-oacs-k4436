@@ -24,8 +24,17 @@ import torch
 from ultralytics import YOLO
 
 MODEL_VERSION = "yolo-section-insulator-v1+neutral-section-crop-v1"
+DEFAULT_CONF = 0.50
+DEFAULT_NEUTRAL_CONF = 0.50
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ANNOTATED_ROOT = REPO_ROOT / "data" / "curated" / "equipment_frames"
+DEFAULT_ANNOTATED_VIDEO_ROOT = REPO_ROOT / "data" / "curated" / "detection_videos"
+
+from bake_detection_video import (  # noqa: E402
+    annotated_video_out_path,
+    clear_annotated_video,
+    rel_repo_path,
+)
 
 
 def emit(obj: dict) -> None:
@@ -284,6 +293,7 @@ def analyze_video(
     target_fps: float | None,
     device: str,
     annotated_root: Path,
+    annotated_video_root: Path,
 ) -> dict:
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
@@ -297,70 +307,100 @@ def analyze_video(
     neutral_boxes: list[dict] = []
     annotated_frames: list[dict] = []
 
+    out_mp4 = annotated_video_out_path(annotated_video_root, event_id, side, "equipment")
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    writer: cv2.VideoWriter | None = None
+    last_section: list[dict] = []
+    last_neutral: list[dict] = []
+
     idx = 0
     while True:
         ok, frame = cap.read()
         if not ok:
             break
-        if idx % stride != 0:
-            idx += 1
-            continue
         height, width = frame.shape[:2]
         timestamp_ms = int(round(idx / fps * 1000)) if fps > 0 else int(cap.get(cv2.CAP_PROP_POS_MSEC) or 0)
-        result = model.predict(frame, conf=conf, device=device, verbose=False)[0]
-        if result.boxes is not None:
-            frame_boxes: list[dict] = []
-            for box in result.boxes:
-                frame_boxes.append(box_record(side, idx, timestamp_ms, width, height, box))
-            boxes.extend(frame_boxes)
-            frame_neutral_boxes = detect_neutral_boxes(
-                neutral_model,
-                frame,
-                side,
-                idx,
-                timestamp_ms,
-                width,
-                height,
-                frame_boxes,
-                neutral_conf,
-                device,
-            )
-            neutral_boxes.extend(frame_neutral_boxes)
-            annotated_frame = save_annotated_frame(
-                frame,
-                annotated_root,
-                event_id,
-                side,
-                idx,
-                timestamp_ms,
-                frame_boxes,
-                frame_neutral_boxes,
-            )
-            if annotated_frame is not None:
-                annotated_frames.append(annotated_frame)
+        if idx % stride == 0:
+            result = model.predict(frame, conf=conf, device=device, verbose=False)[0]
+            if result.boxes is not None:
+                frame_boxes: list[dict] = []
+                for box in result.boxes:
+                    frame_boxes.append(box_record(side, idx, timestamp_ms, width, height, box))
+                boxes.extend(frame_boxes)
+                frame_neutral_boxes = detect_neutral_boxes(
+                    neutral_model,
+                    frame,
+                    side,
+                    idx,
+                    timestamp_ms,
+                    width,
+                    height,
+                    frame_boxes,
+                    neutral_conf,
+                    device,
+                )
+                neutral_boxes.extend(frame_neutral_boxes)
+                last_section = frame_boxes
+                last_neutral = frame_neutral_boxes
+                annotated_frame = save_annotated_frame(
+                    frame,
+                    annotated_root,
+                    event_id,
+                    side,
+                    idx,
+                    timestamp_ms,
+                    frame_boxes,
+                    frame_neutral_boxes,
+                )
+                if annotated_frame is not None:
+                    annotated_frames.append(annotated_frame)
+
+        display = frame.copy()
+        if last_section or last_neutral:
+            draw_boxes(display, last_section, (82, 196, 26))
+            draw_boxes(display, last_neutral, (20, 173, 250))
+        if writer is None:
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            writer = cv2.VideoWriter(str(out_mp4), fourcc, fps if fps > 0 else 25.0, (width, height))
+        writer.write(display)
         idx += 1
 
     cap.release()
+    if writer is not None:
+        writer.release()
     segments = [
-        *smooth_segments(
-            boxes,
-            side,
-            class_name="section insulator",
-            gap_fill_ms=250,
-            min_frames=2,
-            min_duration_ms=120,
-        ),
-        *smooth_segments(
-            neutral_boxes,
-            side,
-            class_name="neutral section",
-            gap_fill_ms=250,
-            min_frames=2,
-            min_duration_ms=120,
-        ),
+        *[
+            s
+            for s in smooth_segments(
+                boxes,
+                side,
+                class_name="section insulator",
+                gap_fill_ms=250,
+                min_frames=2,
+                min_duration_ms=120,
+            )
+            if float(s["max_confidence"]) >= conf
+        ],
+        *[
+            s
+            for s in smooth_segments(
+                neutral_boxes,
+                side,
+                class_name="neutral section",
+                gap_fill_ms=250,
+                min_frames=2,
+                min_duration_ms=120,
+            )
+            if float(s["max_confidence"]) >= neutral_conf
+        ],
     ]
+    annotated_video: str | None = None
+    if out_mp4.exists() and out_mp4.stat().st_size > 0:
+        annotated_video = rel_repo_path(REPO_ROOT, out_mp4)
+
     return {
         "video": str(video),
+        "annotated_video": annotated_video,
         "duration_ms": duration_ms,
         "frame_count": frame_count,
         "boxes": boxes,
@@ -407,6 +447,7 @@ def main() -> int:
     parser.add_argument("--target-fps", type=float, default=12.0)
     parser.add_argument("--device", default="0")
     parser.add_argument("--annotated-root", type=Path, default=DEFAULT_ANNOTATED_ROOT)
+    parser.add_argument("--annotated-video-root", type=Path, default=DEFAULT_ANNOTATED_VIDEO_ROOT)
     args = parser.parse_args()
 
     if not args.weights.is_file():
@@ -454,6 +495,9 @@ def main() -> int:
             annotated_root = Path(req.get("annotated_root") or args.annotated_root)
             if not annotated_root.is_absolute():
                 annotated_root = REPO_ROOT / annotated_root
+            annotated_video_root = Path(req.get("annotated_video_root") or args.annotated_video_root)
+            if not annotated_video_root.is_absolute():
+                annotated_video_root = REPO_ROOT / annotated_video_root
             clear_annotated_frames(annotated_root, event_id)
             sides: dict[str, Any] = {}
             for side in ("left", "right"):
@@ -463,6 +507,7 @@ def main() -> int:
                 vp = Path(video)
                 if not vp.exists():
                     raise FileNotFoundError(str(vp))
+                clear_annotated_video(annotated_video_root, event_id, side, "equipment")
                 sides[side] = analyze_video(
                     event_id,
                     model,
@@ -474,6 +519,7 @@ def main() -> int:
                     args.target_fps,
                     device,
                     annotated_root,
+                    annotated_video_root,
                 )
             result = make_result(event_id, sides, conf, neutral_conf)
             result["id"] = req_id

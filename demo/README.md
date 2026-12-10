@@ -30,7 +30,14 @@ docker compose down              # stop
 - `./data` is mounted read-write (labels, catalog, `.browser.mp4` copies) and `./models` read-only. Neither is baked into the image.
 - The app needs `data/curated/catalog/events.jsonl` to list any alarms; it starts with an empty queue without it.
 - The port is published on `127.0.0.1` only. `OACS_BIND=0.0.0.0` shares it on the LAN (there is no login); `OACS_PORT=8788` changes the host port.
-- CPU only: "Run AI spark detection" and "Run OHL" need the GPU / Python model environments, which are not in this image yet.
+- CPU only: spark dual-head and OHL workers need the GPU / Python model environments, which are not in this image yet.
+
+## Spark dual-head & alarm queue (operator notes)
+
+- **Alarm queue** shows all catalog events except those with `metadata.in_alarm_queue === false` (set by **Replace** import). Use **Admin → Batch AI detection**, then **Import to alarm queue** to stage scores and narrow the demo sample (staging under `data/curated/catalog/alarm_queue_staging/`; live `spark_predictions.jsonl` updates on import).
+- **Single-event spark** — Alarm Queue or Verification **Run spark detection** calls `POST /api/events/:id/run-spark-detection` and writes annotated JPGs under `data/curated/spark_frames/<event_id>/`.
+- **VLM** is **AI Validation** only (secondary); it does not set queue tier labels or draw spark boxes.
+- Spark worker env: same Python venv as OHL (`OHL_DETECT_PYTHON` / `SPARK_DETECT_SERVER_SCRIPT` in `demo/app/.env` — see `.env.example` when wired).
 
 ### Label Studio (incorrect detections)
 

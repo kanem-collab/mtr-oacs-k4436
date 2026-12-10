@@ -95,6 +95,97 @@ export interface EquipmentAnnotatedFrame {
   neutral_box_count?: number;
 }
 
+export type SparkTierName = "Normal spark" | "Spark" | "Excessive spark";
+
+export interface SparkDetectionBox {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  tier: SparkTierName | string;
+  spark_conf: number;
+  tier_conf: number;
+  xyxy_px: [number, number, number, number];
+  xywh_norm: [number, number, number, number];
+}
+
+export interface SparkFrameScore {
+  frame_index: number;
+  timestamp_ms: number;
+  spark_conf: number;
+}
+
+export interface SparkDetectionSegment {
+  side?: "left" | "right";
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  frame_count: number;
+  max_spark_conf: number;
+}
+
+export interface SparkPeakDetection {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  tier: SparkTierName | string;
+  spark_conf: number;
+  tier_conf: number;
+  xyxy_px: [number, number, number, number];
+}
+
+export interface SparkAnnotatedFrame {
+  side: "left" | "right";
+  frame_index: number;
+  timestamp_ms: number;
+  image_path: string;
+  box_count: number;
+  is_peak?: boolean;
+}
+
+export interface SparkDetectionResult {
+  event_id: string;
+  status: "not_analyzed" | "analyzed" | "error";
+  model_version: string;
+  confidence_threshold?: number | null;
+  analyzed_at: string | null;
+  error: string | null;
+  sides: {
+    left?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      frame_scores: SparkFrameScore[];
+      boxes: SparkDetectionBox[];
+      segments: SparkDetectionSegment[];
+      peak: SparkPeakDetection | null;
+      annotated_frames?: SparkAnnotatedFrame[];
+    };
+    right?: {
+      video: string | null;
+      duration_ms: number | null;
+      frame_count: number;
+      frame_scores: SparkFrameScore[];
+      boxes: SparkDetectionBox[];
+      segments: SparkDetectionSegment[];
+      boxes: SparkDetectionBox[];
+      segments: SparkDetectionSegment[];
+      peak: SparkPeakDetection | null;
+      annotated_frames?: SparkAnnotatedFrame[];
+    };
+  };
+  summary: {
+    box_count: number;
+    segment_count: number;
+    detected: boolean;
+    max_spark_conf: number;
+    peak_tier: SparkTierName | string | null;
+    peak_tier_conf?: number | null;
+    peak_timestamp_ms: number | null;
+    peak_side?: "left" | "right" | null;
+    annotated_frame_count?: number;
+  };
+}
+
 export interface EquipmentDetectionResult {
   event_id: string;
   status: "not_analyzed" | "analyzed" | "error";
@@ -106,6 +197,7 @@ export interface EquipmentDetectionResult {
   sides: {
     left?: {
       video: string | null;
+      annotated_video?: string | null;
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
@@ -115,6 +207,7 @@ export interface EquipmentDetectionResult {
     };
     right?: {
       video: string | null;
+      annotated_video?: string | null;
       duration_ms: number | null;
       frame_count: number;
       boxes: EquipmentDetectionBox[];
@@ -154,12 +247,23 @@ export interface Comment {
   created_at: string;
 }
 
+export interface DetectionVerdictEntry {
+  detection_id: string;
+  side: "left" | "right";
+  start_ms: number;
+  end_ms: number;
+  verdict: "correct" | "incorrect";
+  reviewed_at: string;
+  ls_task_id?: number | null;
+}
+
 export interface LabelState {
   human_label: string | null;
   reviewer: string | null;
   reviewed_at: string | null;
   verification_status: "unverified" | "verified";
   detection_verdict?: "correct" | "incorrect" | null;
+  detection_verdicts?: Record<string, DetectionVerdictEntry> | null;
   retrain?: {
     status: "queued" | "sent";
     queued_at: string;
@@ -172,6 +276,7 @@ export interface LabelState {
 
 export interface EventView extends CatalogRecord {
   model_prediction: ModelPrediction;
+  spark_detection: SparkDetectionResult;
   equipment_detection: EquipmentDetectionResult;
   human_label: string | null;
   arc_segments: ArcSegment[];
@@ -184,14 +289,8 @@ export interface EventView extends CatalogRecord {
   reviewer: string | null;
   reviewed_at: string | null;
   detection_verdict?: "correct" | "incorrect" | null;
-  retrain?: {
-    status: "queued" | "sent";
-    queued_at: string;
-    task_id?: number | null;
-    label_studio_project_id?: number | null;
-    label_studio_project_title?: string | null;
-    label_studio_error?: string | null;
-  } | null;
+  detection_verdicts?: Record<string, DetectionVerdictEntry> | null;
+  retrain?: LabelState["retrain"];
 }
 
 export interface ActivityEntry {

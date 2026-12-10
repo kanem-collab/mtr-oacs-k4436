@@ -1,0 +1,96 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { LABEL_STUDIO_DEFAULT_PROJECT_TITLE, LABEL_STUDIO_PROJECT_ID, LABEL_STUDIO_URL, REPO_ROOT, } from "./config.js";
+export function labelStudioPythonAvailable() {
+    const python = process.env.LABEL_STUDIO_PYTHON ??
+        path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+    const script = path.join(REPO_ROOT, "ai", "scripts", "labelstudio_import_task.py");
+    return fs.existsSync(python) && fs.existsSync(script);
+}
+export function labelStudioApiConfigured() {
+    return labelStudioPythonAvailable();
+}
+export function labelStudioImportConfigured() {
+    return labelStudioPythonAvailable();
+}
+/** @deprecated use labelStudioApiConfigured */
+export function labelStudioConfigured() {
+    return labelStudioApiConfigured();
+}
+function pickDefaultProjectId(projects) {
+    const defaultMatch = projects.find((p) => p.title.toLowerCase() === LABEL_STUDIO_DEFAULT_PROJECT_TITLE.toLowerCase());
+    let defaultId = defaultMatch?.id ?? null;
+    if (defaultId === null && LABEL_STUDIO_PROJECT_ID) {
+        const legacy = Number(LABEL_STUDIO_PROJECT_ID);
+        if (projects.some((p) => p.id === legacy))
+            defaultId = legacy;
+    }
+    if (defaultId === null && projects.length)
+        defaultId = projects[0].id;
+    return defaultId;
+}
+function listProjectsFromLocalDb() {
+    const dbPath = path.join(REPO_ROOT, "data", "labelstudio", "label_studio.sqlite3");
+    if (!fs.existsSync(dbPath))
+        return [];
+    const python = process.env.LABEL_STUDIO_PYTHON ??
+        path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+    if (!fs.existsSync(python))
+        return [];
+    const code = `
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+rows = con.execute("SELECT id, title FROM project ORDER BY title COLLATE NOCASE").fetchall()
+print(json.dumps([{"id": int(i), "title": t} for i, t in rows]))
+`;
+    const result = spawnSync(python, ["-c", code, dbPath], { encoding: "utf8" });
+    if (result.status !== 0 || !result.stdout.trim())
+        return [];
+    try {
+        return JSON.parse(result.stdout);
+    }
+    catch {
+        return [];
+    }
+}
+export async function listLabelStudioProjects() {
+    const labelStudioUrl = LABEL_STUDIO_URL.replace(/\/$/, "");
+    const projects = listProjectsFromLocalDb();
+    return {
+        configured: labelStudioPythonAvailable(),
+        import_ready: labelStudioPythonAvailable(),
+        label_studio_url: labelStudioUrl,
+        default_project_title: LABEL_STUDIO_DEFAULT_PROJECT_TITLE,
+        default_project_id: pickDefaultProjectId(projects),
+        projects,
+        error: projects.length
+            ? null
+            : labelStudioPythonAvailable()
+                ? "no projects in Label Studio DB"
+                : "Label Studio venv missing",
+    };
+}
+/** Import via Django (Label Studio 1.23 REST API rejects session/legacy tokens). */
+export async function importLabelTask(projectId, data) {
+    const python = process.env.LABEL_STUDIO_PYTHON ??
+        path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+    const script = path.join(REPO_ROOT, "ai", "scripts", "labelstudio_import_task.py");
+    if (!fs.existsSync(python) || !fs.existsSync(script)) {
+        return { taskId: null, error: "Label Studio venv or import script missing" };
+    }
+    const result = spawnSync(python, [script, "--project-id", String(projectId), "--data-json", JSON.stringify(data)], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+    const out = (result.stdout || result.stderr || "").trim();
+    if (result.status !== 0) {
+        return { taskId: null, error: out.slice(0, 500) || `import exited ${result.status}` };
+    }
+    try {
+        const body = JSON.parse(out.split("\n").pop() ?? out);
+        if (body.error)
+            return { taskId: null, error: body.error };
+        return { taskId: body.task_id ?? null, error: null };
+    }
+    catch {
+        return { taskId: null, error: out.slice(0, 500) };
+    }
+}

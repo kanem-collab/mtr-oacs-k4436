@@ -1,0 +1,1078 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import cors from "cors";
+import express from "express";
+import multer from "multer";
+import { AUTH_PASSWORD, AUTH_USER, DEMO_ALARM_QUEUE_EVENT_IDS, OACS_EQUIPMENT_CONF_MIN, OACS_MEDIA_TOKEN, OACS_SPARK_CONF_MIN, DEMO_UPLOADS_DIR, IMPORTER_SCRIPT, MEDIA_ISSUES_CSV, PORT, REPO_ROOT, SERVE_ROOTS, } from "./config.js";
+import { listLabelStudioProjects } from "./labelStudio.js";
+import { batchAiJob, getLatestStagingBatch, importStagingToAlarmQueue, readStagingBatch, startBatchAiDetection, updateStagingSelection, } from "./batchAi.js";
+import { flagIncorrectForRetrain } from "./retrain.js";
+import { getRetrainStatus, maybeRunScheduledRetrain, readRetrainSchedule, startRetrainJob, writeRetrainSchedule, } from "./retrain.js";
+import { buildModelPerformance, buildStats } from "./analytics.js";
+import { equipment } from "./equipment.js";
+import { spark } from "./spark.js";
+import { generateExport, persistExport } from "./exports.js";
+import { store } from "./store.js";
+import { buildCatalogRecords, getUploadBatch, stageUploads, } from "./uploads.js";
+import { vlm } from "./vlm.js";
+process.on("unhandledRejection", (reason) => {
+    console.error("[oacs] unhandled rejection:", reason);
+});
+process.on("uncaughtException", (err) => {
+    console.error("[oacs] uncaught exception (server stays up):", err);
+});
+store.load();
+console.log(`[oacs] loaded ${store.catalog.size} events`);
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: "2mb" }));
+const sessions = new Map();
+void maybeRunScheduledRetrain(store.allViews());
+setInterval(() => {
+    void maybeRunScheduledRetrain(store.allViews());
+}, 60 * 60 * 1000);
+app.post("/api/login", (req, res) => {
+    const { username, password } = req.body ?? {};
+    if (username !== AUTH_USER || password !== AUTH_PASSWORD) {
+        return res.status(401).json({ error: "incorrect username or password" });
+    }
+    const token = `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+    sessions.set(token, String(username));
+    res.json({ token, username: String(username) });
+});
+app.use("/api", (req, res, next) => {
+    if (req.path === "/login" || req.path === "/health")
+        return next();
+    const header = req.header("authorization") ?? "";
+    const queryToken = typeof req.query.token === "string" ? req.query.token : "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : queryToken;
+    if (req.path === "/media" && OACS_MEDIA_TOKEN && token === OACS_MEDIA_TOKEN)
+        return next();
+    const username = token ? sessions.get(token) : undefined;
+    if (!username)
+        return res.status(401).json({ error: "login required" });
+    next();
+});
+const DEFAULT_REVIEWER = "demo-user";
+const uploadTmpDir = path.join(DEMO_UPLOADS_DIR, "_tmp");
+fs.mkdirSync(uploadTmpDir, { recursive: true });
+const upload = multer({
+    storage: multer.diskStorage({
+        destination: (_req, _file, cb) => cb(null, uploadTmpDir),
+        filename: (_req, file, cb) => {
+            const safe = file.originalname.replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, "_");
+            cb(null, `${Date.now()}_${Math.random().toString(16).slice(2)}_${safe}`);
+        },
+    }),
+    limits: {
+        fileSize: 2 * 1024 * 1024 * 1024,
+        files: 80,
+    },
+});
+// ---------------- filtering ----------------
+function splitCsv(value) {
+    if (typeof value !== "string" || !value)
+        return [];
+    return value.split(",").map((s) => s.trim()).filter(Boolean);
+}
+function sparkFilterBucket(v) {
+    const s = v.spark_detection;
+    if (s.status === "not_analyzed")
+        return "Not analyzed";
+    if (s.status === "error")
+        return "Error";
+    if (!s.summary.detected)
+        return "No spark";
+    return s.summary.peak_tier ?? "Spark";
+}
+function applyFilters(views, q) {
+    const catalogMode = q.catalog;
+    const search = q.search?.toLowerCase().trim();
+    const contexts = splitCsv(q.context);
+    const status = q.status;
+    const completeness = q.completeness;
+    const ohl = q.ohl;
+    const spark = q.spark;
+    const predictions = splitCsv(q.prediction);
+    const humanLabels = splitCsv(q.human_label);
+    const hasArc = q.hasArc === "true";
+    const dateFrom = q.dateFrom;
+    const dateTo = q.dateTo;
+    return views.filter((v) => {
+        // Hide only events explicitly removed from the queue; undefined = legacy catalog (pre-staging).
+        if (catalogMode !== "all" && v.metadata.in_alarm_queue !== true)
+            return false;
+        if (search && !v.event_id.toLowerCase().includes(search))
+            return false;
+        if (contexts.length && !contexts.includes(v.context_label))
+            return false;
+        if (status === "verified" && v.verification_status !== "verified")
+            return false;
+        if (status === "unverified" && v.verification_status !== "unverified")
+            return false;
+        if (completeness === "complete" && !v.media_complete)
+            return false;
+        if (completeness === "incomplete" && v.media_complete)
+            return false;
+        if (ohl === "not_analyzed" && v.equipment_detection.status !== "not_analyzed")
+            return false;
+        if (ohl === "error" && v.equipment_detection.status !== "error")
+            return false;
+        if (ohl === "detected" &&
+            (v.equipment_detection.status !== "analyzed" || !v.equipment_detection.summary.detected)) {
+            return false;
+        }
+        if (ohl === "none" &&
+            (v.equipment_detection.status !== "analyzed" || v.equipment_detection.summary.detected)) {
+            return false;
+        }
+        if (spark === "not_analyzed" && v.spark_detection.status !== "not_analyzed")
+            return false;
+        if (spark === "error" && v.spark_detection.status !== "error")
+            return false;
+        if (spark === "detected" &&
+            (v.spark_detection.status !== "analyzed" || !v.spark_detection.summary.detected)) {
+            return false;
+        }
+        if (spark === "none" &&
+            (v.spark_detection.status !== "analyzed" || v.spark_detection.summary.detected)) {
+            return false;
+        }
+        if (predictions.length && !predictions.includes(sparkFilterBucket(v)))
+            return false;
+        if (humanLabels.length && (!v.human_label || !humanLabels.includes(v.human_label))) {
+            return false;
+        }
+        if (hasArc && v.arc_segments.length === 0)
+            return false;
+        if (dateFrom && (!v.event_date || v.event_date < dateFrom))
+            return false;
+        if (dateTo && (!v.event_date || v.event_date > dateTo))
+            return false;
+        return true;
+    });
+}
+function queueSortValue(view, sortField) {
+    if (sortField === "spark_peak_conf") {
+        return view.spark_detection.summary.max_spark_conf;
+    }
+    if (sortField === "spark_tier") {
+        return view.spark_detection.summary.peak_tier ?? "";
+    }
+    if (sortField === "event_date" || sortField === "sort_key") {
+        const uploadRank = view.source_group === "demo_upload" ? "1" : "0";
+        return `${uploadRank}_${view[sortField] ?? ""}`;
+    }
+    return view[sortField];
+}
+// ---------------- routes ----------------
+app.get("/api/health", (_req, res) => {
+    res.json({ ok: true, events: store.catalog.size });
+});
+app.get("/api/events", (req, res) => {
+    let views = applyFilters(store.allViews(), req.query);
+    const sortField = req.query.sortField || "sort_key";
+    const sortOrder = req.query.sortOrder === "ascend" ? 1 : -1;
+    views.sort((a, b) => {
+        const av = queueSortValue(a, sortField);
+        const bv = queueSortValue(b, sortField);
+        if (av === bv)
+            return 0;
+        if (av === null || av === undefined)
+            return 1;
+        if (bv === null || bv === undefined)
+            return -1;
+        return av < bv ? -sortOrder : sortOrder;
+    });
+    const page = Math.max(1, Number(req.query.page ?? 1));
+    const pageSize = Math.min(200, Math.max(1, Number(req.query.pageSize ?? 20)));
+    const total = views.length;
+    const start = (page - 1) * pageSize;
+    const items = views.slice(start, start + pageSize);
+    res.json({ total, page, pageSize, items });
+});
+app.get("/api/events/:id", (req, res) => {
+    const view = store.getView(req.params.id);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    res.json(view);
+});
+app.delete("/api/events/:id", async (req, res) => {
+    const deleted = await store.deleteEvent(req.params.id, DEFAULT_REVIEWER);
+    if (!deleted)
+        return res.status(404).json({ error: "not found" });
+    res.json({ ok: true, event_id: req.params.id });
+});
+app.get("/api/label-studio/projects", async (_req, res) => {
+    res.json(await listLabelStudioProjects());
+});
+app.post("/api/events/:id/verdict", async (req, res) => {
+    const verdict = req.body?.verdict;
+    if (verdict !== "correct" && verdict !== "incorrect") {
+        return res.status(400).json({ error: "verdict must be correct or incorrect" });
+    }
+    const reviewer = String(req.body?.reviewer || DEFAULT_REVIEWER);
+    const existing = store.getView(req.params.id);
+    if (!existing)
+        return res.status(404).json({ error: "not found" });
+    let labelStudioProjectId = null;
+    let labelStudioProjectTitle = null;
+    if (verdict === "incorrect") {
+        const catalog = await listLabelStudioProjects();
+        const rawId = req.body?.label_studio_project_id;
+        if (rawId !== undefined && rawId !== null && rawId !== "") {
+            const id = Number(rawId);
+            const match = catalog.projects.find((p) => p.id === id);
+            if (match) {
+                labelStudioProjectId = match.id;
+                labelStudioProjectTitle = match.title;
+            }
+        }
+        if (labelStudioProjectId === null && catalog.default_project_id !== null) {
+            labelStudioProjectId = catalog.default_project_id;
+            labelStudioProjectTitle =
+                catalog.projects.find((p) => p.id === catalog.default_project_id)?.title ??
+                    catalog.default_project_title;
+        }
+    }
+    const retrain = verdict === "incorrect"
+        ? await flagIncorrectForRetrain(existing, reviewer, labelStudioProjectId, labelStudioProjectTitle)
+        : null;
+    const view = await store.recordVerdict(req.params.id, verdict, reviewer, retrain);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    res.json(view);
+});
+app.put("/api/events/:id/label", async (req, res) => {
+    const { human_label, reviewer } = req.body ?? {};
+    const view = await store.setLabel(req.params.id, human_label ?? null, reviewer || DEFAULT_REVIEWER);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    res.json(view);
+});
+app.put("/api/events/:id/segments", async (req, res) => {
+    const { segments, reviewer } = req.body ?? {};
+    if (!Array.isArray(segments)) {
+        return res.status(400).json({ error: "segments must be an array" });
+    }
+    const view = await store.setSegments(req.params.id, segments, reviewer || DEFAULT_REVIEWER);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    res.json(view);
+});
+app.post("/api/events/:id/comments", async (req, res) => {
+    const { text, author } = req.body ?? {};
+    if (!text || !String(text).trim()) {
+        return res.status(400).json({ error: "text required" });
+    }
+    const view = await store.addComment(req.params.id, author || DEFAULT_REVIEWER, String(text).trim());
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    res.json(view);
+});
+app.get("/api/stats", (_req, res) => {
+    res.json(buildStats(store.allViews()));
+});
+app.get("/api/model-performance", (_req, res) => {
+    res.json(buildModelPerformance(store.allViews()));
+});
+app.get("/api/issues", (_req, res) => {
+    if (!fs.existsSync(MEDIA_ISSUES_CSV))
+        return res.json({ csv: "", rows: [] });
+    const csv = fs.readFileSync(MEDIA_ISSUES_CSV, "utf-8");
+    const [header, ...lines] = csv.trim().split("\n");
+    const cols = header.split(",");
+    const rows = lines.filter(Boolean).map((line, i) => {
+        const cells = line.split(",");
+        const obj = { key: String(i) };
+        cols.forEach((c, idx) => (obj[c] = cells[idx] ?? ""));
+        return obj;
+    });
+    res.json({ rows });
+});
+app.get("/api/activity", (_req, res) => {
+    res.json({ entries: [...store.activity].reverse().slice(0, 500) });
+});
+// ---------------- demo media uploads ----------------
+app.post("/api/uploads/demo-media", upload.array("media"), async (req, res) => {
+    const files = (req.files ?? []);
+    if (!files.length)
+        return res.status(400).json({ error: "No media files uploaded" });
+    try {
+        const batch = await stageUploads(files);
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "stage_upload",
+            detail: `${batch.files.length} file(s) in ${batch.batch_id}`,
+        });
+        res.json(batch);
+    }
+    catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+app.post("/api/uploads/demo-media/import", async (req, res) => {
+    const { batch_id, groups } = req.body ?? {};
+    if (!batch_id || !Array.isArray(groups)) {
+        return res.status(400).json({ error: "batch_id and groups[] are required" });
+    }
+    const batch = getUploadBatch(batch_id);
+    if (!batch)
+        return res.status(404).json({ error: "upload batch not found" });
+    const records = buildCatalogRecords(batch, groups);
+    if (!records.length)
+        return res.status(400).json({ error: "No importable groups" });
+    const duplicates = records.filter((r) => store.catalog.has(r.event_id)).map((r) => r.event_id);
+    if (duplicates.length) {
+        return res.status(409).json({ error: `Duplicate event id(s): ${duplicates.join(", ")}` });
+    }
+    await store.addCatalogRecords(records);
+    await store.log({
+        actor: DEFAULT_REVIEWER,
+        action: "import_upload",
+        detail: `${records.length} event(s) from ${batch_id}`,
+    });
+    res.json({ ok: true, imported: records.length, event_ids: records.map((r) => r.event_id) });
+});
+const vlmJob = {
+    running: false,
+    total: 0,
+    processed: 0,
+    lastEvent: null,
+    startedAt: null,
+    finishedAt: null,
+    error: null,
+};
+/** Pick the playable clip to feed the model (prefer right, fall back to left). */
+function analyzableClip(view) {
+    if (!view)
+        return null;
+    const right = view.assets.right_mp4;
+    if (right.exists && !right.is_zero_byte && view.right_mp4)
+        return view.right_mp4;
+    const left = view.assets.left_mp4;
+    if (left.exists && !left.is_zero_byte && view.left_mp4)
+        return view.left_mp4;
+    return null;
+}
+function analyzableVideos(view) {
+    const videos = {};
+    if (!view)
+        return videos;
+    if (view.assets.left_mp4.exists && !view.assets.left_mp4.is_zero_byte && view.left_mp4) {
+        videos.left = path.resolve(REPO_ROOT, view.left_mp4);
+    }
+    if (view.assets.right_mp4.exists && !view.assets.right_mp4.is_zero_byte && view.right_mp4) {
+        videos.right = path.resolve(REPO_ROOT, view.right_mp4);
+    }
+    return videos;
+}
+function confidenceThresholdFromBody(body) {
+    const raw = body?.confidenceThreshold ??
+        body?.conf;
+    if (raw === undefined || raw === null || raw === "")
+        return undefined;
+    const value = Number(raw);
+    if (!Number.isFinite(value))
+        return undefined;
+    return Math.max(0.01, Math.min(0.99, value));
+}
+// Analyze a single event through the resident worker and persist the result.
+async function analyzeOne(view) {
+    const videos = analyzableVideos(view);
+    if (!videos.left && !videos.right)
+        throw new Error("No playable media to analyze");
+    const pred = await vlm.analyzeEvent(view.event_id, videos);
+    const { event_id: _e, ...modelPrediction } = pred;
+    return store.upsertPrediction(view.event_id, modelPrediction);
+}
+function repoRelMedia(absOrRel) {
+    const abs = path.isAbsolute(absOrRel) ? absOrRel : path.resolve(REPO_ROOT, absOrRel);
+    return path.relative(REPO_ROOT, abs).split(path.sep).join("/");
+}
+function equipmentBakeBaseVideos(view) {
+    const out = {};
+    for (const side of ["left", "right"]) {
+        const rel = view.equipment_detection.sides[side]?.annotated_video;
+        if (rel)
+            out[side] = path.resolve(REPO_ROOT, rel);
+    }
+    return out;
+}
+function relativizeSparkSide(view, side, block) {
+    return {
+        ...block,
+        video: side === "left" ? view.left_mp4 : view.right_mp4,
+        annotated_video: block.annotated_video ? repoRelMedia(block.annotated_video) : block.annotated_video,
+        annotated_frames: block.annotated_frames?.map((f) => ({
+            ...f,
+            image_path: repoRelMedia(f.image_path),
+        })),
+    };
+}
+async function analyzeSparkOne(view) {
+    const videos = analyzableVideos(view);
+    if (!videos.left && !videos.right)
+        throw new Error("No playable media to analyze");
+    const raw = await spark.analyze(view.event_id, videos, {
+        confidenceThreshold: undefined,
+        bakeBaseVideos: equipmentBakeBaseVideos(view),
+    });
+    const relResult = {
+        ...raw,
+        event_id: view.event_id,
+        sides: {
+            left: raw.sides.left ? relativizeSparkSide(view, "left", raw.sides.left) : undefined,
+            right: raw.sides.right ? relativizeSparkSide(view, "right", raw.sides.right) : undefined,
+        },
+    };
+    return store.upsertSparkDetection(view.event_id, relResult);
+}
+async function analyzeEquipmentOne(view, options = {}) {
+    const videos = analyzableVideos(view);
+    if (!videos.left && !videos.right)
+        throw new Error("No playable media to analyze");
+    const result = await equipment.analyze(view.event_id, videos, options);
+    const relResult = {
+        ...result,
+        sides: {
+            left: result.sides.left
+                ? {
+                    ...result.sides.left,
+                    video: view.left_mp4,
+                    annotated_video: result.sides.left.annotated_video
+                        ? repoRelMedia(result.sides.left.annotated_video)
+                        : result.sides.left.annotated_video,
+                }
+                : undefined,
+            right: result.sides.right
+                ? {
+                    ...result.sides.right,
+                    video: view.right_mp4,
+                    annotated_video: result.sides.right.annotated_video
+                        ? repoRelMedia(result.sides.right.annotated_video)
+                        : result.sides.right.annotated_video,
+                }
+                : undefined,
+        },
+    };
+    return store.upsertEquipmentDetection(view.event_id, relResult);
+}
+// Run the VLM on a single event (from the verification page).
+app.post("/api/events/:id/run-vlm", async (req, res) => {
+    const view = store.getView(req.params.id);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    if (!vlm.isAvailable()) {
+        return res.status(500).json({
+            error: "VLM worker unavailable. Run ai/scripts/setup_arc_vlm.sh first.",
+        });
+    }
+    try {
+        const updated = await analyzeOne(view);
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "run_vlm_event",
+            event_id: view.event_id,
+            detail: updated?.model_prediction.label ?? "",
+        });
+        res.json(updated);
+    }
+    catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+// Run the VLM across all unverified events (background, reuses the worker).
+app.post("/api/admin/run-vlm", (req, res) => {
+    if (vlmJob.running) {
+        return res.status(409).json({ ok: false, error: "VLM analysis already running" });
+    }
+    if (!vlm.isAvailable()) {
+        return res.status(500).json({
+            ok: false,
+            error: "VLM worker unavailable. Run ai/scripts/setup_arc_vlm.sh first.",
+        });
+    }
+    // Only unverified events with a playable clip; reanalyze=true also re-runs
+    // events that already have a prediction.
+    const reanalyze = req.body?.reanalyze === true;
+    const targets = [];
+    for (const view of store.allViews()) {
+        if (view.verification_status !== "unverified")
+            continue;
+        if (!reanalyze && view.model_prediction.arc !== null)
+            continue;
+        if (!analyzableVideos(view).left && !analyzableVideos(view).right)
+            continue;
+        targets.push(view);
+    }
+    if (targets.length === 0) {
+        return res.json({ ok: true, started: false, total: 0, message: "Nothing to analyze" });
+    }
+    vlmJob.running = true;
+    vlmJob.total = targets.length;
+    vlmJob.processed = 0;
+    vlmJob.lastEvent = null;
+    vlmJob.startedAt = new Date().toISOString();
+    vlmJob.finishedAt = null;
+    vlmJob.error = null;
+    // Respond immediately; process in the background through the resident worker.
+    res.json({ ok: true, started: true, total: targets.length });
+    void (async () => {
+        let lastError = null;
+        for (let i = 0; i < targets.length; i++) {
+            const view = targets[i];
+            try {
+                await analyzeOne(view);
+            }
+            catch (e) {
+                lastError = `${view.event_id}: ${e.message}`;
+            }
+            vlmJob.processed = i + 1;
+            vlmJob.lastEvent = view.event_id;
+        }
+        vlmJob.running = false;
+        vlmJob.finishedAt = new Date().toISOString();
+        vlmJob.error = lastError;
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "run_vlm",
+            detail: `analyzed ${vlmJob.processed}/${vlmJob.total} events`,
+        });
+    })();
+});
+app.get("/api/admin/vlm-status", (_req, res) => {
+    res.json({ ...vlmJob, ...vlm.status() });
+});
+const equipmentJob = {
+    running: false,
+    total: 0,
+    processed: 0,
+    lastEvent: null,
+    startedAt: null,
+    finishedAt: null,
+    error: null,
+};
+app.post("/api/events/:id/run-equipment-detection", async (req, res) => {
+    const view = store.getView(req.params.id);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    if (!equipment.isAvailable()) {
+        return res.status(500).json({
+            error: "OHL detector unavailable. Run ai/scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
+        });
+    }
+    try {
+        const confidenceThreshold = confidenceThresholdFromBody(req.body);
+        const updated = await analyzeEquipmentOne(view, { confidenceThreshold });
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "run_equipment_detection_event",
+            event_id: view.event_id,
+            detail: `${updated?.equipment_detection.summary.segment_count ?? 0} segment(s)` +
+                (confidenceThreshold !== undefined
+                    ? ` @ conf ${Math.round(confidenceThreshold * 100)}%`
+                    : ""),
+        });
+        res.json(updated);
+    }
+    catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+app.post("/api/admin/run-equipment-detection", (req, res) => {
+    if (equipmentJob.running) {
+        return res.status(409).json({ ok: false, error: "Equipment detection already running" });
+    }
+    if (!equipment.isAvailable()) {
+        return res.status(500).json({
+            ok: false,
+            error: "OHL detector unavailable. Run ai/scripts/setup_yolo.sh and make sure section/neutral YOLO weights exist.",
+        });
+    }
+    const reanalyze = req.body?.reanalyze === true;
+    const confidenceThreshold = confidenceThresholdFromBody(req.body);
+    const targets = [];
+    for (const view of store.allViews()) {
+        if (!reanalyze && view.equipment_detection.status === "analyzed")
+            continue;
+        const videos = analyzableVideos(view);
+        if (!videos.left && !videos.right)
+            continue;
+        targets.push(view);
+    }
+    if (targets.length === 0) {
+        return res.json({ ok: true, started: false, total: 0, message: "Nothing to analyze" });
+    }
+    equipmentJob.running = true;
+    equipmentJob.total = targets.length;
+    equipmentJob.processed = 0;
+    equipmentJob.lastEvent = null;
+    equipmentJob.startedAt = new Date().toISOString();
+    equipmentJob.finishedAt = null;
+    equipmentJob.error = null;
+    res.json({ ok: true, started: true, total: targets.length });
+    void (async () => {
+        let lastError = null;
+        for (let i = 0; i < targets.length; i++) {
+            const view = targets[i];
+            try {
+                await analyzeEquipmentOne(view, { confidenceThreshold });
+            }
+            catch (e) {
+                lastError = `${view.event_id}: ${e.message}`;
+            }
+            equipmentJob.processed = i + 1;
+            equipmentJob.lastEvent = view.event_id;
+        }
+        equipmentJob.running = false;
+        equipmentJob.finishedAt = new Date().toISOString();
+        equipmentJob.error = lastError;
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "run_equipment_detection",
+            detail: `analyzed ${equipmentJob.processed}/${equipmentJob.total} events`,
+        });
+    })();
+});
+app.get("/api/admin/equipment-detection-status", (_req, res) => {
+    res.json({ ...equipmentJob, ...equipment.status() });
+});
+const sparkJob = {
+    running: false,
+    total: 0,
+    processed: 0,
+    lastEvent: null,
+    startedAt: null,
+    finishedAt: null,
+    error: null,
+};
+app.post("/api/events/:id/run-spark-detection", async (req, res) => {
+    const view = store.getView(req.params.id);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    if (!spark.isAvailable()) {
+        return res.status(500).json({
+            error: "Spark detector unavailable. Add ai/scripts/spark_detect_server.py and dual-head weights.",
+        });
+    }
+    try {
+        const updated = await analyzeSparkOne(view);
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "run_spark_detection_event",
+            event_id: view.event_id,
+            detail: updated?.spark_detection.summary.peak_tier ?? "",
+        });
+        res.json(updated);
+    }
+    catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+app.post("/api/admin/run-spark-detection", (req, res) => {
+    if (sparkJob.running) {
+        return res.status(409).json({ ok: false, error: "Spark detection already running" });
+    }
+    if (!spark.isAvailable()) {
+        return res.status(500).json({
+            ok: false,
+            error: "Spark detector unavailable. Add ai/scripts/spark_detect_server.py and dual-head weights.",
+        });
+    }
+    const reanalyze = req.body?.reanalyze === true;
+    const targets = [];
+    for (const view of store.allViews()) {
+        if (view.verification_status !== "unverified")
+            continue;
+        if (!reanalyze && view.spark_detection.status === "analyzed")
+            continue;
+        const videos = analyzableVideos(view);
+        if (!videos.left && !videos.right)
+            continue;
+        targets.push(view);
+    }
+    if (targets.length === 0) {
+        return res.json({ ok: true, started: false, total: 0, message: "Nothing to analyze" });
+    }
+    sparkJob.running = true;
+    sparkJob.total = targets.length;
+    sparkJob.processed = 0;
+    sparkJob.lastEvent = null;
+    sparkJob.startedAt = new Date().toISOString();
+    sparkJob.finishedAt = null;
+    sparkJob.error = null;
+    res.json({ ok: true, started: true, total: targets.length });
+    void (async () => {
+        let lastError = null;
+        for (let i = 0; i < targets.length; i++) {
+            const view = targets[i];
+            try {
+                await analyzeSparkOne(view);
+            }
+            catch (e) {
+                lastError = `${view.event_id}: ${e.message}`;
+            }
+            sparkJob.processed = i + 1;
+            sparkJob.lastEvent = view.event_id;
+        }
+        sparkJob.running = false;
+        sparkJob.finishedAt = new Date().toISOString();
+        sparkJob.error = lastError;
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "run_spark_detection",
+            detail: `analyzed ${sparkJob.processed}/${sparkJob.total} events`,
+        });
+    })();
+});
+app.get("/api/admin/spark-detection-status", (_req, res) => {
+    res.json({ ...sparkJob, ...spark.status() });
+});
+// ---------------- Batch AI detection (staged → import alarm queue) ----------------
+app.post("/api/admin/demo-alarm-queue", async (_req, res) => {
+    try {
+        const result = await store.configureDemoV21AlarmQueue();
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "demo_alarm_queue",
+            detail: `${result.queue_size} events: ${DEMO_ALARM_QUEUE_EVENT_IDS.join(", ")}`,
+        });
+        res.json({ ok: true, ...result, event_ids: DEMO_ALARM_QUEUE_EVENT_IDS });
+    }
+    catch (e) {
+        res.status(500).json({ ok: false, error: e.message });
+    }
+});
+app.post("/api/admin/clear-alarm-queue", async (_req, res) => {
+    try {
+        const result = await store.clearAlarmQueue();
+        await store.log({
+            actor: DEFAULT_REVIEWER,
+            action: "clear_alarm_queue",
+            detail: `${result.cleared} catalog row(s)`,
+        });
+        res.json({ ok: true, ...result });
+    }
+    catch (e) {
+        res.status(500).json({ ok: false, error: e.message });
+    }
+});
+app.post("/api/admin/batch-ai-detection", (req, res) => {
+    if (batchAiJob.running) {
+        return res.status(409).json({ ok: false, error: "Batch AI detection already running" });
+    }
+    try {
+        const limitRaw = req.body?.limit;
+        const limit = typeof limitRaw === "number" && limitRaw > 0
+            ? Math.floor(limitRaw)
+            : typeof limitRaw === "string" && /^\d+$/.test(limitRaw)
+                ? parseInt(limitRaw, 10)
+                : undefined;
+        const started = startBatchAiDetection(store, {
+            runSpark: req.body?.spark !== false,
+            runEquipment: req.body?.equipment !== false,
+            runVlm: req.body?.vlm === true,
+            reanalyze: req.body?.reanalyze === true,
+            limit,
+        });
+        res.json({ ok: true, started: true, ...started });
+    }
+    catch (e) {
+        res.status(409).json({ ok: false, error: e.message });
+    }
+});
+app.get("/api/admin/batch-ai-detection-status", async (_req, res) => {
+    const latest = await getLatestStagingBatch();
+    res.json({ ...batchAiJob, latest_batch_id: latest?.batch_id ?? batchAiJob.batch_id });
+});
+app.get("/api/admin/alarm-queue-staging/:batchId", async (req, res) => {
+    const batch = await readStagingBatch(req.params.batchId);
+    if (!batch)
+        return res.status(404).json({ error: "batch not found" });
+    res.json(batch);
+});
+app.patch("/api/admin/alarm-queue-staging/:batchId", async (req, res) => {
+    const selections = req.body?.selections;
+    if (!Array.isArray(selections)) {
+        return res.status(400).json({ error: "selections[] required" });
+    }
+    let batch = await readStagingBatch(req.params.batchId);
+    if (!batch)
+        return res.status(404).json({ error: "batch not found" });
+    for (const sel of selections) {
+        if (sel?.event_id == null)
+            continue;
+        batch =
+            (await updateStagingSelection(req.params.batchId, String(sel.event_id), !!sel.selected)) ?? batch;
+    }
+    res.json(batch);
+});
+app.post("/api/admin/alarm-queue-staging/:batchId/import", async (req, res) => {
+    const mode = req.body?.mode === "replace" ? "replace" : "merge";
+    try {
+        const result = await importStagingToAlarmQueue(store, req.params.batchId, mode);
+        res.json({ ok: true, ...result });
+    }
+    catch (e) {
+        res.status(400).json({ error: e.message });
+    }
+});
+// ---------------- Spark retrain schedule / manual job ----------------
+app.get("/api/admin/retrain-status", (_req, res) => {
+    res.json(getRetrainStatus(store.allViews()));
+});
+app.put("/api/admin/retrain-schedule", async (req, res) => {
+    const body = req.body ?? {};
+    const current = readRetrainSchedule();
+    const merged = {
+        ...current,
+        ...body,
+        interval_days: body.interval_days ?? current.interval_days,
+        min_verified_labels: body.min_verified_labels ?? current.min_verified_labels,
+    };
+    if (merged.interval_days < 1 || merged.min_verified_labels < 1) {
+        return res.status(400).json({ error: "interval_days and min_verified_labels must be >= 1" });
+    }
+    await writeRetrainSchedule(merged);
+    res.json(getRetrainStatus(store.allViews()));
+});
+app.post("/api/admin/retrain-now", async (req, res) => {
+    try {
+        const job = await startRetrainJob({
+            smoke: req.body?.smoke === true,
+            triggeredBy: "manual",
+        });
+        res.json({ ok: true, job });
+    }
+    catch (e) {
+        res.status(409).json({ ok: false, error: e.message });
+    }
+});
+app.post("/api/admin/rescan", (_req, res) => {
+    const py = spawn("python3", [IMPORTER_SCRIPT], { cwd: REPO_ROOT });
+    let out = "";
+    let err = "";
+    py.stdout.on("data", (d) => (out += d.toString()));
+    py.stderr.on("data", (d) => (err += d.toString()));
+    py.on("close", async (code) => {
+        if (code === 0) {
+            store.load();
+            await store.log({ actor: DEFAULT_REVIEWER, action: "rescan", detail: out.trim() });
+            res.json({ ok: true, output: out.trim(), events: store.catalog.size });
+        }
+        else {
+            res.status(500).json({ ok: false, output: out.trim(), error: err.trim() });
+        }
+    });
+    py.on("error", (e) => res.status(500).json({ ok: false, error: String(e) }));
+});
+app.get("/api/exports/:name", async (req, res) => {
+    const name = req.params.name;
+    const valid = [
+        "arc_segments.jsonl",
+        "true_arc_clips.csv",
+        "training_manifest.jsonl",
+        "human_labels.csv",
+        "equipment_detections.jsonl",
+        "equipment_detection_segments.csv",
+        "spark_predictions.jsonl",
+    ];
+    if (!valid.includes(name))
+        return res.status(404).json({ error: "unknown export" });
+    const filter = req.query.filter;
+    const result = generateExport(name, store.allViews(), filter);
+    await persistExport(result);
+    await store.log({ actor: DEFAULT_REVIEWER, action: "export", detail: name });
+    res.setHeader("Content-Type", result.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    res.send(result.body);
+});
+app.get("/api/events/:id/equipment-detections/export", async (req, res) => {
+    const view = store.getView(req.params.id);
+    if (!view)
+        return res.status(404).json({ error: "not found" });
+    const body = JSON.stringify(view.equipment_detection, null, 2) + "\n";
+    await store.log({
+        actor: DEFAULT_REVIEWER,
+        action: "export_equipment_detection",
+        event_id: view.event_id,
+    });
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Content-Disposition", `attachment; filename="${view.event_id}_equipment_detections.json"`);
+    res.send(body);
+});
+// ---------------- media streaming (range requests) ----------------
+const MIME = {
+    ".mp4": "video/mp4",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+};
+function resolveSafe(relPath) {
+    const abs = path.resolve(REPO_ROOT, relPath);
+    const ok = SERVE_ROOTS.some((root) => abs === root || abs.startsWith(root + path.sep));
+    if (!ok)
+        return null;
+    return abs;
+}
+const browserSidecarJobs = new Map();
+function browserSidecarPath(abs) {
+    if (path.extname(abs).toLowerCase() !== ".mp4")
+        return null;
+    const parsed = path.parse(abs);
+    if (parsed.name.endsWith(".browser"))
+        return null;
+    return path.join(parsed.dir, `${parsed.name}.browser${parsed.ext}`);
+}
+function isUsableFile(abs) {
+    return fs.existsSync(abs) && fs.statSync(abs).isFile() && fs.statSync(abs).size > 0;
+}
+function runMediaTool(command, args) {
+    return new Promise((resolve) => {
+        const child = spawn(command, args, { cwd: REPO_ROOT });
+        let stderr = "";
+        child.stderr?.on("data", (chunk) => {
+            stderr = (stderr + chunk.toString()).slice(-4000);
+        });
+        child.on("error", (err) => {
+            resolve({ code: -1, stderr: String(err) });
+        });
+        child.on("close", (code) => {
+            resolve({ code, stderr });
+        });
+    });
+}
+async function validateBrowserSidecar(abs) {
+    if (!isUsableFile(abs))
+        return false;
+    const probe = await runMediaTool("ffprobe", [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=duration",
+        "-of",
+        "json",
+        abs,
+    ]);
+    return probe.code === 0;
+}
+async function createBrowserSidecar(source, sidecar) {
+    const tmp = `${sidecar}.${process.pid}.${Date.now()}.tmp.mp4`;
+    await fs.promises.rm(tmp, { force: true }).catch(() => { });
+    const transcode = await runMediaTool("ffmpeg", [
+        "-y",
+        "-v",
+        "error",
+        "-fflags",
+        "+genpts",
+        "-err_detect",
+        "ignore_err",
+        "-i",
+        source,
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "-vsync",
+        "cfr",
+        tmp,
+    ]);
+    if (!(await validateBrowserSidecar(tmp))) {
+        await fs.promises.rm(tmp, { force: true }).catch(() => { });
+        console.warn(`[media] failed to normalize ${path.relative(REPO_ROOT, source)}: ${transcode.stderr.trim()}`);
+        return null;
+    }
+    await fs.promises.rename(tmp, sidecar);
+    if (transcode.code !== 0) {
+        console.warn(`[media] normalized ${path.relative(REPO_ROOT, source)} despite ffmpeg warnings: ${transcode.stderr.trim()}`);
+    }
+    return sidecar;
+}
+async function browserSafeMediaPath(abs) {
+    const sidecar = browserSidecarPath(abs);
+    if (!sidecar)
+        return abs;
+    if (isUsableFile(sidecar))
+        return sidecar;
+    const existingJob = browserSidecarJobs.get(abs);
+    if (existingJob)
+        return (await existingJob) ?? abs;
+    const job = createBrowserSidecar(abs, sidecar).finally(() => {
+        browserSidecarJobs.delete(abs);
+    });
+    browserSidecarJobs.set(abs, job);
+    return (await job) ?? abs;
+}
+app.get("/api/media", async (req, res) => {
+    const rel = req.query.path;
+    if (!rel)
+        return res.status(400).send("path required");
+    const originalAbs = resolveSafe(rel);
+    if (!originalAbs || !fs.existsSync(originalAbs) || !fs.statSync(originalAbs).isFile()) {
+        return res.status(404).send("not found");
+    }
+    if (fs.statSync(originalAbs).size === 0)
+        return res.status(409).send("zero-byte file");
+    let abs = originalAbs;
+    try {
+        abs = await browserSafeMediaPath(originalAbs);
+    }
+    catch (err) {
+        console.warn(`[media] normalization error for ${path.relative(REPO_ROOT, originalAbs)}: ${err.message}`);
+    }
+    const stat = fs.statSync(abs);
+    if (stat.size === 0)
+        return res.status(409).send("zero-byte file");
+    const ext = path.extname(abs).toLowerCase();
+    const contentType = MIME[ext] ?? "application/octet-stream";
+    const range = req.headers.range;
+    if (range) {
+        const match = /bytes=(\d*)-(\d*)/.exec(range);
+        let start = match && match[1] ? parseInt(match[1], 10) : 0;
+        let end = match && match[2] ? parseInt(match[2], 10) : stat.size - 1;
+        if (isNaN(start))
+            start = 0;
+        if (isNaN(end) || end >= stat.size)
+            end = stat.size - 1;
+        if (start > end || start >= stat.size) {
+            res.status(416).setHeader("Content-Range", `bytes */${stat.size}`);
+            return res.end();
+        }
+        res.status(206);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${stat.size}`);
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Length", end - start + 1);
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Cache-Control", "no-store");
+        fs.createReadStream(abs, { start, end }).pipe(res);
+    }
+    else {
+        res.setHeader("Content-Length", stat.size);
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Cache-Control", "no-store");
+        fs.createReadStream(abs).pipe(res);
+    }
+});
+// ---------------- static client (production build) ----------------
+const clientDist = path.join(REPO_ROOT, "demo", "app", "client", "dist");
+if (fs.existsSync(clientDist)) {
+    app.use(express.static(clientDist));
+    app.get(/^(?!\/api).*/, (_req, res) => {
+        res.sendFile(path.join(clientDist, "index.html"));
+    });
+}
+app.listen(PORT, () => {
+    console.log(`[oacs] API listening on http://localhost:${PORT}`);
+});
