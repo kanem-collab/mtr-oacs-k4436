@@ -36,6 +36,12 @@ debug_frames/
 !docs/ai/taxonomy/**/*.jpg
 !docs/ai/taxonomy/**/*.jpeg
 
+# Appendix B render/validate tooling (local)
+documentation/ai/prd/scripts/
+
+# Temporary architecture description drafts
+documentation/_temp-oacs-ad-42010.md
+
 # OS / editor
 .DS_Store
 .idea/
