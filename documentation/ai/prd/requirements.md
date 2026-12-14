@@ -22,12 +22,12 @@ Contract wording for these clauses is in **Appendix B**.
 | Item | Deliverable                      | Summary                                                                                                                                                                                                                                                                                                                                                                                                               | Contract clauses (PS)                                                                                                                                                                                        |
 | ---- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 2.1  | AI backend                       | 1. Provide a FastAPI control plane and Docker orchestration for machine learning operations toward the main OACS backend. 2. Cover data ingest and clip availability, production inference and scoring, and production model monitoring. 3. Cover pipeline job orchestration and containerized portable hosting. 4. Expose platform API integration for machine learning fields, job metadata, and processed outputs. | §3.2.1.d.2–3; §3.3.19.1; §3.3.19.3; §3.3.19.4; §3.3.19.d §3.3.19.5.1.1; §3.3.19.5.2; §3.3.19.5.3; §3.3.19.5.6.1 §4.1.8.3; §4.2.1.4; §4.3.2.3.2–3 §4.3.2.7–4.3.2.9; §4.3.1 §4.5.3–4.5.10; §5.4.1 §5.5.4; §5.8 |
-| 2.2  | Training and retraining pipeline | 1. Deliver an end-to-end flow from tagging and labelling through dataset preparation. 2. Implement processing and training inside containers, including feature engineering and distributed processing. 3. Define model registry semantics and training artefacts promoted by the AI backend orchestration layer.                                                                                                     | §3.3.19.3; §3.3.19.d §3.2.1.d; §4.5.3–4.5.6; §4.5.4 §4.5.8.2–4.5.8.3; §5.4.1                                                                                                                                 |
-| 2.3  | Model architecture               | 1. Specify neural families (YOLO11n spark and equipment detectors, ViViT-B clip classifiers) per modality and line. 2. Publish taxonomy v0 class lists and overhead line naming rules. 3. Meet contract evaluation gates and Model Verification Record requirements.                                                                                                                                                  | §3.3.19.3; §4.4 §4.4.1–4.4.3 §5.5.3–5.5.6; §5.5.5                                                                                                                                                            |
+| 2.2  | Training and retraining pipeline | 1. Deliver an end-to-end flow from tagging and labelling through dataset preparation. 2. Implement processing and training inside containers, including feature engineering and distributed processing. 3. Define model registry semantics and training artefacts promoted through item **2.1.4**.                                                                                                     | §3.3.19.3; §3.3.19.d §3.2.1.d; §4.5.3–4.5.6; §4.5.4 §4.5.8.2–4.5.8.3; §5.4.1                                                                                                                                 |
+| 2.3  | Model architecture               | 1. Specify YOLO11n frame models and ViViT-B clip classifiers per modality and line, with successor architectures subject to MTR change control. 2. Publish the ten identified and ten false-positive class names and overhead line equipment naming rules, subject to MTR approval of the production list. 3. Meet PS evaluation rules and Model Verification Record requirements.                                                                                                                                                  | §3.3.19.3; §4.4 §4.4.1–4.4.3 §5.5.3–5.5.6; §5.5.5                                                                                                                                                            |
 
 ### 2.1 AI backend
 
-The AI backend shall use **FastAPI** as the HTTP Application Programming Interface (API) control plane for machine learning operations, including a **job scheduler** that enqueues recurring and on-demand work. It shall integrate with the main OACS backend for alarm and clip references, machine learning suggestions, job status, and orchestration callbacks. Inference, training, monitoring, and batch workloads shall run in **Docker** containers with pinned dependencies so the system adheres to cloud-agnostic design and may migrate between hosting environments without vendor lock-in.
+The AI backend shall use **FastAPI** as the HTTP Application Programming Interface (API) control plane for machine learning operations, including a **job scheduler** that enqueues recurring and on-demand work. It shall integrate with the main OACS backend for alarm and clip references, machine learning suggestions, job status, and job-completion callbacks. Inference, training, monitoring, and batch workloads shall run in **Docker** containers with pinned dependencies so the system adheres to cloud-agnostic design and may migrate between agreed hosting environments.
 
 [PS §4.1.8.3; §5.8.1–5.8.5]
 
@@ -40,11 +40,11 @@ The AI backend shall use **FastAPI** as the HTTP Application Programming Interfa
 | 2.1.5 | Containerized execution and portable hosting | 1. Run inference, monitoring, processing, and training workloads in Docker images with pinned dependencies. 2. Execute on agreed local or on-premises hosts under cloud-agnostic design. 3. Supply portable execution environments for pipeline and training workloads per the agreed hosting model. 4. Migrate to Engineer-confirmed on-premises servers when requested.                                                                                                                                                                                                                                         | §4.1.8.3 §4.5.3.1; §4.5.5.1 §5.8.1–5.8.5                                                                                                 |
 | 2.1.6 | OACS platform API integration                | 1. Expose HTTP APIs toward the main backend for machine learning module outputs, including suggestions that support acknowledge-and-verify workflows for continuous training. 2. Accept alarm and clip references and return training and inference job metadata and deployment status. 3. Provide predefined dataset field combinations with retrieve-create-update-delete semantics per the Engineer-approved methodology. 4. Use secure communication between the AI backend and the main backend per the Engineer-approved methodology and protocol. 5. Protect exposed endpoints from abusive call patterns. | §3.2.1.d.3; §3.3.19.4 §4.3.1; §4.3.2.7–4.3.2.9 §4.2.1.4.2.2; §4.2.1.4.2.4 §4.2.1.4.4.1                                                   |
 
-PS §4.5.11 records that OPMS alarm data may be shared with external stakeholders for research and that third parties may host their own machine learning endpoints. That sharing arrangement is programme context recorded verbatim in **Appendix B**; items **2.1.1**–**2.1.6** above scope the AI backend deliverables.
+PS §4.5.11 records that OPMS alarm data may be shared with external stakeholders for research and that third parties may host their own machine learning endpoints. Appendix B records that sharing arrangement verbatim; items **2.1.1**–**2.1.6** above describe the AI backend.
 
 #### 2.1.0 Application Programming Interface conventions
 
-The artificial intelligence backend exposes Hypertext Transfer Protocol (HTTP) resources under a versioned prefix agreed with the Engineer, defaulting to `/api/v1/ml` on the machine learning service host. The main Overhead Line Alarm Classification System (OACS) application server calls these resources with a service credential; end users authenticate only to the main backend, which enforces role-based access before proxying machine learning requests. Request and response bodies use JavaScript Object Notation (JSON). Timestamps are in Coordinated Universal Time (UTC) with ISO-8601 formatting. Unless noted, list endpoints support `limit`, `offset`, and approved filter parameters matching the Particular Specification (PS) field combinations [PS §4.3.2.7].
+The artificial intelligence backend exposes Hypertext Transfer Protocol (HTTP) resources under a versioned prefix agreed with the Engineer, defaulting to `/api/v1/ml` on the machine learning service host. The main Overhead Line Alarm Classification System (OACS) application server calls these resources with a service credential; end users authenticate to the main backend, which enforces role-based access before proxying machine learning requests. Request and response bodies use JavaScript Object Notation (JSON). Timestamps are in Coordinated Universal Time (UTC). List endpoints support `limit`, `offset`, and approved filter parameters matching the Particular Specification (PS) field combinations [PS §4.3.2.7].
 
 | Concern | Implementation |
 | -------- | ---------------- |
@@ -59,20 +59,15 @@ The artificial intelligence backend exposes Hypertext Transfer Protocol (HTTP) r
 
 This section covers OPMS-to-storage export of alarm rows and five-second high-definition clips, pre-processing of those clips, and readiness checks before daily batch scoring. The main OACS database holds canonical alarms; the artificial intelligence backend tracks export and pre-process progress per calendar `date` and `line` (Tuen Ma Line = `TML`, Tung Chung Line = `TCL`). [PS §4.3.2.3.2; §4.3.2.3.3; §4.5.8.1; §4.5.9.1]
 
-**Achievement approach**
+**Implementation**
 
-- The **job scheduler** (item **2.1.4**) enqueues an **OPMS clip export** Docker worker for each (`date`, `line`). The worker copies alarm fields and five-second high-definition clip files from the on-premise OPMS source into contract storage (portable layout per the agreed no-Amazon Web Services delivery deviation).
-- The control plane stores one **OPMS clip export** row per (`date`, `line`): `clip_minimum` (default `800`), `clip_count_on_disk`, `export_finished_at`, `preprocess_finished_at`, `clip_storage_uri`, `status` (`exporting`  `preprocessing`  `clips_ready`  `batch_scoring_queued`  `failed`).
+- The **job scheduler** (item **2.1.4**) enqueues an **OPMS clip export** Docker worker for each (`date`, `line`). The worker copies alarm fields and five-second high-definition clip files from the on-premise OPMS source into contract storage (portable layout per the agreed on-premises Docker delivery deviation).
+- The control plane stores one **OPMS clip export** row per (`date`, `line`): `clip_minimum` (default `800`), `clip_count_on_disk`, `export_finished_at`, `preprocess_finished_at`, `clip_storage_uri`, `status` (`exporting` \| `preprocessing` \| `clips_ready` \| `batch_scoring_queued` \| `failed`).
 - A **clip pre-processing** Docker job (item **2.1.4**) normalises container format, frame rate, and directory layout on the landed files.
 - When `clip_count_on_disk >= clip_minimum` and local time is on or after 01:00 on the calendar day after `date`, status becomes `clips_ready` and the scheduler enqueues the **daily batch scoring** job (item **2.1.2**) for the same (`date`, `line`).
-
-**Application Programming Interface**
-
-The PS clauses in the table above require **automatic OPMS export** (§4.3.2.3.2), the **data connection** until clips land (§4.3.2.3.3), **pre-processing** (§4.5.8.1), and the **daily clip count and 01:00 cut-off** (§4.5.9.1). They do not name HTTP paths, `POST` versus `PATCH`, or a separate “queue batch scoring” call—those are scheduler and worker behaviour inside the AI backend.
-
-What the PS does require for integration: the machine learning pipeline interfaces with the OACS API (§3.2.1.d.3); API data uses Engineer-approved field combinations (§4.3.2.7); and the platform supports retrieve-create-update-delete over the approved protocol (§4.3.2.8). Exact routes are fixed at design approval (**2.1.6**).
-
-If the main backend or operations tooling needs visibility, expose **read** access to export state for each (`date`, `line`): `clip_count_on_disk`, `clip_minimum`, `export_finished_at`, `preprocess_finished_at`, `clip_storage_uri`, `status`. Worker progress updates stay inside the control plane unless the Engineer asks for them on the OACS API surface.
+- Contract PS clauses §4.3.2.3.2–3.3, §4.5.8.1, and §4.5.9.1 map to **job scheduler** and **Docker worker** behaviour inside the AI backend (export, connection until clips land, pre-processing, **800** clips and **01:00** readiness, then batch scoring).
+- OACS API integration for ingest metadata follows §3.2.1.d.3, §4.3.2.7, and §4.3.2.8 at design approval (**2.1.6**).
+- Operations **read** model for export state per (`date`, `line`): `clip_count_on_disk`, `clip_minimum`, `export_finished_at`, `preprocess_finished_at`, `clip_storage_uri`, `status` (control plane by default; Engineer may mirror selected fields on the main OACS API).
 
 ---
 
@@ -80,7 +75,7 @@ If the main backend or operations tooling needs visibility, expose **read** acce
 
 This section covers **daily batch scoring** over landed OPMS clips and **on-demand scoring** on operator-selected alarms, using separate visible-light and infrared model packages, and returning **suggestions** to the main backend. [PS §3.3.19.3; §4.2.1.4.3–4.2.1.4.4.1.6; §4.5.7; §4.5.9.2; §5.5.4]
 
-**Achievement approach**
+**Implementation**
 
 - **Daily batch scoring:** For an OPMS clip export in `clips_ready`, scoring workers read each five-second high-definition clip (all frames or the agreed sampling rate) and emit one machine learning **suggestion** per OPMS alarm.
 - **On-demand scoring:** The main backend passes a list of `alarm_id` values after MMI selection.
@@ -100,15 +95,15 @@ This section covers **daily batch scoring** over landed OPMS clips and **on-dema
 | `POST` | `/api/v1/ml/inference/predict` | Synchronous single-clip or small-batch predict against the production endpoint (`clip_uri`, `modality`, `alarm_id`). |
 | `GET` | `/api/v1/ml/suggestions` | Query suggestions by `alarm_id`, `inference_job_id`, or time range for the main backend to persist. |
 
-**Suggestion object (representative fields):** `alarm_id`, `modality` (`visible_light`  `infrared`), `predicted_class`, `confidence`, `model_version`, `full_clip_scored` (boolean), `artifact_uris` (annotated frames optional), `scored_at`.
+**Suggestion object (example fields):** `alarm_id`, `modality` (`visible_light` \| `infrared`), `predicted_class`, `confidence`, `model_version`, `full_clip_scored` (boolean), `artifact_uris` (annotated frames optional), `scored_at`.
 
 ---
 
 #### 2.1.3 Production model monitoring
 
-This section covers continuous quality checks on the production model endpoint, scheduled drift and job-health workers, and publication of metrics and chart-ready datasets for the main backend and MMI. [PS §3.3.19.5.1.1; §3.3.19.5.2; §4.5.10; §4.5.10.7]
+This section covers continuous quality checks on the production model endpoint, scheduled drift and job-health workers, and publication of metrics and reports for the main backend and MMI. [PS §3.3.19.5.1.1; §3.3.19.5.2; §4.5.10; §4.5.10.7]
 
-**Achievement approach**
+**Implementation**
 
 - A lightweight process on the production endpoint records latency, errors, and live model quality on that endpoint.
 - The job scheduler enqueues drift Docker workers that compare live suggestion distributions to baselines (missing fields, outliers, feature shift).
@@ -132,13 +127,13 @@ This section covers continuous quality checks on the production model endpoint, 
 
 This section covers the job scheduler, processing and training jobs, the model registry, deployment promotion, MLOps history, and retrain from verified labels in the main OACS database. [PS §3.2.1.d.2; §3.3.19.1; §3.3.19.d; §4.2.1.4.1–4.2.1.4.2.3; §4.5.3–4.5.6; §4.5.4; §4.5.8.4; §5.4.1; §5.4.1.2–5.4.1.4]
 
-**Achievement approach**
+**Implementation**
 
 - The **job scheduler** runs inside the FastAPI control plane (or a sibling scheduler container in the same stack). It stores Engineer-approved timers for OPMS clip export, daily batch scoring, drift checks, verified-label retrain, and job-health polling, and enqueues the matching Docker workers.
 - The FastAPI service persists job metadata in a dedicated MLOps store (relational or document, Engineer-approved) while containers run the training pipeline entrypoints for processing, training, evaluation, and model registry writes.
 - **Processing jobs** run feature engineering, validation, and optional Apache Spark steps from pipeline specs.
 - **Training jobs** take dataset configuration from the main backend (classes, splits, modality) and expose training id, duration, and status to the MMI.
-- **Model registry** stores versioned weights with approval state; promotion switches the production endpoint only after approval rules pass.
+- **Model registry** stores versioned weights with approval state; promotion switches the production endpoint after approval rules pass.
 - **Retrain** timers pull Engineer-verified alarm labels from the main backend and start training jobs on the agreed cadence.
 - Job history links each training run to manually labelled and inference-labelled alarms.
 
@@ -162,12 +157,12 @@ This section covers the job scheduler, processing and training jobs, the model r
 
 This section covers Docker images and on-premises execution for inference, monitoring, processing, and training. [PS §4.1.8.3; §4.5.3.1; §4.5.5.1; §5.8.1–5.8.5]
 
-**Achievement approach**
+**Implementation**
 
-- Each workload type has a versioned container image (inference, training, processing, monitoring) built from continuous integration with immutable tags, separate from the model registry of trained weights in item **2.1.4**.
+- Each workload type has a versioned container image (inference, training, processing, monitoring) built from continuous integration with immutable tags; trained weights register through the model registry in item **2.1.4**.
 - The control plane mounts read-only model weights, scratch space, and read-only `clip_storage_uri` from the OPMS clip export row for that (`date`, `line`).
-- Python workloads execute on local workstations for development and on on-premises hosts for production, avoiding proprietary managed machine learning platforms in the delivered system.
-- When the Engineer confirms on-premises migration, the same images deploy to the specified hardware appendix without source changes [PS §5.8.5].
+- Python workloads execute on local workstations for development and on on-premises hosts for production under the agreed Docker delivery model.
+- When the Engineer confirms on-premises migration, the same images deploy to the specified hardware appendix with unchanged application source [PS §5.8.5].
 
 **Application Programming Interface**
 
@@ -177,20 +172,20 @@ This section covers Docker images and on-premises execution for inference, monit
 | `GET` | `/api/v1/ml/ready` | Readiness including connectivity to job runner, registry, and storage. |
 | `GET` | `/api/v1/ml/runtime/images` | List pinned image digests per workload role for audit. |
 
-Operational deployment (Kubernetes, Docker Compose, or Engineer-specified orchestrator) is documented in the delivery runbook; the contract clauses require containerization rather than a specific orchestrator brand.
+Operational deployment (Kubernetes, Docker Compose, or an Engineer-specified orchestrator) is documented in the delivery runbook alongside the container images above.
 
 ---
 
 #### 2.1.6 OACS platform Application Programming Interface integration
 
-This section covers how the main backend calls the APIs in **2.1.1**–**2.1.5**: operators use only the main backend and MMI; the main backend holds retrieve-create-update-delete access to machine learning fields and job metadata. [PS §3.2.1.d.3; §3.3.19.4; §4.3.2.7–4.3.2.9; §4.2.1.4.2.2; §4.2.1.4.2.4; §4.2.1.4.4.1]
+This section covers how the main backend calls the APIs in **2.1.1**–**2.1.5**: operators use the main backend and MMI; the main backend holds retrieve-create-update-delete access to machine learning fields and job metadata. [PS §3.2.1.d.3; §3.3.19.4; §4.3.2.7–4.3.2.9; §4.2.1.4.2.2; §4.2.1.4.2.4; §4.2.1.4.4.1]
 
-**Achievement approach**
+**Implementation**
 
 - The main OACS application server maps MMI actions to the machine learning paths in items **2.1.2**–**2.1.4** and persists suggestions, labels, and job rows in the primary application database.
 - Field combinations exposed to integrators follow the Engineer-approved data dictionary (alarm identifiers, clip uniform resource identifiers, suggestion payloads, training job attributes).
 - Acknowledge-and-verify workflows in the MMI update verified labels in the main database; the main backend notifies the artificial intelligence backend through retrain triggers and dataset export endpoints described in item **2.1.4** [PS §3.3.19.4.1–4.2].
-- External stakeholder processed-data consumers continue to use the main OACS API module; the artificial intelligence backend supplies machine learning-enriched fields through the main backend’s aggregation layer where required [PS §1.5(b); §4.3.2.6–8].
+- External stakeholder processed-data consumers use the main OACS API module; machine learning-enriched fields reach them through the main backend where required [PS §1.5(b); §4.3.2.6–8].
 
 **Application Programming Interface**
 
@@ -201,7 +196,7 @@ The resources in items **2.1.1**–**2.1.5** constitute the integration contract
 - **Update:** `PATCH` or `PUT` on job rows and approval status where applicable.
 - **Delete:** `DELETE` on cancellable jobs still in `queued` state (soft-delete with audit retained).
 
-**Webhook (callback) optional pattern:** `POST` from the artificial intelligence backend to a main-backend URL registered at deploy time (`job_id`, `status`, `completed_at`, `result_uri`) so the application server updates MMI-visible state without polling.
+**Webhook (callback) optional pattern:** `POST` from the artificial intelligence backend to a main-backend URL registered at deploy time (`job_id`, `status`, `completed_at`, `result_uri`) so the application server receives push updates for MMI-visible job state.
 
 ---
 
@@ -221,90 +216,84 @@ The training and retraining pipeline deliverable comprises Python entrypoints, c
 
 This section covers tagging, labelling, curated dataset manifests, and the feedback path from Man Machine Interface (MMI) confirmations into training data. [PS §3.3.19.3; §3.3.19.3.1–3; §4.5.8.1; §5.4.1.2.1–2]
 
-**Achievement approach**
+**Implementation**
 
 - Tagging and labelling cover visible-light and infrared clips for at least two trained model families, with up to ten electric-arc and overhead line equipment classes and up to ten false-positive classes, each class reaching up to two thousand samples where the PS requires volume.
-- Label Studio, or an Engineer-approved equivalent, hosts projects for bounding boxes, spark-tier crops, timeline arc spans, and false-positive clip classes. The artificial intelligence backend may send model predictions as pre-labels; only human-verified exports enter curated training manifests.
+- Label Studio, or an Engineer-approved equivalent, hosts projects for bounding boxes, spark-tier crops, timeline arc spans, and false-positive clip classes. The artificial intelligence backend may send model predictions as pre-labels; human-verified exports enter curated training manifests.
 - Curated dataset manifests record human labels, arc segment timing, and labelling-platform exports. The training pipeline consumes those manifests for dataset preparation and training runs.
 - Video pre-processing in the pipeline normalises clips before labelling where the Engineer requires consistent frame rate, container format, and contact-region crops.
 - MMI acknowledge-and-verify actions update verified labels in the main OACS database; the main backend exports those records for retrain jobs described in item **2.2.3** and orchestrated in item **2.1.4**.
-
-**Application Programming Interface**
-
-Labelling platforms integrate through Engineer-approved import and export flows. Training datasets are not exposed as a separate public HTTP surface; the main backend and item **2.1.4** training job APIs carry dataset identifiers agreed at design approval.
+- Labelling platforms integrate through Engineer-approved import and export flows into curated manifests on contract storage.
+- The main backend registers each curated dataset under a design-approved **`dataset_id`**; training runs start when the main backend calls **`POST /api/v1/ml/training/jobs`** in item **2.1.4** with that id (see item **2.1.4**).
 
 #### 2.2.2 Pre-processing, processing, and training execution
 
 This section covers containerised pipeline execution from dataset validation through model training, including the Python language environment, optional notebooks, and distributed processing. [PS §3.2.1.d; §3.3.19.d; §3.3.19.5.6.1–2; §4.5.3.1–5; §4.5.4; §4.5.5.1; §4.5.8.2–3; §5.4.1.3]
 
-**Achievement approach**
+**Implementation**
 
 - The training pipeline ships as a Python package with command-line entrypoints for dataset export, training, and evaluation agreed with the Engineer at design approval.
 - Processing containers run data validation, feature engineering, model evaluation, and interpretation steps defined in versioned pipeline specifications, using customised images and prebuilt images that include Apache Spark when distributed steps are enabled.
 - Feature engineering applies image padding, image augmentation, and condition-targeted augmentation so models generalise across glare, lighting, and adverse scenes named in the PS and in Appendix H reference frames.
 - Training containers build dockerised graphs defined in item **2.3** separately for visible-light and infrared footage and separately for Tuen Ma Line and Tung Chung Line fine-tunes where the PS requires line-specific models.
-- The same entrypoints run on local workstations for development and on on-premises graphics processing unit hosts for production training, consistent with the agreed no-Amazon Web Services delivery deviation and cloud-agnostic container design.
-- Notebooks attach to the training environment where the Engineer allows experiment work without bypassing model registry promotion gates in item **2.1.4**.
+- The same entrypoints run on local workstations for development and on on-premises graphics processing unit hosts for production training, consistent with the agreed on-premises Docker delivery deviation and cloud-agnostic container design.
+- Notebooks attach to the training environment where the Engineer allows experiment work; promotion still follows model registry gates in item **2.1.4**.
 - Pipeline execution records step inputs, outputs, and cache keys so repeated runs reproduce prior training conditions.
-
-**Application Programming Interface**
-
-Processing and training are started through the artificial intelligence backend paths in item **2.1.4** (`/api/v1/ml/processing/jobs`, `/api/v1/ml/training/jobs`). The pipeline itself does not define operator-facing routes.
+- Processing and training jobs are created through item **2.1.4** (`POST /api/v1/ml/processing/jobs`, `POST /api/v1/ml/training/jobs`).
 
 #### 2.2.3 Model registry artefacts and promotion inputs
 
 This section covers training outputs written into the **model registry** in item **2.1.4**: versioned weight files on an Engineer-approved on-disk layout, plus approval metadata, model package groups, and promotion pointers the artificial intelligence backend exposes to the main backend. [PS §4.5.6.1–3; §4.5.8.4; §5.4.1.2–4]
 
-**Achievement approach**
+**Implementation**
 
 - Each completed training run writes versioned weight files, metric summaries, confusion inputs, and evaluation plots into that on-disk layout and registers the version through item **2.1.4**.
 - Model package groups retain concurrent versions per model role until promotion selects a single production pointer per endpoint variant.
 - Continuous integration pipelines attach approval metadata and automated checks before the promotion API in item **2.1.4** accepts a candidate version.
-- Automatic retrain consumes verified alarm labels exported from the main backend on the schedule agreed with the Engineer, matching continuous training obligations without duplicating label authority outside the OACS database.
-
-**Application Programming Interface**
-
-Model registry reads and promotion requests use item **2.1.4** (`GET /api/v1/ml/models`, `POST /api/v1/ml/models/{model_version_id}/promote`, retrain schedules and triggers). No additional HTTP surface is required beyond that integration layer.
+- Automatic retrain consumes verified alarm labels exported from the main backend on the schedule agreed with the Engineer; the main OACS database remains the label authority.
+- Registry listing, promotion, and retrain triggers use the HTTP resources in item **2.1.4** (`GET /api/v1/ml/models`, `POST /api/v1/ml/models/{model_version_id}/promote`, retrain schedules and triggers).
 
 ---
 
 ### 2.3 Model architecture
 
-The model architecture deliverable is a **set of specialised neural checkpoints** (frame detectors and clip video classifiers) plus **deterministic post-processors** on their outputs. It matches the integrated demonstration weights and training recipes. The Particular Specification requires **at least two trained models** — one for visible-light footage and one for infrared (PS §3.3.19.3). **Taxonomy v0** (item **2.3.2**) defines the label space those heads are trained against; item **2.3.3** defines promotion gates **per modality**.
+The model architecture is **frame detectors and clip classifiers** (YOLO11n and ViViT-B) plus **scoring rules** on their outputs, aligned with the demonstration checkpoints. The Particular Specification requires **at least two trained models** — visible-light and infrared (PS §3.3.19.3). Item **2.3.2** lists class names; item **2.3.3** defines evaluation and Model Verification Record gates per modality.
 
-**Proposed delivery baseline.** Item **2.3.1** describes the architecture the project proposes to build (YOLO11n detection with RoI tier classification, overhead line YOLO detectors, ViViT-B clip classifiers). Appendix B still quotes PS wording that mentions other techniques (for example semantic segmentation or model stacking). Those alternatives are **not** in current scope unless the Engineer directs otherwise through data requirements or change control.
+**Change control.** Pretrained bases, head layouts, and checkpoint variants in item **2.3.1** describe the current build and **may change** as data, evaluation results, or MTR direction require. Each successor architecture enters the model registry and reaches production only after the gates in item **2.3.3** and promotion through item **2.1.4**. Class names in item **2.3.2** follow PS §3.3.19.3.1–2; **MTR approves** the production class list (identified set, false-positive set, and training queue labels) before classifier heads and labelling volumes are frozen for acceptance and Model Verification Record sign-off.
+
+Item **2.3.1** specifies YOLO11n spark detection with RoI tier classification, overhead line YOLO detectors, and ViViT-B clip classifiers. Appendix B also mentions semantic segmentation and model stacking; those apply only if MTR directs them through change control.
 
 [PS §3.3.19.3; §3.3.19.3.1–2; §3.3.19.5.1.2–3; §3.3.19.5.6.3; §4.4; §4.4.1–4.4.3; §5.5.3–5.5.6; §5.5.5]
 
 | Item  | Responsibility                                          | Summary                                                                                                                                                                                                                                                                                                                                                                                               | Contract clauses (PS)                             |
 | ----- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| 2.3.1 | Neural model families                                   | 1. Define frame models: YOLO11n object detectors (including detect-plus-RoI-classifier and multiclass-detect variants) and ViViT-B video classifiers. 2. Specify inputs, internal heads, output tensors, and training objectives for each family. 3. Host separate fine-tuned checkpoints per modality and per railway line where the PS requires distinct models.                                    | §3.3.19.3 §3.3.19.5.6.3 §4.4.1; §4.4.2.1–4 §5.5.4 |
-| 2.3.2 | Taxonomy v0 and overhead line context                   | 1. Publish the ten identified and ten false-positive class names used to configure classifier heads and manifests. 2. Apply user-uploaded mapping tables, landmark sections, and detector outputs when naming overhead line equipment on the Man Machine Interface.                                                                                                                                   | §3.3.19.3.1–2 §5.5.5                              |
-| 2.3.3 | Training splits, metrics gates, and verification record | 1. Split data by date and location into training, validation, and test sets for reported metrics. 2. Enforce per-class F1 score gates and East Rail Line baseline comparisons before promotion, independently for visible-light and infrared checkpoints. 3. Prepare Model Verification Record bundles with predictions, human observations on source video, and frame evidence per fault identifier. | §4.4.3 §3.3.19.5.1.2–3 §5.5.3; §5.5.6; §5.5.6.1–3 |
+| 2.3.1 | Frame and clip models                                   | 1. Define frame models: YOLO11n object detectors (including detect-plus-RoI-classifier and multiclass-detect variants) and ViViT-B video classifiers. 2. Specify inputs, internal heads, output tensors, and training objectives for each family. 3. Host separate fine-tuned checkpoints per modality and per railway line where the PS requires distinct models.                                    | §3.3.19.3 §3.3.19.5.6.3 §4.4.1; §4.4.2.1–4 §5.5.4 |
+| 2.3.2 | Alarm class labels and OHL equipment naming             | 1. Publish the ten identified and ten false-positive class names used to configure classifier heads and manifests, subject to MTR approval of the production list. 2. Apply user-uploaded mapping tables, landmark sections, and detector outputs when naming overhead line equipment on the Man Machine Interface.                                                                                                                                   | §3.3.19.3.1–2 §5.5.5                              |
+| 2.3.3 | Evaluation splits and Model Verification Record | 1. Split data by date and location into training, validation, and test sets for reported metrics. 2. Enforce per-class F1 score gates and East Rail Line baseline comparisons before promotion, independently for visible-light and infrared checkpoints. 3. Prepare Model Verification Record bundles with predictions, human observations on source video, and frame evidence per fault identifier. | §4.4.3 §3.3.19.5.1.2–3 §5.5.3; §5.5.6; §5.5.6.1–3 |
 
-#### Visible-light and infrared model parity
+#### Visible-light and infrared models
 
-**Parity (design intent).** Visible-light and infrared each get their own registry checkpoints for the same neural families in item **2.3.1** (YOLO11n spark detect + RoI tier classifier, overhead line YOLO pair, ViViT-B clip heads) and the same taxonomy v0 label space in item **2.3.2**. Inference in item **2.1.2** selects the package from clip metadata (`visible_light` or `infrared`). Tuen Ma Line and Tung Chung Line remain separate fine-tunes within each modality where the PS requires line-specific weights.
+Visible-light and infrared each have separate registry checkpoints for the same model families in item **2.3.1** and the same class names in item **2.3.2**. Item **2.1.2** selects weights from clip metadata (`visible_light` or `infrared`). Tuen Ma Line and Tung Chung Line use separate fine-tunes where the PS requires line-specific weights.
 
-**Subject to data and Engineer approval.** Infrared is **not locked** to a byte-for-byte copy of the visible-light recipe. Tier heads, augmentation, which families are trained first, and class coverage (for example yellow flame or clip-level false-positive heads) for infrared may change as infrared tagging and labelling progress toward PS sample ceilings (up to two thousand samples per class where required). The Engineer approves infrared data requirements, any temporary gap versus visible-light capability, and promotion of infrared checkpoints under item **2.3.3** only when held-out metrics meet the same gates for that modality. The integrated demonstration may lead on visible-light weights until infrared manifests justify training and registry promotion.
+Infrared training may differ from visible-light (tier heads, augmentation, class coverage including yellow flame) as infrared labelling reaches PS sample volumes. The Engineer approves infrared data plans and promotion under item **2.3.3** when held-out metrics pass. The demonstration may ship visible-light weights before infrared checkpoints are trained and promoted.
 
-#### 2.3.1 Neural model families
+#### 2.3.1 Frame and clip models
 
-This section specifies **network structure**, not orchestration. Each family is packaged as a registry checkpoint (weights plus inference hyperparameters). Visible-light and infrared hold **separate** checkpoints; Tuen Ma Line versus Tung Chung Line may each add further fine-tunes of the same family layout. [PS §3.3.19.3; §3.3.19.5.6.3; §4.4.1; §4.4.2.1–4; §5.5.4]
+This section specifies **network structure** for each checkpoint family. Each family is packaged as a registry checkpoint (weights plus inference hyperparameters). Visible-light and infrared hold **separate** checkpoints; Tuen Ma Line versus Tung Chung Line may each add further fine-tunes of the same family layout. **MTR may approve successor families or checkpoints** through change control; the inventory table reflects the demonstration layout until superseded. [PS §3.3.19.3; §3.3.19.5.6.3; §4.4.1; §4.4.2.1–4; §5.5.4]
 
 **Inventory**
 
 | Family                                     | Pretrained base                                                     | Input                                                                                                                                                  | Learned heads                                                                                                     | Primary outputs                                                                                                     |
 | ------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | YOLO11n spark detect + RoI tier classifier | YOLO11n convolutional trunk (`yolo11n.pt`, ultralytics layers 0–22) | One RGB frame; letterbox to **640×640**                                                                                                                | YOLOv8-style **Detect** `nc=1` (spark box); **RoIAlign** on neck feature P3 → MLP → 3-way softmax (severity tier) | Per frame: `box_xyxy` (original pixels), `spark_conf`, `tier` ∈ {Normal spark, Spark, Excessive spark}, `tier_conf` |
-| YOLO11n multiclass spark detector          | Full YOLO11n **DetectionModel**                                     | One RGB frame; letterbox per training recipe                                                                                                           | Single **Detect** `nc=3` (each tier is a detection class)                                                         | Per frame: tier-labelled boxes (alternate demonstration bundle)                                                     |
+| YOLO11n multiclass spark detector          | Full YOLO11n **DetectionModel**                                     | One RGB frame; letterbox **640×640**                                                                                                                   | Single **Detect** `nc=3` (each tier is a detection class)                                                         | Per frame: tier-labelled boxes (optional multiclass checkpoint)                                                     |
 | Overhead line YOLO (insulator)             | YOLO11n                                                             | Full-resolution frame; optional temporal subsampling                                                                                                   | **Detect** `nc=1` section insulator                                                                               | Box list + confidences per sampled frame                                                                            |
 | Overhead line YOLO (neutral section)       | YOLO11n                                                             | Detection crops (two-stage pipeline)                                                                                                                   | **Detect** `nc=1` phase break / neutral section                                                                   | Crop boxes + confidences                                                                                            |
-| ViViT-B clip                               | `google/vivit-b-16x2-kinetics400`                                   | **32** RGB frames per clip; uniform temporal sample with configurable trim from clip start/end; optional left/right crop via auxiliary side classifier | `VivitForVideoClassification` linear head: `num_labels=3` (equipment context) or `num_labels=20` (taxonomy v0)    | Softmax vector over clip classes                                                                                    |
+| ViViT-B clip                               | `google/vivit-b-16x2-kinetics400`                                   | **32** RGB frames per clip; uniform temporal sample with configurable trim from clip start/end; optional left/right crop via auxiliary side classifier | `VivitForVideoClassification` linear head: `num_labels=3` (overlap / phase break / section insulator) or `num_labels=20` (full PS class list)    | Softmax vector over clip classes                                                                                    |
 
 **Primary spark frame model — YOLO11n object detection with RoI severity classification**
 
-This is a **custom multi-task extension of YOLO11n**, not a separate model taxonomy. Architecturally it is:
+This is a **custom multi-task extension of YOLO11n**. Architecturally it is:
 
 - A **single-stage object detector** (YOLO family, nano variant) that predicts one bounding-box class (spark region).
 - Plus a **region classifier** on pooled neck features for each predicted box (the same pattern as Faster R-CNN’s box head, but the RoIs come from the YOLO detections on the shared P3 map).
@@ -313,51 +302,48 @@ One forward pass through the shared trunk per frame:
 
 1. **Convolutional trunk** — Pretrained YOLO11n modules 0–22 (PAN-FPN neck) yield P3, P4, P5 feature maps (P3 stride 8).
 2. **Detection head** — Ultralytics **Detect** head with `nc=1`. Trained with **v8DetectionLoss**; at inference, non-maximum suppression (`conf` / IoU thresholds; demonstration default `conf=0.45`).
-3. **RoI severity classifier** — For each box after NMS, **RoIAlign** on P3 (`4×4` bins, scale 1/8) → flatten → two-layer MLP (hidden **128**, ReLU) → **three** logits → softmax for mutually exclusive spark tiers. Tier strings match taxonomy v0 classes 1–3 (item **2.3.2**).
+3. **RoI severity classifier** — For each box after NMS, **RoIAlign** on P3 (`4×4` bins, scale 1/8) → flatten → two-layer MLP (hidden **128**, ReLU) → **three** logits → softmax for mutually exclusive spark tiers. Tier strings match identified classes 1–3 in item **2.3.2**.
 
-**Training (demonstration recipe v2.1)** — Letterbox 640; train-only augmentations; **120** epochs, cosine schedule; loss = detection loss + tier cross-entropy on ground-truth boxes. The demonstration registry stores the fine-tuned weights as one checkpoint file per modality/line.
+**Training** — Letterbox 640; augmentations on the train split; **120** epochs, cosine learning rate; detection loss plus tier cross-entropy on ground-truth boxes. One checkpoint file per modality and line in the model registry.
 
-**Yellow flame** (taxonomy class 4) has no fourth logit on this RoI classifier yet; label it via ViViT taxonomy training or a future four-way RoI head when data allows.
+**Yellow flame** (identified class 4 in item **2.3.2**) is labelled via twenty-class ViViT training or a future four-way RoI head when data allows; the current RoI classifier emits three tier logits.
 
 **Alternate frame model — YOLO11n multiclass detection (**`nc=3`**)**
 
-Standard ultralytics **DetectionModel**: three detection classes (normal spark, spark, excessive spark) with no separate RoI classifier. The demonstration can load this bundle instead of detect-plus-RoI when comparing training recipes.
+Standard ultralytics **DetectionModel**: three detection classes (normal spark, spark, excessive spark) on one **Detect** head. Used when comparing multiclass detection against detect-plus-RoI training.
 
 **Overhead line YOLO pair**
 
 Two independent Ultralytics **YOLO** checkpoints:
 
 - **Insulator model** — full-frame object detection; class vocabulary is a single section-insulator label.
-- **Neutral-section model** — runs on crops derived from the labelling export (crop boxes are not full-frame OPMS semantics). Each head uses standard YOLO box regression and class confidence.
+- **Neutral-section model** — runs on crops from the labelling export (crop-level box labels). Each head uses standard YOLO box regression and class confidence.
 
-Equipment segment post-processing (minimum frame count, duration ms, gap bridging on timestamps) is **algorithmic**, not a learned layer.
+Equipment segment post-processing (minimum frame count, duration ms, gap bridging on timestamps) is **algorithmic** post-processing on detector scores.
 
 **ViViT-B clip classifiers**
 
 Architecture follows Hugging Face **VivitForVideoClassification**: patch embedding over a spatio-temporal tube, transformer encoder, linear classifier.
 
-- **Equipment-context head (**`num_labels=3`**)** — Overlap, Phase Break, Section Insulator (demo class strings tied to OPMS context folders).
-- **Taxonomy head (**`num_labels=20`**)** — softmax over all identified and false-positive names in item **2.3.2** when trained with the twenty-class manifest flag.
+- **Three-class clip head (**`num_labels=3`**)** — Overlap, Phase Break, Section Insulator.
+- **Twenty-class clip head (**`num_labels=20`**)** — softmax over every identified and false-positive name in item **2.3.2**.
 - **Preprocessor** — `VivitImageProcessor` with `interpolate_pos_encoding=True` at inference when frame count differs from pretraining.
 - **Optional side auxiliary** — small ViViT-based left/right camera classifier crops the horizontal field before the main clip forward pass.
 
 Training defaults: Adam-style fine-tuning (`lr≈2e-5`), small batch, few epochs on jsonl manifests built from curated clips.
 
-**Deterministic post-processors on model outputs**
+**Scoring rules after neural outputs**
 
-These are not neural layers but are part of the published scoring semantics:
-
-- **Arc segments** — From per-frame `spark_conf` series: threshold, then merge runs separated by gaps ≤ **250 ms** (demonstration spark worker). Yields `start_ms`, `end_ms`, `duration_ms` for duration-band labels (taxonomy classes 8–9) once Engineer-agreed thresholds are applied.
+- **Arc segments** — From per-frame `spark_conf` series: threshold, then merge runs separated by gaps ≤ **250 ms** (demonstration spark worker). Yields `start_ms`, `end_ms`, `duration_ms` for identified classes 8–9 (item **2.3.2**) once Engineer-agreed thresholds are applied.
 - **Peak selection** — Highest `spark_conf` box (tie-break `tier_conf`) defines the default tier for queue display.
 - **Overhead line equipment naming** — Rule layer over detector boxes, landmark session, and user mapping table (PS Appendix D); see item **2.3.2**.
+- Inference hosts load one model family per worker process (item **2.1.2**). Registry versions in item **2.1.4** record family id, `num_labels` or tier count, and inference hyperparameters (`conf`, `num_frames`, trim seconds).
 
-**Application Programming Interface**
+#### 2.3.2 Alarm class labels and OHL equipment naming
 
-Inference hosts load one family per worker process in item **2.1.2**. Registry versions in item **2.1.4** record family id, `num_labels` or tier count, and inference hyperparameters (`conf`, `num_frames`, trim seconds).
+This section lists **PS alarm class names** for training manifests, classifier `id2label` maps, and suggestion strings, and how **overhead line equipment** names attach on the Man Machine Interface. [PS §3.3.19.3.1–2; §5.5.5]
 
-#### 2.3.2 Taxonomy v0 and overhead line context
-
-This section is the **label schema** for training manifests, classifier `id2label` maps, and suggestion strings. [PS §3.3.19.3.1–2; §5.5.5]
+The tables below are the **working class set** for design and labelling. **MTR approves** the production list (including any rename, merge, or split) before training manifests and `num_labels` heads are locked for promotion and Model Verification Record evidence.
 
 Per-class label volume targets follow the PS sample ceilings (up to two thousand samples per class where applicable). Appendix H reference frames in this document illustrate false-positive appearance classes.
 
@@ -391,26 +377,23 @@ Per-class label volume targets follow the PS sample ceilings (up to two thousand
 | 9 | Glare / reflection |
 | 10 | Other false positive |
 
-**Labelling-only class:** **False detection** — clip is not one of the ten identified classes; queues exports for false-positive training.
+**Label Studio queue label:** **False detection** — marks clips outside the ten identified classes for false-positive training queues.
 
-Overhead line equipment naming on the Man Machine Interface combines detector outputs with user mapping tables and landmark session context, consistent with Appendix D examples in **Appendix C** of this document.
+Overhead line equipment naming on the Man Machine Interface combines detector outputs, user mapping tables, and landmark session data per PS §5.5.5 and Appendix D examples in **Appendix C** of this document.
 
-#### 2.3.3 Training splits, metrics gates, and verification record
+#### 2.3.3 Evaluation splits and Model Verification Record
 
 This section covers how models are evaluated before promotion and what evidence accompanies deployment acceptance. [PS §4.4.3; §3.3.19.5.1.2–3; §5.5.3; §5.5.6; §5.5.6.1–3]
 
-**Achievement approach**
+**Implementation**
 
-- Training, validation, and test partitions split by calendar date and location rather than random frames, so tunnel, lighting, and rolling-stock conditions do not leak between splits.
-- Visible-light and infrared each maintain splits and metrics; an infrared checkpoint promotes only when infrared held-out data satisfies the gates below, even if visible-light models are already in production (see visible-light and infrared model parity under item **2.3**).
-- Each class reports F1 score on held-out data; classification models target F1 greater than or equal to 0.80 unless the Engineer approves an alternative, and spark tiers shared with East Rail Line OACS must exceed the East Rail baseline where those classes exist.
-- Promotion through item **2.1.4** requires per-class F1 review without regression against the in-service production model unless the Engineer documents an exception.
-- Model Verification Record submissions include prediction files with fault identifiers, human observations on source video clips, and observation on the frames or images used for scoring, meeting the PS accuracy and sample-count rules for each line unless the Engineer approves otherwise.
-- Full-clip scoring uses frame coverage adequate to avoid conclusions that contradict the source five-second high-definition clip.
-
-**Application Programming Interface**
-
-Evaluation metrics surface through `GET /api/v1/ml/training/jobs/{job_id}/metrics` in item **2.1.4** for Man Machine Interface training views. Model Verification Record artefacts are deliverable documents linked to registry versions and are not duplicated as a separate inference API.
+- Training, validation, and test partitions split by calendar date and location so each alarm stays in one split for tunnel, lighting, and rolling-stock conditions.
+- Visible-light and infrared each maintain splits and metrics; infrared promotion uses infrared held-out results (see **Visible-light and infrared models** under item **2.3**).
+- Each class reports F1 score on held-out data; classification models target F1 greater than or equal to 0.80, or an Engineer-approved alternative, and spark tiers shared with East Rail Line OACS exceed the East Rail baseline where those classes exist.
+- Promotion through item **2.1.4** requires per-class F1 review that meets or beats the in-service production model, or follows an Engineer-documented exception.
+- Model Verification Record submissions include prediction files with fault identifiers, human observations on source video clips, and observation on the frames or images used for scoring, under the PS accuracy and sample-count rules for each line or an Engineer-approved variation.
+- Full-clip scoring uses frame coverage aligned with the source five-second high-definition clip.
+- Training evaluation metrics for the Man Machine Interface surface through `GET /api/v1/ml/training/jobs/{job_id}/metrics` in item **2.1.4**. Model Verification Record artefacts are deliverable documents linked to registry versions.
 
 ---
 
