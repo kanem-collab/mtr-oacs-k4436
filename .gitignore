@@ -42,6 +42,9 @@ documentation/ai/prd/scripts/
 # Temporary architecture description drafts
 documentation/_temp-oacs-ad-42010.md
 
+# Local ISO/IEC/IEEE 42010 reference (not part of deliverables)
+documentation/ISO-IEC-IEEE-42010-2022.pdf
+
 # OS / editor
 .DS_Store
 .idea/
