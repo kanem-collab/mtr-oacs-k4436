@@ -284,11 +284,31 @@ export interface RetrainJobStatus {
   error: string | null;
 }
 
+export interface MtrDemoLabelStudioStats {
+  project_title: string;
+  project_id: number | null;
+  tasks_total: number;
+  tasks_open: number;
+  tasks_labeled: number;
+  spark_labeled: number;
+  fp_labeled: number;
+  ohl_labeled: number;
+  target_spark: number;
+  target_fp: number;
+  progress_spark: number;
+  progress_fp: number;
+  ready: boolean;
+  error: string | null;
+}
+
 export interface RetrainStatus {
   schedule: RetrainSchedule;
   job: RetrainJobStatus;
   readiness: ModelPerformance["readiness"];
+  mtr_demo: MtrDemoLabelStudioStats;
+  /** Incorrect verdicts appended to retrain batch JSONL (may or may not have an LS task yet). */
   queued_incorrect_count: number;
+  min_verified_labels: number;
 }
 
 export interface UploadStagedFile {
@@ -601,22 +621,41 @@ export const submitVerdict = (
   });
 
 export function verdictSuccessMessage(updated: EventView): string {
-  const project = updated.retrain?.label_studio_project_title;
-  if (updated.retrain?.status === "sent") {
-    return project
-      ? `Segment saved — raw clip sent to ${project}.`
-      : "Segment saved — raw clip sent to Label Studio.";
+  if (updated.detection_verdict === "correct") {
+    return "Marked correct.";
   }
   const err = updated.retrain?.label_studio_error?.trim();
   if (err) {
-    return `Verdict saved. Label Studio import failed: ${err}`;
+    return `Label Studio import failed: ${err}`;
   }
-  return "Verdict saved.";
+  if (
+    updated.detection_verdict === "incorrect" ||
+    updated.retrain?.status === "sent" ||
+    updated.retrain?.status === "queued"
+  ) {
+    return "Sent to Label Studio.";
+  }
+  return "Saved.";
 }
 
 export function incorrectVerdictSuccessMessage(updated: EventView): string {
   return verdictSuccessMessage(updated);
 }
+
+export const removeFromLabelStudio = (
+  eventId: string,
+  detectionId: string,
+  reviewer: string,
+  opts?: { taskId?: number | null },
+) =>
+  jsonFetch<EventView>(`${BASE}/events/${eventId}/remove-label-studio`, {
+    method: "POST",
+    body: JSON.stringify({
+      detection_id: detectionId,
+      reviewer,
+      ...(opts?.taskId != null ? { task_id: opts.taskId } : {}),
+    }),
+  });
 
 export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/label`, {

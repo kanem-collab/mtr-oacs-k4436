@@ -32,6 +32,7 @@ import {
 } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThemeMode } from "../main";
+import { labelStudioProjectDataUrl, labelStudioTaskUrl } from "../labelStudioOpenUrl";
 
 /**
  * FROZEN v5 UI mockup — simulated data only.
@@ -40,6 +41,8 @@ import { useThemeMode } from "../main";
  * Live verification with real APIs: `Verification.tsx`
  * Spec: docs/ai/demo-flow/verification-page-mockup.md
  */
+
+const MOCK_LS_PROJECT_ID = 5;
 
 const DUR_MS = 6000;
 const FPS = 25;
@@ -569,28 +572,24 @@ export function VerificationV5Mockup() {
   };
 
   const revertIncorrect = (d: Det) => {
-    const doRevert = () => {
+    const doRemove = () => {
       setDetections((prev) =>
         prev.map((x) => (x.id === d.id ? { ...x, verdict: null, lsTaskId: null, pendingSync: false } : x)),
       );
-      message.info(d.lsTaskId ? `Reverted — task #${d.lsTaskId} deleted.` : "Reverted.");
+      message.success("Removed from Label Studio.");
     };
     if (d.annotated && d.lsTaskId) {
       modal.confirm({
         title: `Label Studio task #${d.lsTaskId} already has annotations`,
-        content: "Deleting destroys that annotation work.",
-        okText: "Delete task",
+        content: "Removing deletes that annotation work.",
+        okText: "Remove from Label Studio",
         okButtonProps: { danger: true },
         cancelText: "Keep task",
-        onOk: doRevert,
-        onCancel: () => {
-          setDetections((prev) => prev.map((x) => (x.id === d.id ? { ...x, verdict: null } : x)));
-          message.info("Task kept — local verdict cleared only.");
-        },
+        onOk: doRemove,
       });
       return;
     }
-    doRevert();
+    doRemove();
   };
 
   const restageSaved = (d: Det) => {
@@ -1212,7 +1211,10 @@ export function VerificationV5Mockup() {
                       <div
                         key={d.id}
                         style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
-                        onClick={() => window.open(`http://127.0.0.1:8081/projects/5/data?task=${d.lsTaskId ?? ""}`, "_blank")}
+                        onClick={() => {
+                          const href = labelStudioTaskUrl(MOCK_LS_PROJECT_ID, d.lsTaskId);
+                          if (href) window.open(href, "_blank");
+                        }}
                       >
                         <Tag color="blue">{d.pendingSync ? "⟳ queued" : `LS #${d.lsTaskId}`}</Tag>
                         <span>{cls(d.classId).name}</span>
@@ -1284,7 +1286,7 @@ export function VerificationV5Mockup() {
                       <Button
                         block
                         icon={<LinkOutlined />}
-                        href={`http://127.0.0.1:8081/projects/5/data?task=${selected.lsTaskId}`}
+                        href={labelStudioTaskUrl(MOCK_LS_PROJECT_ID, selected.lsTaskId) ?? undefined}
                         target="_blank"
                       >
                         Label Studio task #{selected.lsTaskId}
@@ -1414,14 +1416,14 @@ export function VerificationV5Mockup() {
                           <Button
                             type="link"
                             icon={<LinkOutlined />}
-                            href={`http://127.0.0.1:8081/projects/5/data?task=${selected.lsTaskId}`}
+                            href={labelStudioTaskUrl(MOCK_LS_PROJECT_ID, selected.lsTaskId) ?? undefined}
                             target="_blank"
                           >
                             LS #{selected.lsTaskId}
                           </Button>
                         )}
                         <Button danger type="text" onClick={() => revertIncorrect(selected)}>
-                          Revert
+                          Remove from Label Studio
                         </Button>
                       </>
                     )}

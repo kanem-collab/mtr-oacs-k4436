@@ -107,6 +107,7 @@ export interface ImportedTask {
 export async function importLabelTask(
   projectId: number,
   data: Record<string, string | number>,
+  predictions?: unknown[],
 ): Promise<ImportedTask> {
   const python =
     process.env.LABEL_STUDIO_PYTHON ??
@@ -116,11 +117,20 @@ export async function importLabelTask(
     return { taskId: null, error: "Label Studio venv or import script missing" };
   }
 
-  const result = spawnSync(
-    python,
-    [script, "--project-id", String(projectId), "--data-json", JSON.stringify(data)],
-    { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
-  );
+  const args = [
+    script,
+    "--project-id",
+    String(projectId),
+    "--data-json",
+    JSON.stringify(data),
+  ];
+  if (predictions?.length) {
+    args.push("--predictions-json", JSON.stringify(predictions));
+  }
+  const result = spawnSync(python, args, {
+    encoding: "utf8",
+    maxBuffer: 10 * 1024 * 1024,
+  });
   const out = (result.stdout || result.stderr || "").trim();
   if (result.status !== 0) {
     return { taskId: null, error: out.slice(0, 500) || `import exited ${result.status}` };
@@ -134,5 +144,33 @@ export async function importLabelTask(
     return { taskId: body.task_id ?? null, error: null };
   } catch {
     return { taskId: null, error: out.slice(0, 500) };
+  }
+}
+
+export function deleteLabelStudioTask(taskId: number): { deleted: boolean; error: string | null } {
+  const python =
+    process.env.LABEL_STUDIO_PYTHON ??
+    path.join(REPO_ROOT, ".venv-labelstudio", "bin", "python");
+  const script = path.join(REPO_ROOT, "ai", "scripts", "labelstudio_delete_task.py");
+  if (!fs.existsSync(python) || !fs.existsSync(script)) {
+    return { deleted: false, error: "Label Studio venv or delete script missing" };
+  }
+  const result = spawnSync(python, [script, "--task-id", String(taskId)], {
+    encoding: "utf8",
+    maxBuffer: 2 * 1024 * 1024,
+  });
+  const out = (result.stdout || result.stderr || "").trim();
+  if (result.status !== 0) {
+    return { deleted: false, error: out.slice(0, 500) || `delete exited ${result.status}` };
+  }
+  try {
+    const body = JSON.parse(out.split("\n").pop() ?? out) as {
+      deleted?: boolean;
+      error?: string | null;
+    };
+    if (body.error) return { deleted: false, error: body.error };
+    return { deleted: !!body.deleted, error: null };
+  } catch {
+    return { deleted: false, error: out.slice(0, 500) };
   }
 }

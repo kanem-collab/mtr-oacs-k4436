@@ -3,6 +3,7 @@ import {
   fetchLabelStudioProjects,
   type LabelStudioProjectsResponse,
 } from "../api";
+import { labelStudioProjectDataUrl } from "../labelStudioOpenUrl";
 
 const STORAGE_KEY = "oacs_label_studio_project_id";
 
@@ -32,10 +33,7 @@ export function useLabelStudioProjects() {
   };
 
   const selectedProject = catalog?.projects.find((p) => p.id === projectId) ?? null;
-  const openUrl =
-    catalog?.label_studio_url && projectId
-      ? `${catalog.label_studio_url}/projects/${projectId}/data`
-      : null;
+  const openUrl = labelStudioProjectDataUrl(projectId);
 
   return {
     catalog,

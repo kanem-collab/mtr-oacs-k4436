@@ -48,6 +48,7 @@ import {
 } from "antd";
 import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
+import { labelStudioTaskUrl } from "../labelStudioOpenUrl";
 import { useCallbackRef } from "./useCallbackRef";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -866,7 +867,7 @@ export function Verification() {
     if (!event) return;
     setDetectingSpark(true);
     message.loading({
-      content: "Running spark dual-head detection…",
+      content: "Running spark detection…",
       key: "spark",
       duration: 0,
     });
@@ -1713,10 +1714,7 @@ export function Verification() {
     );
   };
 
-  const lsTaskUrl =
-    labelStudio.openUrl && event.retrain?.task_id
-      ? `${labelStudio.openUrl}?task=${event.retrain.task_id}`
-      : null;
+  const lsTaskUrl = labelStudioTaskUrl(labelStudio.projectId, event.retrain?.task_id ?? null);
 
   return (
     <PageContainer

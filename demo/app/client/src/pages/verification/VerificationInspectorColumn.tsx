@@ -48,7 +48,7 @@ export interface VerificationInspectorColumnProps {
   vlmRun: boolean;
   vlmEvidenceFor: (d: Det) => string;
   setVerdict: (d: Det, v: "correct" | "incorrect") => Promise<void>;
-  revertIncorrect: (d: Det) => void;
+  revertIncorrect: (d: Det) => void | Promise<void>;
   restageSaved: (d: Det) => void;
   deleteSaved: (d: Det) => void;
   commentText: string;
@@ -303,9 +303,9 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <Typography.Text strong style={{ fontSize: 13, flexShrink: 0 }}>
                 {selected.verdict === "correct"
-                  ? `✓ Segment marked correct${selected.lsTaskId ? ` · LS #${selected.lsTaskId}` : ""}`
+                  ? `✓ Marked correct${selected.lsTaskId ? ` · LS #${selected.lsTaskId}` : ""}`
                   : selected.verdict === "incorrect"
-                    ? `✗ Segment marked incorrect${selected.lsTaskId ? ` · LS #${selected.lsTaskId}` : ""}${selected.pendingSync ? " — ⟳ pending sync" : ""}`
+                    ? `✗ Sent to Label Studio${selected.lsTaskId ? ` · task #${selected.lsTaskId}` : ""}${selected.pendingSync ? " — ⟳ pending sync" : ""}`
                     : "Is this entire detection segment correct?"}
               </Typography.Text>
               {!selected.verdict ? (
@@ -377,8 +377,8 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
                         LS #{selected.lsTaskId}
                       </Button>
                     )}
-                    <Button danger type="text" onClick={() => revertIncorrect(selected)}>
-                      Revert
+                    <Button danger type="text" onClick={() => void revertIncorrect(selected)}>
+                      Remove from Label Studio
                     </Button>
                   </>
                 )}

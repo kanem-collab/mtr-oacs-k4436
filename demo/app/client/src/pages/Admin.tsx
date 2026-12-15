@@ -21,10 +21,8 @@ import {
   Radio,
   Row,
   Space,
-  Switch,
   Table,
   Tag,
-  Tooltip,
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -84,8 +82,8 @@ const EXPORTS = [
   },
   {
     name: "spark_predictions.jsonl",
-    title: "Spark dual-head predictions (JSONL)",
-    desc: "Per-event spark tier, segments, and frame metadata from the dual-head worker.",
+    title: "Spark predictions (JSONL)",
+    desc: "Per-event spark tier, segments, and frame metadata from the detection worker.",
   },
   {
     name: "equipment_detection_segments.csv",
@@ -93,6 +91,23 @@ const EXPORTS = [
     desc: "Flattened event/side/start/end summary for demo review and reporting.",
   },
 ];
+
+function formatActivityDetail(detail: unknown): string {
+  if (detail == null || detail === "") return "";
+  if (typeof detail === "string") return detail;
+  if (typeof detail === "object") {
+    const o = detail as Record<string, unknown>;
+    if (typeof o.detection_id === "string" && o.verdict != null) {
+      return `${o.detection_id} ${String(o.side)} ${o.start_ms}-${o.end_ms} → ${o.verdict}`;
+    }
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return String(detail);
+    }
+  }
+  return String(detail);
+}
 
 function stagingStatusTag(status: string) {
   if (status === "done") return <Tag color="success">done</Tag>;
@@ -105,7 +120,7 @@ export function AdminPage() {
   const { message } = App.useApp();
   const [issues, setIssues] = useState<Record<string, string>[]>([]);
   const [activity, setActivity] = useState<
-    { ts: string; actor: string; action: string; event_id?: string; detail?: string }[]
+    { ts: string; actor: string; action: string; event_id?: string; detail?: unknown }[]
   >([]);
   const [rescanning, setRescanning] = useState(false);
 
@@ -284,7 +299,13 @@ export function AdminPage() {
     if (!scheduleDraft) return;
     setRetrainBusy(true);
     try {
-      setRetrain(await updateRetrainSchedule(scheduleDraft));
+      setRetrain(
+        await updateRetrainSchedule({
+          ...scheduleDraft,
+          enabled: false,
+          run_when_ready: false,
+        }),
+      );
       message.success("Retrain schedule saved");
     } catch {
       message.error("Could not save retrain schedule");
@@ -293,11 +314,11 @@ export function AdminPage() {
     }
   };
 
-  const kickRetrain = async (smoke: boolean) => {
+  const kickRetrain = async () => {
     setRetrainBusy(true);
     try {
-      await runRetrainNow({ smoke });
-      message.success(smoke ? "Smoke retrain started" : "Retrain job started");
+      await runRetrainNow();
+      message.success("Retrain job started");
       pollRetrain();
       await loadRetrain();
     } catch (e) {
@@ -447,24 +468,18 @@ export function AdminPage() {
 
       <Divider />
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={14}>
+      <Row gutter={[16, 16]} align="stretch">
+        <Col xs={24} lg={12}>
           <Card
             size="small"
+            style={{ height: "100%" }}
             title={
               <Space>
                 <ThunderboltFilled /> Batch AI detection
               </Space>
             }
           >
-            <Typography.Paragraph type="secondary">
-              Runs <strong>spark dual-head</strong> (alarm tier + boxes) and <strong>OHL equipment</strong>{" "}
-              (separate YOLO — used on the verification gantt) on catalog clips. Results land in{" "}
-              <Typography.Text code>alarm_queue_staging</Typography.Text> until{" "}
-              <strong>Import to alarm queue</strong>. VLM validation stays per-event on the queue or
-              verification page.
-            </Typography.Paragraph>
-            <Space wrap style={{ marginBottom: 12 }} align="center">
+            <Space wrap style={{ marginBottom: 12, width: "100%" }} align="center">
               <Typography.Text type="secondary">Clip limit</Typography.Text>
               <InputNumber
                 min={1}
@@ -473,20 +488,17 @@ export function AdminPage() {
                 onChange={(v) => {
                   if (typeof v === "number" && v > 0) setBatchClipLimit(v);
                 }}
-                style={{ width: 100 }}
+                style={{ width: 88 }}
               />
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                (catalog order; leave high for full scan)
-              </Typography.Text>
+              <Button
+                type="primary"
+                loading={batchStarting || batchJob?.running}
+                disabled={batchJob?.running}
+                onClick={() => void runBatchAi()}
+              >
+                Run batch
+              </Button>
             </Space>
-            <Button
-              type="primary"
-              loading={batchStarting || batchJob?.running}
-              disabled={batchJob?.running}
-              onClick={() => void runBatchAi()}
-            >
-              Run batch AI detection
-            </Button>
             {batchJob && (batchJob.running || batchJob.finished_at) && (
               <div style={{ marginTop: 12 }}>
                 <Space direction="vertical" style={{ width: "100%" }} size={4}>
@@ -541,8 +553,8 @@ export function AdminPage() {
                   rowKey="event_id"
                   dataSource={staging.rows}
                   columns={stagingColumns}
-                  pagination={{ pageSize: 8 }}
-                  scroll={{ x: 720 }}
+                  pagination={{ pageSize: 6 }}
+                  scroll={{ x: "max-content" }}
                 />
                 <Space wrap style={{ marginTop: 12 }}>
                   <Radio.Group
@@ -574,116 +586,126 @@ export function AdminPage() {
           </Card>
         </Col>
 
-        <Col xs={24} lg={10}>
+        <Col xs={24} lg={12}>
           <Card
             size="small"
+            style={{ height: "100%" }}
             title={
               <Space>
-                <ExperimentOutlined /> AI retraining (spark dual-head)
+                <ExperimentOutlined /> AI retraining
               </Space>
             }
           >
-            <Typography.Paragraph type="secondary">
-              Demonstrates the contract retraining loop: verified labels and incorrect-detection
-              flags (Verification → Label Studio) feed a manifest; this job trains a{" "}
-              <strong>candidate</strong> weight file — production weights are not swapped
-              automatically.
-            </Typography.Paragraph>
-            {retrain && (
-              <>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Readiness — labels {retrain.readiness.labelled_total}/
-                  {retrain.readiness.target_min_labels}, arc positives{" "}
-                  {retrain.readiness.positives_total}/{retrain.readiness.target_min_positives}
-                  {retrain.queued_incorrect_count > 0
-                    ? ` · ${retrain.queued_incorrect_count} incorrect queued`
-                    : ""}
-                </Typography.Text>
+            {retrain?.mtr_demo && (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "6.5rem 1fr",
+                  gap: "8px 12px",
+                  alignItems: "center",
+                  marginBottom: 16,
+                }}
+              >
+                <Typography.Text style={{ fontSize: 12 }}>Total</Typography.Text>
                 <Progress
-                  percent={Math.round(retrain.readiness.progress_labels * 100)}
+                  style={{ margin: 0 }}
+                  percent={Math.round(
+                    ((retrain.mtr_demo.spark_labeled + retrain.mtr_demo.fp_labeled) /
+                      Math.max(
+                        1,
+                        retrain.min_verified_labels ?? scheduleDraft?.min_verified_labels ?? 200,
+                      )) *
+                      100,
+                  )}
                   size="small"
-                  style={{ marginBottom: 4 }}
+                  format={(pct) => {
+                    const n = retrain.mtr_demo.spark_labeled + retrain.mtr_demo.fp_labeled;
+                    const cap =
+                      retrain.min_verified_labels ?? scheduleDraft?.min_verified_labels ?? 200;
+                    return `${n}/${cap} (${pct ?? 0}%)`;
+                  }}
                 />
+                <Typography.Text style={{ fontSize: 12 }}>Spark</Typography.Text>
                 <Progress
-                  percent={Math.round(retrain.readiness.progress_positives * 100)}
+                  style={{ margin: 0 }}
+                  percent={Math.round(retrain.mtr_demo.progress_spark * 100)}
+                  size="small"
+                  format={(pct) =>
+                    `${retrain.mtr_demo.spark_labeled}/${retrain.mtr_demo.target_spark} (${pct ?? 0}%)`
+                  }
+                />
+                <Typography.Text style={{ fontSize: 12 }}>False +ve</Typography.Text>
+                <Progress
+                  style={{ margin: 0 }}
+                  percent={Math.round(retrain.mtr_demo.progress_fp * 100)}
                   size="small"
                   status="active"
-                  style={{ marginBottom: 12 }}
+                  format={(pct) =>
+                    `${retrain.mtr_demo.fp_labeled}/${retrain.mtr_demo.target_fp} (${pct ?? 0}%)`
+                  }
                 />
-              </>
+                {(retrain.queued_incorrect_count > 0 || retrain.mtr_demo.tasks_open > 0) && (
+                  <>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Other
+                    </Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {retrain.queued_incorrect_count > 0
+                        ? `${retrain.queued_incorrect_count} flagged incorrect`
+                        : ""}
+                      {retrain.queued_incorrect_count > 0 && retrain.mtr_demo.tasks_open > 0
+                        ? " · "
+                        : ""}
+                      {retrain.mtr_demo.tasks_open > 0
+                        ? `${retrain.mtr_demo.tasks_open} open in MTR_demo`
+                        : ""}
+                    </Typography.Text>
+                  </>
+                )}
+              </div>
             )}
             {scheduleDraft && (
-              <Space direction="vertical" style={{ width: "100%" }} size={8}>
-                <Space wrap>
-                  <Typography.Text>Schedule enabled</Typography.Text>
-                  <Switch
-                    checked={scheduleDraft.enabled}
-                    onChange={(enabled) =>
-                      setScheduleDraft((s) => (s ? { ...s, enabled } : s))
-                    }
-                  />
-                </Space>
-                <Space wrap>
-                  <Typography.Text>Every</Typography.Text>
-                  <InputNumber
-                    min={1}
-                    max={365}
-                    value={scheduleDraft.interval_days}
-                    onChange={(v) =>
-                      setScheduleDraft((s) =>
-                        s && typeof v === "number" ? { ...s, interval_days: v } : s,
-                      )
-                    }
-                  />
-                  <Typography.Text>days</Typography.Text>
-                  <Typography.Text>Min verified labels</Typography.Text>
-                  <InputNumber
-                    min={1}
-                    max={10000}
-                    value={scheduleDraft.min_verified_labels}
-                    onChange={(v) =>
-                      setScheduleDraft((s) =>
-                        s && typeof v === "number" ? { ...s, min_verified_labels: v } : s,
-                      )
-                    }
-                  />
-                </Space>
-                <Space wrap>
-                  <Switch
-                    checked={scheduleDraft.run_when_ready}
-                    onChange={(run_when_ready) =>
-                      setScheduleDraft((s) => (s ? { ...s, run_when_ready } : s))
-                    }
-                  />
-                  <Typography.Text type="secondary">
-                    Also run when readiness threshold met
-                  </Typography.Text>
-                </Space>
+              <Space wrap style={{ width: "100%", marginBottom: 12 }} align="center">
+                <Typography.Text type="secondary">Every</Typography.Text>
+                <InputNumber
+                  min={1}
+                  max={365}
+                  style={{ width: 64 }}
+                  value={scheduleDraft.interval_days}
+                  onChange={(v) =>
+                    setScheduleDraft((s) =>
+                      s && typeof v === "number" ? { ...s, interval_days: v } : s,
+                    )
+                  }
+                />
+                <Typography.Text type="secondary">days</Typography.Text>
+                <Typography.Text type="secondary">Min verified</Typography.Text>
+                <InputNumber
+                  min={2}
+                  max={10000}
+                  style={{ width: 72 }}
+                  value={scheduleDraft.min_verified_labels}
+                  onChange={(v) =>
+                    setScheduleDraft((s) =>
+                      s && typeof v === "number" ? { ...s, min_verified_labels: v } : s,
+                    )
+                  }
+                />
                 <Button size="small" loading={retrainBusy} onClick={() => void saveRetrainSchedule()}>
-                  Save schedule
+                  Save
                 </Button>
               </Space>
             )}
-            <Divider style={{ margin: "12px 0" }} />
-            <Space wrap>
-              <Button
-                type="primary"
-                loading={retrainBusy || retrain?.job.running}
-                disabled={retrain?.job.running}
-                onClick={() => void kickRetrain(false)}
-              >
-                Retrain AI now
-              </Button>
-              <Tooltip title="Short dry-run for demo status panel">
-                <Button
-                  loading={retrainBusy || retrain?.job.running}
-                  disabled={retrain?.job.running}
-                  onClick={() => void kickRetrain(true)}
-                >
-                  Smoke retrain (quick)
-                </Button>
-              </Tooltip>
-            </Space>
+            <Button
+              type="primary"
+              block
+              loading={retrainBusy || retrain?.job.running}
+              disabled={retrain?.job.running}
+              onClick={() => void kickRetrain()}
+              style={{ marginBottom: retrain?.job ? 12 : 0 }}
+            >
+              Retrain AI now
+            </Button>
             {retrain?.job && (
               <Card size="small" style={{ marginTop: 12 }} type="inner">
                 <Space direction="vertical" size={4} style={{ width: "100%" }}>
@@ -694,7 +716,6 @@ export function AdminPage() {
                     {retrain.job.triggered_by && (
                       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                         via {retrain.job.triggered_by}
-                        {retrain.job.smoke ? " · smoke" : ""}
                       </Typography.Text>
                     )}
                   </Space>
@@ -791,9 +812,9 @@ export function AdminPage() {
                           {new Date(a.ts).toLocaleString()}
                         </Typography.Text>
                       </Space>
-                      {a.detail && (
+                      {a.detail != null && a.detail !== "" && (
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {a.actor} · {a.detail}
+                          {a.actor} · {formatActivityDetail(a.detail)}
                         </Typography.Text>
                       )}
                     </Space>

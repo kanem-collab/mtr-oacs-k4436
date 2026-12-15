@@ -180,10 +180,14 @@ class Store {
         return this.order.map((id) => this.toView(this.catalog.get(id)));
     }
     // ---- mutations ----
-    async recordVerdict(eventId, verdict, reviewer, retrain) {
+    async recordVerdict(eventId, target, reviewer, retrain) {
         if (!this.catalog.has(eventId))
             return null;
         const prev = this.labels.get(eventId);
+        const verdict = typeof target === "string" ? target : target.verdict;
+        const detection = typeof target === "object" && target !== null && target.detection_id
+            ? target
+            : null;
         const state = {
             human_label: verdict === "correct" ? "Detection correct" : "Detection incorrect",
             reviewer,
@@ -192,16 +196,66 @@ class Store {
             detection_verdict: verdict,
             retrain: verdict === "incorrect" ? retrain : null,
         };
+        if (detection) {
+            const verdicts = { ...(prev?.detection_verdicts ?? {}) };
+            verdicts[detection.detection_id] = {
+                detection_id: detection.detection_id,
+                side: detection.side,
+                start_ms: detection.start_ms,
+                end_ms: detection.end_ms,
+                verdict,
+                reviewed_at: state.reviewed_at,
+                ls_task_id: retrain?.task_id ?? null,
+            };
+            state.detection_verdicts = verdicts;
+        }
         if (prev?.human_label && prev.human_label !== "Detection correct" && prev.human_label !== "Detection incorrect") {
             state.human_label = prev.human_label;
         }
         this.labels.set(eventId, state);
         await this.persistLabels();
+        const detail = detection
+            ? `${detection.detection_id} ${detection.side} ${detection.start_ms}-${detection.end_ms} → ${verdict}`
+            : verdict;
         await this.log({
             actor: reviewer,
             action: verdict === "incorrect" ? "flag_incorrect" : "mark_correct",
             event_id: eventId,
-            detail: verdict,
+            detail,
+        });
+        return this.getView(eventId);
+    }
+    async clearDetectionVerdict(eventId, detectionId, reviewer) {
+        if (!this.catalog.has(eventId))
+            return null;
+        const prev = this.labels.get(eventId);
+        if (!prev?.detection_verdicts?.[detectionId])
+            return this.getView(eventId);
+        const verdicts = { ...prev.detection_verdicts };
+        delete verdicts[detectionId];
+        const state = {
+            ...prev,
+            detection_verdicts: Object.keys(verdicts).length ? verdicts : null,
+        };
+        const anyIncorrect = Object.values(verdicts).some((v) => v.verdict === "incorrect");
+        if (!anyIncorrect) {
+            state.retrain = null;
+            if (state.human_label === "Detection correct" || state.human_label === "Detection incorrect") {
+                state.human_label = prev.human_label && prev.human_label !== "Detection correct" && prev.human_label !== "Detection incorrect"
+                    ? prev.human_label
+                    : null;
+                state.detection_verdict = null;
+                if (!state.human_label)
+                    state.verification_status = "unverified";
+            }
+        }
+        this.labels.set(eventId, state);
+        await this.persistLabels();
+        await this.log({
+            actor: reviewer,
+            action: "remove_label_studio",
+            event_id: eventId,
+            detail: detectionId,
         });
         return this.getView(eventId);
     }
@@ -262,6 +316,32 @@ class Store {
             return null;
         this.spark.set(eventId, { ...result, event_id: eventId });
         await this.persistSparkDetections();
+        return this.getView(eventId);
+    }
+    /** Refresh in-memory spark row from JSONL (e.g. after offline rebake). Does not touch catalog / queue. */
+    reloadSparkDetectionFromJsonl(eventId) {
+        if (!this.catalog.has(eventId))
+            return null;
+        for (const row of readJsonl(SPARK_PREDICTIONS_JSONL)) {
+            if (row.event_id === eventId) {
+                this.spark.set(eventId, { ...row, event_id: eventId });
+                return this.getView(eventId);
+            }
+        }
+        return null;
+    }
+    /** Reload spark + equipment rows from JSONL (after offline composite rebake). */
+    reloadDetectionsFromJsonl(eventId) {
+        if (!this.catalog.has(eventId))
+            return null;
+        for (const row of readJsonl(SPARK_PREDICTIONS_JSONL)) {
+            if (row.event_id === eventId)
+                this.spark.set(eventId, { ...row, event_id: eventId });
+        }
+        for (const row of readJsonl(EQUIPMENT_DETECTIONS_JSONL)) {
+            if (row.event_id === eventId)
+                this.equipment.set(eventId, { ...row, event_id: eventId });
+        }
         return this.getView(eventId);
     }
     async upsertEquipmentDetection(eventId, result) {

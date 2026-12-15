@@ -20,6 +20,12 @@ def main() -> int:
     p.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     p.add_argument("--project-id", type=int, required=True)
     p.add_argument("--data-json", type=str, required=True, help="Task data object as JSON")
+    p.add_argument(
+        "--predictions-json",
+        type=str,
+        default="",
+        help="Optional prediction result array JSON (pre-annotations)",
+    )
     args = p.parse_args()
 
     try:
@@ -35,7 +41,7 @@ def main() -> int:
     setup_django(args.data_dir.resolve())
 
     from projects.models import Project
-    from tasks.models import Task
+    from tasks.models import Prediction, Task
 
     try:
         project = Project.objects.get(pk=args.project_id)
@@ -43,7 +49,25 @@ def main() -> int:
         print(json.dumps({"error": f"project id {args.project_id} not found"}))
         return 1
 
+    predictions = None
+    if args.predictions_json.strip():
+        try:
+            predictions = json.loads(args.predictions_json)
+        except json.JSONDecodeError as exc:
+            print(json.dumps({"error": f"invalid predictions JSON: {exc}"}))
+            return 1
+        if not isinstance(predictions, list):
+            print(json.dumps({"error": "predictions-json must be a JSON array"}))
+            return 1
+
     task = Task.objects.create(project=project, data=data, meta={})
+    if predictions:
+        Prediction.objects.create(
+            task=task,
+            result=predictions,
+            model_version="oacs-demo",
+            score=0.5,
+        )
     print(json.dumps({"task_id": task.id, "error": None}))
     return 0
 

@@ -290,8 +290,27 @@ def analyze_side(
                 bake_frame = baked
 
         display = bake_frame.copy()
-        if frame_boxes:
-            draw_spark_boxes(display, frame_boxes)
+        to_draw = frame_boxes
+        if not to_draw and boxes:
+            # Hold nearest in-segment boxes so burnt MP4 matches gantt (gap-filled segments).
+            for seg in segments_from_scores(
+                frame_scores, threshold=conf, gap_fill_ms=SEGMENT_GAP_FILL_MS
+            ):
+                if int(seg["start_ms"]) - 1 <= timestamp_ms <= int(seg["end_ms"]) + 1:
+                    in_seg = [
+                        b
+                        for b in boxes
+                        if int(seg["start_ms"]) - 1 <= int(b["timestamp_ms"]) <= int(seg["end_ms"]) + 1
+                    ]
+                    if in_seg:
+                        nearest_ts = min(
+                            {int(b["timestamp_ms"]) for b in in_seg},
+                            key=lambda t: abs(t - timestamp_ms),
+                        )
+                        to_draw = [b for b in in_seg if int(b["timestamp_ms"]) == nearest_ts]
+                        break
+        if to_draw:
+            draw_spark_boxes(display, to_draw)
         if writer is None:
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
             writer = cv2.VideoWriter(str(out_mp4), fourcc, fps if fps > 0 else 25.0, (width, height))

@@ -29,10 +29,9 @@ export const CLASSES: Cls[] = [
   { id: "si", name: "Section insulator", color: "#9C27B0", spark: false },
   { id: "overlap", name: "Overlap", color: "#3F51B5", spark: false },
   { id: "neutral", name: "Neutral section / phase break", color: "#2196F3", spark: false },
-  { id: "false", name: "False detection", color: "#5D4037", spark: false },
 ];
 
-export const cls = (id: string) => CLASSES.find((c) => c.id === id)!;
+export const cls = (id: string) => CLASSES.find((c) => c.id === id) ?? CLASSES[0];
 
 export interface Det {
   id: string;
@@ -86,7 +85,7 @@ export const equipmentToClassId = (className: string): string => {
 
 export const humanClassId = (humanLabel: string | null): string => {
   if (humanLabel === "True Arc") return "excessive";
-  if (humanLabel === "No Arc") return "false";
+  if (humanLabel === "No Arc") return "normal";
   return "spark";
 };
 

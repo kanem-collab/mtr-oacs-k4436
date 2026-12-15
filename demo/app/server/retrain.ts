@@ -20,7 +20,12 @@ import {
   importLabelTask,
   labelStudioImportConfigured,
 } from "./labelStudio.js";
-import { extractRawDetectionClip } from "./detectionClip.js";
+import { extractRawDetectionClip, labelStudioVideoFields } from "./detectionClip.js";
+import { buildIncorrectLabelStudioTask } from "./labelStudioIncorrectTask.js";
+import {
+  mtrDemoTargetsFromMinVerified,
+  readMtrDemoLabelStudioStats,
+} from "./mtrDemoLabelStudio.js";
 
 export interface DetectionVerdictTarget {
   detection_id: string;
@@ -105,19 +110,19 @@ export async function handleDetectionVerdict(
     };
   }
 
-  const windowLabel = `${target.side} · ${(target.start_ms / 1000).toFixed(2)}s–${(target.end_ms / 1000).toFixed(2)}s`;
+  const videoMeta = labelStudioVideoFields(clipRel);
+  const lsTask = buildIncorrectLabelStudioTask(
+    event,
+    target,
+    videoUrlForLabelStudio(clipRel),
+    videoMeta.frames_count,
+  );
   try {
-    const imported = await importLabelTask(labelStudioProjectId, {
-      event_id: event.event_id,
-      task_key: `${event.event_id}:${target.detection_id}`,
-      camera_side: target.side,
-      video: videoUrlForLabelStudio(clipRel),
-      fps: 25,
-      label_target: "Review this clip and annotate.",
-      model_summary: "",
-      model_hint: "",
-      arc_window: windowLabel,
-    });
+    const imported = await importLabelTask(
+      labelStudioProjectId,
+      lsTask.data,
+      lsTask.predictions,
+    );
     if (imported.error) {
       return {
         status: "queued",
@@ -268,12 +273,14 @@ export async function flagIncorrectForRetrain(
       : "VLM validation not run.";
   const modelSummary = `Spark detection under review — ${sparkSummary}`;
   const hint = `${vlmNote} Reviewer marked this detection incorrect in OACS WebMMI.`;
+    const videoMeta = labelStudioVideoFields(clip.rel);
     const imported = await importLabelTask(labelStudioProjectId, {
       event_id: event.event_id,
       task_key: event.event_id,
       camera_side: clip.side,
       video: videoUrlForLabelStudio(clip.rel),
-      fps: 25,
+      fps: videoMeta.fps,
+      frames_count: videoMeta.frames_count,
       label_target: `Detection incorrect — spark tier ${sparkDet.summary.peak_tier ?? "unknown"}. Pick correction type (required), optional class + box.`,
       model_summary: modelSummary,
       model_hint: hint,
@@ -440,12 +447,56 @@ function countIncorrectFlags(): number {
     .filter((l) => l.trim()).length;
 }
 
+/** Drop one flagged segment row when a reviewer removes it from Label Studio. */
+export function removeRetrainBatchRowForDetection(eventId: string, detectionId: string): void {
+  if (!fs.existsSync(RETRAIN_BATCH_JSONL)) return;
+  const kept: string[] = [];
+  for (const line of fs.readFileSync(RETRAIN_BATCH_JSONL, "utf-8").split("\n")) {
+    const t = line.trim();
+    if (!t) continue;
+    try {
+      const row = JSON.parse(t) as { event_id?: string; detection_id?: string };
+      if (row.event_id === eventId && row.detection_id === detectionId) continue;
+    } catch {
+      /* keep malformed lines */
+    }
+    kept.push(t);
+  }
+  fs.writeFileSync(RETRAIN_BATCH_JSONL, kept.length ? `${kept.join("\n")}\n` : "");
+}
+
 export function getRetrainStatus(views: EventView[]) {
   const performance = buildModelPerformance(views);
+  const schedule = readRetrainSchedule();
+  const raw = readMtrDemoLabelStudioStats();
+  const { target_spark, target_fp } = mtrDemoTargetsFromMinVerified(schedule.min_verified_labels);
+  const minVerified = schedule.min_verified_labels;
+  const labelledTotal = raw.spark_labeled + raw.fp_labeled;
+  const mtr_demo = {
+    ...raw,
+    target_spark,
+    target_fp,
+    progress_spark: target_spark > 0 ? Math.min(1, raw.spark_labeled / target_spark) : 0,
+    progress_fp: target_fp > 0 ? Math.min(1, raw.fp_labeled / target_fp) : 0,
+    ready:
+      raw.spark_labeled >= target_spark &&
+      raw.fp_labeled >= target_fp &&
+      labelledTotal >= minVerified,
+  };
+  const readiness = {
+    labelled_total: labelledTotal,
+    positives_total: raw.spark_labeled,
+    target_min_labels: minVerified,
+    target_min_positives: target_spark,
+    ready: mtr_demo.ready,
+    progress_labels: Math.min(1, labelledTotal / Math.max(1, minVerified)),
+    progress_positives: mtr_demo.progress_spark,
+  };
   return {
-    schedule: readRetrainSchedule(),
+    schedule,
     job: readRetrainJob(),
-    readiness: performance.readiness,
+    readiness,
+    mtr_demo,
     vlm_validation: {
       evaluated: performance.evaluated,
       precision: performance.precision,
@@ -453,6 +504,7 @@ export function getRetrainStatus(views: EventView[]) {
       f1: performance.f1,
     },
     queued_incorrect_count: countIncorrectFlags(),
+    min_verified_labels: schedule.min_verified_labels,
   };
 }
 
@@ -537,18 +589,20 @@ export async function maybeRunScheduledRetrain(views: EventView[]): Promise<void
   const job = readRetrainJob();
   if (job.running) return;
   const now = Date.now();
-  const performance = buildModelPerformance(views);
+  const raw = readMtrDemoLabelStudioStats();
+  const { target_spark, target_fp } = mtrDemoTargetsFromMinVerified(schedule.min_verified_labels);
+  const labelledTotal = raw.spark_labeled + raw.fp_labeled;
+  const mtrReady =
+    raw.spark_labeled >= target_spark &&
+    raw.fp_labeled >= target_fp &&
+    labelledTotal >= schedule.min_verified_labels;
   let shouldRun = false;
   let triggeredBy: "schedule" | "threshold" = "schedule";
   if (schedule.enabled && schedule.next_run_at) {
     const next = Date.parse(schedule.next_run_at);
     if (!Number.isNaN(next) && now >= next) shouldRun = true;
   }
-  if (
-    schedule.run_when_ready &&
-    performance.readiness.ready &&
-    performance.readiness.labelled_total >= schedule.min_verified_labels
-  ) {
+  if (schedule.run_when_ready && mtrReady) {
     shouldRun = true;
     triggeredBy = "threshold";
   }

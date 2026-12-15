@@ -1,6 +1,7 @@
 import { ExportOutlined } from "@ant-design/icons";
 import { Button, Select, Space, Typography } from "antd";
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
+import { labelStudioProjectDataUrl } from "../labelStudioOpenUrl";
 
 type Props = {
   value?: number | null;
@@ -24,10 +25,7 @@ export function LabelStudioProjectSelect({
   const projectId = useControlled ? controlledValue : internal.projectId;
   const setProjectId = useControlled ? onChange : internal.setProjectId;
   const catalog = internal.catalog;
-  const openUrl =
-    catalog?.label_studio_url && projectId
-      ? `${catalog.label_studio_url}/projects/${projectId}/data`
-      : null;
+  const openUrl = labelStudioProjectDataUrl(projectId);
 
   if (!catalog) {
     return (

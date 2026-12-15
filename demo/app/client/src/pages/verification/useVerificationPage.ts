@@ -8,6 +8,7 @@ import {
   fetchNextUnverified,
   runEventSparkDetection,
   runEventVlm,
+  removeFromLabelStudio,
   submitVerdict,
   verdictSuccessMessage,
   type EventView,
@@ -15,6 +16,7 @@ import {
 import { formatQueueAiLabel, modelArcText, sparkDetectionFor } from "../../constants";
 import { useReviewer, useThemeMode } from "../../main";
 import { useLabelStudioProjects } from "../../hooks/useLabelStudioProjects";
+import { labelStudioTaskUrl } from "../../labelStudioOpenUrl";
 import { useCallbackRef } from "../useCallbackRef";
 import {
   CLASSES,
@@ -648,11 +650,22 @@ export function useVerificationPage() {
     }
   };
 
-  const revertIncorrect = (d: Det) => {
-    setDetections((prev) =>
-      prev.map((x) => (x.id === d.id ? { ...x, verdict: null, lsTaskId: null, pendingSync: false } : x)),
-    );
-    message.info(d.lsTaskId ? `Reverted local verdict (task #${d.lsTaskId} unchanged).` : "Reverted.");
+  const revertIncorrect = async (d: Det) => {
+    if (!event || d.kind !== "ai") return;
+    setSaving(true);
+    try {
+      const updated = await removeFromLabelStudio(event.event_id, d.id, reviewer || "oacs", {
+        taskId: d.lsTaskId,
+      });
+      setEvent(updated);
+      setDetections(mapEventToDetections(updated, mediaStartOffsetRef.current));
+      setSelectedId(d.id);
+      message.success("Removed from Label Studio.");
+    } catch {
+      message.error("Could not remove from Label Studio.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const restageSaved = (d: Det) => {
@@ -716,13 +729,9 @@ export function useVerificationPage() {
     }
   };
 
-  const lsTaskUrl =
-    labelStudio.openUrl && event?.retrain?.task_id
-      ? `${labelStudio.openUrl}?task=${event.retrain.task_id}`
-      : null;
+  const lsTaskUrl = labelStudioTaskUrl(labelStudio.projectId, event?.retrain?.task_id ?? null);
 
-  const taskUrl = (taskId: number | null) =>
-    labelStudio.openUrl && taskId ? `${labelStudio.openUrl}?task=${taskId}` : null;
+  const taskUrl = (taskId: number | null) => labelStudioTaskUrl(labelStudio.projectId, taskId);
 
   const vlmEvidenceFor = (d: Det) => {
     if (!event) return "";

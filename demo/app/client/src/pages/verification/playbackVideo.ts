@@ -8,8 +8,9 @@ export interface DemoPlaybackMp4 {
 
 /**
  * Verification playback order (boxes must match JSONL / gantt):
- * 1. Spark annotated MP4 (drawn on equipment bake when present)
- * 2. Equipment annotated MP4
+ * 1. Composite verification MP4 (spark + equipment burned from JSONL)
+ * 2. Spark annotated MP4
+ * 3. Equipment annotated MP4
  * 3. Demo SAMPLE overlay from catalog metadata
  * 4. Raw taxonomy clip
  */
@@ -18,6 +19,9 @@ export function playbackMp4ForSide(event: EventView, side: Side): string | null 
   const raw = api === "left" ? event.left_mp4 : event.right_mp4;
   const spark = event.spark_detection?.sides[api]?.annotated_video;
   const equip = event.equipment_detection.sides[api]?.annotated_video;
+  const verification =
+    spark?.includes("_verification.mp4") ? spark : equip?.includes("_verification.mp4") ? equip : null;
+  if (verification) return verification;
   const detectionBake =
     spark && event.spark_detection.status === "analyzed"
       ? spark

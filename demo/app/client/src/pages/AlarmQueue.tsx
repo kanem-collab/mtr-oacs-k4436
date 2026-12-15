@@ -31,6 +31,7 @@ import type { ColumnsType, TablePaginationConfig } from "antd/es/table/interface
 import dayjs from "dayjs";
 import { useCallback, useEffect, useRef, useState, type Key, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { labelStudioProjectDataUrl } from "../labelStudioOpenUrl";
 import {
   deleteEvent,
   fetchEvents,
@@ -586,7 +587,7 @@ export function AlarmQueue() {
                 Delete selected
               </Button>
             </Popconfirm>
-            <Tooltip title="Run spark dual-head detection (primary alarm AI)">
+            <Tooltip title="Run spark detection (primary alarm AI)">
               <Button
                 icon={<ThunderboltFilled />}
                 disabled={!selectedRowKeys.length || !!bulkRunning}
@@ -635,7 +636,7 @@ export function AlarmQueue() {
           </Space>
           <Button
             icon={<ExportOutlined />}
-            href="http://192.168.50.214:8081/projects/4/data"
+            href={labelStudioProjectDataUrl(4) ?? undefined}
             target="_blank"
             rel="noreferrer"
           >
@@ -659,7 +660,7 @@ export function AlarmQueue() {
                 {bulkProgress.kind === "vlm"
                   ? "AI Validation (VLM)"
                   : bulkProgress.kind === "spark"
-                    ? "AI detection (spark dual-head)"
+                    ? "AI detection (spark)"
                     : "OHL equipment detection"}
                 {bulkRunning === bulkProgress.kind ? " running" : " complete"}
               </Typography.Text>

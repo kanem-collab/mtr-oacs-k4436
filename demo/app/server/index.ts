@@ -18,7 +18,7 @@ import {
   OACS_EQUIPMENT_CONF_MIN,
   OACS_SPARK_CONF_MIN,
 } from "./config.js";
-import { listLabelStudioProjects } from "./labelStudio.js";
+import { deleteLabelStudioTask, listLabelStudioProjects } from "./labelStudio.js";
 import {
   batchAiJob,
   getLatestStagingBatch,
@@ -27,7 +27,11 @@ import {
   startBatchAiDetection,
   updateStagingSelection,
 } from "./batchAi.js";
-import { handleDetectionVerdict, type DetectionVerdictTarget } from "./retrain.js";
+import {
+  handleDetectionVerdict,
+  removeRetrainBatchRowForDetection,
+  type DetectionVerdictTarget,
+} from "./retrain.js";
 import {
   getRetrainStatus,
   maybeRunScheduledRetrain,
@@ -310,6 +314,31 @@ app.post("/api/events/:id/verdict", async (req, res) => {
     retrain,
     Number.isFinite(totalAi) && totalAi > 0 ? totalAi : undefined,
   );
+  if (!view) return res.status(404).json({ error: "not found" });
+  res.json(view);
+});
+
+app.post("/api/events/:id/remove-label-studio", async (req, res) => {
+  const detection_id = req.body?.detection_id;
+  if (typeof detection_id !== "string" || !detection_id) {
+    return res.status(400).json({ error: "detection_id required" });
+  }
+  const reviewer = String(req.body?.reviewer || DEFAULT_REVIEWER);
+  const existing = store.getView(req.params.id);
+  if (!existing) return res.status(404).json({ error: "not found" });
+
+  const rec = existing.detection_verdicts?.[detection_id];
+  const rawTask = req.body?.task_id ?? rec?.ls_task_id;
+  const taskId = rawTask != null && rawTask !== "" ? Number(rawTask) : NaN;
+  if (Number.isFinite(taskId) && taskId > 0) {
+    const result = deleteLabelStudioTask(taskId);
+    if (!result.deleted && result.error) {
+      return res.status(502).json({ error: result.error });
+    }
+  }
+
+  removeRetrainBatchRowForDetection(req.params.id, detection_id);
+  const view = await store.clearDetectionVerdict(req.params.id, detection_id, reviewer);
   if (!view) return res.status(404).json({ error: "not found" });
   res.json(view);
 });
@@ -784,6 +813,18 @@ const sparkJob: SparkJob = {
   finishedAt: null,
   error: null,
 };
+
+app.post("/api/events/:id/reload-spark-detection", (req, res) => {
+  const updated = store.reloadSparkDetectionFromJsonl(req.params.id);
+  if (!updated) return res.status(404).json({ error: "not found" });
+  res.json(updated);
+});
+
+app.post("/api/events/:id/reload-detections", (req, res) => {
+  const updated = store.reloadDetectionsFromJsonl(req.params.id);
+  if (!updated) return res.status(404).json({ error: "not found" });
+  res.json(updated);
+});
 
 app.post("/api/events/:id/run-spark-detection", async (req, res) => {
   const view = store.getView(req.params.id);
