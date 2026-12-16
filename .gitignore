@@ -29,6 +29,8 @@ ai/labelstudio/yolo_ml_backend/tests/*.pickle
 # Local datasets and model artifacts (Gabriel OPMS drop + trained weights — rsync locally)
 data/
 models/
+# ...but not Python packages named models in the backend source.
+!backend/src/**/models/
 debug_frames/
 **/*.mp4
 **/*.jpg
