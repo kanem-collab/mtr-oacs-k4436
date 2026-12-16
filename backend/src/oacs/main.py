@@ -1,0 +1,75 @@
+"""FastAPI application factory.
+
+Run with ``uvicorn oacs.main:create_app --factory`` so importing this module has no side effects.
+"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import redis.asyncio as redis
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from oacs import __doc__ as description
+from oacs.api.health import router as health_router
+from oacs.api.router import api_router
+from oacs.core.db import create_engine, create_session_factory
+from oacs.core.errors import register_error_handlers
+from oacs.core.logging import configure_logging
+from oacs.core.realtime import ConnectionManager, PostgresEventListener
+from oacs.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
+from oacs.settings import Settings, get_settings
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level, json_output=settings.log_json)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = create_engine(settings)
+        app.state.engine = engine
+        app.state.session_factory = create_session_factory(engine)
+
+        # Used by the readiness check; Celery keeps its own broker connection.
+        app.state.redis = redis.from_url(settings.redis_url.get_secret_value())
+
+        app.state.ws_manager = ConnectionManager()
+        listener = PostgresEventListener(settings.libpq_dsn, app.state.ws_manager)
+        if settings.realtime_enabled:
+            listener.start()
+        try:
+            yield
+        finally:
+            await listener.stop()
+            await app.state.redis.aclose()
+            await engine.dispose()
+
+    app = FastAPI(
+        title="OACS API",
+        description=description or "",
+        version="0.1.0",
+        lifespan=lifespan,
+        # Do not publish interactive docs in production.
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None,
+        openapi_url=None if settings.is_production else "/openapi.json",
+    )
+    app.state.settings = settings
+
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["*"],
+            expose_headers=[REQUEST_ID_HEADER],
+        )
+    # Added last so it is outermost: every response, errors included, gets the ID.
+    app.add_middleware(RequestIdMiddleware)
+
+    register_error_handlers(app)
+    app.include_router(health_router)
+    app.include_router(api_router)
+    return app

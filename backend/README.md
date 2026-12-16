@@ -1,0 +1,161 @@
+# OACS backend
+
+The main backend of the Overhead Line Alarm Classification System: the API behind the Web MMI,
+OPMS collection, ML-service integration and the external API.
+Design: [`docs/architecture/web-mmi-and-backend-architecture.md`](../docs/architecture/web-mmi-and-backend-architecture.md).
+
+**Stack:** Python 3.13 · FastAPI · SQLAlchemy 2 (async) + asyncpg · PostgreSQL · Alembic ·
+Celery + Redis (background jobs) · WebSockets · uv
+
+## Getting started
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Docker.
+
+```bash
+cd backend
+cp .env.example .env
+uv sync                              # creates .venv with app + dev dependencies
+docker compose up -d db redis        # PostgreSQL on :5432, Redis on :6379
+uv run alembic upgrade head          # apply migrations
+uv run uvicorn oacs.main:create_app --factory --reload
+uv run celery -A oacs.jobs.app worker --loglevel=INFO       # second terminal
+uv run celery -A oacs.jobs.app beat --loglevel=INFO         # third, only for schedules
+```
+
+Open http://localhost:8000/docs for the interactive API docs.
+
+To run everything in containers instead: `docker compose up --build`.
+
+## Everyday commands
+
+| Task | Command |
+| ---- | ------- |
+| Run tests | `uv run pytest` |
+| Tests with coverage | `uv run pytest --cov=oacs` |
+| Lint | `uv run ruff check .` |
+| Format | `uv run ruff format .` |
+| Type check | `uv run mypy src` |
+| New migration | `uv run alembic revision --autogenerate -m "add alarms"` |
+| Apply migrations | `uv run alembic upgrade head` |
+| Run a worker | `uv run celery -A oacs.jobs.app worker --loglevel=INFO` |
+| Run the scheduler | `uv run celery -A oacs.jobs.app beat --loglevel=INFO` |
+| See running jobs | `uv run celery -A oacs.jobs.app inspect active` |
+| Add a dependency | `uv add <package>` (dev only: `uv add --dev <package>`) |
+
+## Layout
+
+```
+backend/
+  alembic/              database migrations (versions/ holds one file per change)
+  src/oacs/
+    main.py             create_app(): middleware, routers, startup and shutdown
+    settings.py         configuration from OACS_* environment variables
+    models.py           imports every module's models so Alembic can see them
+    core/               infrastructure only: db, errors, logging, request IDs, events, realtime
+    api/                routes owned by no module: /health, /api/v1/ws, the /api/v1 router, deps
+    jobs/               Celery app and schedule, worker DB sessions, an example job
+    modules/            business features, one package each
+  tests/
+```
+
+### Adding a module
+
+Each module maps to a sub-system in the architecture doc (security, verification, dashboard,
+notifications, data_io, opms, ml, config) and has the same shape:
+
+```
+modules/verification/
+  api.py        routes: HTTP in and out only, no business rules
+  schemas.py    Pydantic request and response models
+  service.py    business rules and transactions
+  models.py     SQLAlchemy tables owned by this module
+  tasks.py      background jobs owned by this module (optional)
+```
+
+1. Mount the router in `src/oacs/api/router.py`.
+2. Import the models in `src/oacs/models.py`, then autogenerate a migration and review it.
+3. If it has jobs, add `oacs.modules.<name>.tasks` to `TASK_MODULES` in `src/oacs/jobs/app.py`.
+4. Modules never query each other's tables; call the other module's service instead.
+
+## Background jobs
+
+Jobs run on [Celery](https://docs.celeryq.dev/) with Redis as the broker. The API only queues
+jobs; **workers** run them, and **beat** (one copy only) queues the recurring ones.
+
+```python
+# modules/opms/tasks.py
+import asyncio
+
+from oacs.jobs.app import celery_app
+from oacs.jobs.db import job_session
+
+
+@celery_app.task(
+    name="opms.collect_day", autoretry_for=(OSError,), retry_backoff=True, max_retries=3
+)
+def collect_day(line: str, operating_day: str) -> None:
+    asyncio.run(_collect_day(line, operating_day))
+
+
+async def _collect_day(line: str, operating_day: str) -> None:
+    async with job_session() as session:
+        ...
+```
+
+- **Queue a job** from async code with `await enqueue(collect_day, line="tml2", operating_day="2026-12-16")`
+  (`from oacs.jobs.app import enqueue`). It returns the job ID and does not block the event loop.
+- **Recurring jobs** go in `beat_schedule` in `src/oacs/jobs/app.py` (Hong Kong time).
+- **Tasks are synchronous.** Run async code with `asyncio.run(...)` and use `job_session()`,
+  which does not pool connections, because each `asyncio.run` has a new event loop.
+- **Give each job a stable `name`.** Queued jobs are stored by name, so renaming a function must
+  not orphan them.
+- **Make jobs idempotent.** Jobs are acknowledged only after they finish (`acks_late`), so a job
+  whose worker crashed runs again.
+- **Pass IDs, not objects.** Arguments are JSON; pickle is disabled.
+- **Results are off by default.** Record outcomes in the database; opt in with
+  `ignore_result=False` if you need `AsyncResult`.
+- **Long jobs:** the default time limit is 30 minutes (soft) and 35 (hard). Override per task, and
+  keep jobs shorter than Redis's `visibility_timeout` (2 hours).
+- **In tests**, patch `task.apply_async` (see `tests/test_jobs.py`); no broker needed.
+
+## Real-time updates (WebSocket)
+
+The Web MMI connects to `ws://<host>/api/v1/ws` and receives JSON events:
+`{"type": "examples.echo", "data": {...}, "occurred_at": "..."}`.
+
+Publish from any service or job, in the same transaction as the change:
+
+```python
+from oacs.core.events import Event, publish
+
+await publish(session, Event(type="alarm.labelled", data={"alarm_id": 42}))
+```
+
+- Events go through Postgres `NOTIFY` and are delivered only if the transaction commits. Every API
+  copy relays them to its own clients, so this works with several API copies and from workers.
+- **Send IDs, not records** (the limit is about 8 KB). Clients fetch details through the API, which
+  applies permissions.
+- The handshake checks `Origin` against `OACS_CORS_ORIGINS`.
+- **Not yet done:** WebSocket authentication and per-user filtering. Every client currently gets
+  every event. Add both with the security module (see the TODO in `src/oacs/api/ws.py`).
+
+## Conventions
+
+- **Configuration** comes only from environment variables (`OACS_` prefix); see `.env.example`.
+  Secrets never go in code, logs or the repo.
+- **Errors** all use one shape: `{"error": {"code", "message", "reference"}}`. Raise
+  `AppError` (or `NotFoundError`, `ConflictError`) from services; never return error dicts by hand.
+- **Request IDs.** Every response carries `X-Request-ID`, which also appears in every log line
+  and as the error `reference`.
+- **Database sessions** come from the `DbSession` dependency: one transaction per request,
+  committed on success and rolled back on error.
+- **Times** are stored in UTC (`timestamptz`).
+- **Migrations** are reviewed by hand. Add new structures first and remove old ones in a later
+  release.
+
+## Health checks
+
+- `GET /health/live`: the process is running.
+- `GET /health/ready`: the database and Redis answer (503 if not).
+
+Workers have no HTTP port; their container health check uses `celery inspect ping`.
