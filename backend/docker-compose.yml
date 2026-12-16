@@ -1,0 +1,93 @@
+# Local development: API, Celery worker and beat, PostgreSQL, Redis.
+#
+#   docker compose up --build          # start; API on http://localhost:8000/docs
+#   docker compose run --rm migrate    # apply database migrations
+#   docker compose down                # stop (add -v to delete the database)
+#
+# Ports are published on 127.0.0.1 only.
+
+x-app-env: &app-env
+  OACS_ENVIRONMENT: local
+  OACS_LOG_JSON: "false"
+  OACS_DATABASE_URL: postgresql+asyncpg://oacs:oacs@db:5432/oacs
+  OACS_REDIS_URL: redis://redis:6379/0
+
+x-app-deps: &app-deps
+  db:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: oacs
+      POSTGRES_PASSWORD: oacs
+      POSTGRES_DB: oacs
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oacs -d oacs"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8
+    # Broker data is transient in development; no persistence.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      <<: *app-env
+      OACS_CORS_ORIGINS: '["http://localhost:5173"]'
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on: *app-deps
+
+  worker:
+    build: .
+    command:
+      ["celery", "-A", "oacs.jobs.app", "worker", "--loglevel=INFO",
+       "--without-gossip", "--without-mingle"]
+    environment: *app-env
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A oacs.jobs.app inspect ping -d celery@$$HOSTNAME --timeout 5"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    depends_on: *app-deps
+
+  # Runs the recurring schedule. Run exactly one copy, or jobs are queued twice.
+  beat:
+    build: .
+    command:
+      ["celery", "-A", "oacs.jobs.app", "beat", "--loglevel=INFO",
+       "--schedule", "/tmp/celerybeat-schedule"]
+    environment: *app-env
+    healthcheck:
+      disable: true
+    depends_on: *app-deps
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
+
+volumes:
+  pgdata:

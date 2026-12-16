@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OACS target architecture</title>
+<meta name="claude:search" content="Architecture document for the OACS Web MMI and backend: two containers, one PostgreSQL database and one object store, on AWS or on-premises. Every point is tagged as required by the specification, committed in the tender reply, or a proposal. Includes a system diagram, requirements and commitments tables, nightly data flow, labelling loop, demo-to-target changes and open questions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141414);--ink:light-dark(#141414,#ececec);--mute:light-dark(#5c5f66,#a3a6ad);--line:light-dark(#e6e8eb,#2c2c2c);--card:light-dark(#f5f8ff,#1c1f26);--blue:#1677ff;--blue2:light-dark(#e6f4ff,#112545);--red:light-dark(#cf1322,#ff7875);--side:#1f1f1f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Plus Jakarta Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header.band{background:var(--side);color:#f2f2f2}
+header p{color:#c9ccd1;max-width:78ch;margin:.5em 0 0}
+.draft{display:inline-block;font-size:13px;color:#c9ccd1;border:1px solid #444;border-radius:6px;padding:2px 10px;margin-bottom:14px}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.15;margin:0 0 .4em;font-weight:800}
+h3{font-size:18px;margin:1.2em 0 .3em}
+p,li{max-width:78ch}
+.mute{color:var(--mute)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:26px}
+.figs div{border-top:3px solid var(--blue);padding-top:8px}
+.figs b{display:block;font-size:30px;line-height:1.1}
+.figs span{font-size:14px;color:#c9ccd1}
+.t{display:inline-block;font-size:12px;font-weight:700;line-height:1.5;border-radius:4px;padding:0 6px;margin-right:4px;white-space:nowrap;vertical-align:1px}
+.ts{border:1px solid currentColor}
+.tt{background:var(--blue);color:#fff}
+.tp{border:1px dashed currentColor;opacity:.85}
+.key{margin-top:18px;font-size:14px;color:#c9ccd1;display:flex;flex-wrap:wrap;gap:6px 18px}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);white-space:nowrap}
+nav a{color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--blue2);outline:none}
+.scroll{overflow-x:auto}.scroll a{flex:none}
+figure{margin:18px 0 0}
+figure .scroll{border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+svg.arch{display:block;width:100%;min-width:900px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:90ch}
+.alt{background:var(--card)}
+.steps{display:grid;gap:8px;margin-top:16px}
+.steps div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:baseline;padding:10px 14px;border-left:4px solid var(--blue);background:var(--bg);border-radius:0 8px 8px 0}
+.steps b{font-size:15px}
+.steps p{margin:0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px;margin-top:14px}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.chain span{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:14px}
+.chain i{font-style:normal;color:var(--mute)}
+.chain.bad span:last-child{border-color:var(--red);color:var(--red)}
+.chain.good span{border-color:var(--blue)}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mute);font-weight:600}
+td:first-child{white-space:nowrap;font-weight:600}
+ol.dec{padding-left:1.2em}
+ol.dec li{margin-bottom:12px}
+code{font-size:14px;background:var(--card);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-weight:400}.stack td:empty{display:none}.steps div{grid-template-columns:1fr;gap:2px}}
+@media print{nav{display:none}.band{padding-block:20px}header.band{background:#fff;color:#000}header p,.figs span,.key{color:#333}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="in">
+  <span class="draft">Draft for discussion · not a contract submission · 15 Dec 2026</span>
+  <h1>OACS architecture: two containers, one database, one bucket</h1>
+  <p><span class="t tp">Proposal</span>Ship the Web MMI and backend as one codebase that runs in two roles. <b>web</b> serves the MMI and the API. <b>worker</b> runs ingest, jobs, alarm rules and notifications. PostgreSQL holds alarms, labels, users and the audit trail. Media lives in object storage. No Kubernetes, message broker or microservices.</p>
+  <p><span class="t tt">Tendered</span>Underneath are the AWS services we committed to in our Round 2 reply of 6 Aug 2026: ECS, RDS PostgreSQL Multi-AZ, S3, AWS WAF, an Application Load Balancer, API gateway throttling, SageMaker, Tableau, CloudWatch with SNS, and CodePipeline. <span class="t ts">Spec</span>The specification itself names only AWS (inside MTR Data Studio's Landing Zone), S3 as MTR's data lake, SageMaker, and Tableau as an option.</p>
+  <div class="figs">
+    <div><b>2</b><span>container roles from one image (proposal)</span></div>
+    <div><b>12:00</b><span>latest time for nightly results (§4.5.9); tendered: typically 08:00</span></div>
+    <div><b>5 s</b><span>maximum response time for server, API and charts (§5.1.2)</span></div>
+    <div><b>99.5%</b><span>availability target we tendered (spec minimum 99%, §5.1.1)</span></div>
+  </div>
+  <div class="key"><span><span class="t ts">Spec</span>required by the Particular Specification</span><span><span class="t tt">Tendered</span>committed in our Round 2 reply</span><span><span class="t tp">Proposal</span>not yet agreed by anyone</span></div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#system">Architecture</a><a href="#spec">Spec requirements</a><a href="#tender">Our commitments</a><a href="#flow">Nightly flow</a><a href="#labels">Labelling</a><a href="#deploy">AWS and on-prem</a><a href="#changes">From demo</a><a href="#open">Open questions</a>
+</nav>
+
+<section class="band" id="system"><div class="in">
+  <h2>Every request and every clip passes through the same two containers</h2>
+  <p class="mute">Blue boxes are what Kodifly builds. The other boxes are services we tendered or MTR systems we connect to.</p>
+  <figure>
+    <div class="scroll">
+    <svg class="arch" viewBox="0 0 1200 620" role="img" aria-label="OACS system diagram: users and external endpoints reach the web container through the edge (WAF, load balancer, API gateway); OPMS exports land in the MTR S3 data lake and the worker ingests them; both containers use PostgreSQL and object storage; the worker drives the ML pipeline, email and the data warehouse export, and Tableau reads reporting tables.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+      </defs>
+      <g fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="5 5">
+        <rect x="14" y="40" width="212" height="560" rx="12"/>
+        <rect x="248" y="40" width="940" height="560" rx="12"/>
+        <rect x="470" y="70" width="708" height="350" rx="10"/>
+      </g>
+      <g font-size="13" fill="currentColor" fill-opacity=".7" font-weight="600">
+        <text x="28" y="62">MTR network</text>
+        <text x="262" y="62">MTR Data Studio AWS Landing Zone (later: on-prem server)</text>
+        <text x="484" y="92">Private subnet</text>
+      </g>
+      <g font-size="15" font-weight="700" fill="currentColor" text-anchor="middle">
+        <g stroke="currentColor" stroke-opacity=".5" fill="var(--bg)">
+          <rect x="30" y="100" width="180" height="64" rx="8"/>
+          <rect x="30" y="200" width="180" height="64" rx="8"/>
+          <rect x="30" y="430" width="180" height="64" rx="8"/>
+          <rect x="268" y="124" width="180" height="96" rx="8"/>
+          <rect x="268" y="430" width="180" height="64" rx="8"/>
+          <rect x="770" y="120" width="190" height="84" rx="8"/>
+          <rect x="770" y="300" width="190" height="84" rx="8"/>
+          <rect x="986" y="120" width="180" height="84" rx="8"/>
+          <rect x="986" y="300" width="180" height="84" rx="8"/>
+          <rect x="490" y="500" width="190" height="64" rx="8"/>
+          <rect x="770" y="500" width="190" height="64" rx="8"/>
+          <rect x="986" y="500" width="180" height="64" rx="8"/>
+        </g>
+        <g stroke="#1677ff" stroke-width="2" fill="var(--blue2)">
+          <rect x="490" y="120" width="220" height="84" rx="8"/>
+          <rect x="490" y="300" width="220" height="84" rx="8"/>
+        </g>
+        <text x="120" y="128">MMI users</text>
+        <text x="120" y="228">External ML endpoint</text>
+        <text x="120" y="458">OPMS console</text>
+        <text x="358" y="152">Edge</text>
+        <text x="358" y="458">MTR S3 data lake</text>
+        <text x="600" y="154">oacs-web</text>
+        <text x="600" y="334">oacs-worker</text>
+        <text x="865" y="154">PostgreSQL</text>
+        <text x="865" y="334">Object storage</text>
+        <text x="1076" y="154">Tableau</text>
+        <text x="1076" y="334">ML pipeline</text>
+        <text x="585" y="528">Email</text>
+        <text x="865" y="528">MTR data warehouse</text>
+        <text x="1076" y="528">Logs and metrics</text>
+        <g font-size="12" font-weight="400" fill-opacity=".75">
+          <text x="120" y="148">Chrome · Edge · Firefox</text>
+          <text x="120" y="248">external stakeholders</text>
+          <text x="120" y="478">on-prem · export script</text>
+          <text x="358" y="172">AWS WAF · ALB</text>
+          <text x="358" y="189">API gateway throttling</text>
+          <text x="358" y="206">TLS 1.2 minimum</text>
+          <text x="358" y="478">clips + metadata</text>
+          <text x="600" y="174">Web MMI (4 modules)</text>
+          <text x="600" y="191">REST API v1 · auth · roles</text>
+          <text x="600" y="354">ingest · inference jobs</text>
+          <text x="600" y="371">alarm rules · exports · housekeeping</text>
+          <text x="865" y="174">RDS Multi-AZ</text>
+          <text x="865" y="191">alarms · labels · audit · jobs</text>
+          <text x="865" y="354">S3</text>
+          <text x="865" y="371">clips · exports · datasets</text>
+          <text x="1076" y="174">reads reporting</text>
+          <text x="1076" y="191">tables</text>
+          <text x="1076" y="354">SageMaker or local</text>
+          <text x="1076" y="371">same Docker images</text>
+          <text x="585" y="548">provider to agree</text>
+          <text x="865" y="548">processed results + video</text>
+          <text x="1076" y="548">CloudWatch · SNS alerts</text>
+        </g>
+      </g>
+      <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+        <path d="M210 132 L266 160"/>
+        <path d="M210 232 L266 192"/>
+        <path d="M448 162 L488 162"/>
+        <path d="M210 462 L266 462"/>
+        <path d="M448 462 Q480 462 480 420 L480 362 L488 356"/>
+        <path d="M710 152 L768 152"/>
+        <path d="M710 184 L770 300"/>
+        <path d="M710 318 L770 196"/>
+        <path d="M710 352 L768 352"/>
+        <path d="M960 162 L984 162"/>
+        <path d="M960 342 L984 342"/>
+        <path d="M640 384 L640 410 L1076 410 L1076 386"/>
+        <path d="M560 384 L560 498"/>
+        <path d="M690 384 Q760 440 800 498"/>
+      </g>
+      <g font-size="12" fill="currentColor" fill-opacity=".8">
+        <text x="216" y="134">HTTPS</text>
+        <text x="216" y="226">API key</text>
+        <text x="452" y="154">HTTPS</text>
+        <text x="216" y="452">export</text>
+        <text x="488" y="440">ingest</text>
+        <text x="716" y="144">TLS</text>
+        <text x="728" y="240" text-anchor="end">media links</text>
+        <text x="716" y="290" text-anchor="end">jobs table</text>
+        <text x="716" y="344">clips</text>
+        <text x="770" y="402">start training / batch inference</text>
+        <text x="566" y="474">alerts</text>
+        <text x="806" y="484">export</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption><span class="t tp">Proposal</span>Only the worker talks to the ML pipeline, email and the data warehouse. The web container only reads and writes PostgreSQL and hands out short-lived media links, so a slow model or mail server can't slow down the MMI. Background jobs use a table in PostgreSQL, so there's no separate queue service to run.</figcaption>
+  </figure>
+
+  <div class="two">
+    <div>
+      <h3>oacs-web</h3>
+      <p><span class="t ts">Spec</span>The four MMI modules (Verification, Dashboard, Admin, Machine learning) and the backend modules of §4.1.8: security, data import and export, dashboard and analytics, database and network configuration, and API. <span class="t tt">Tendered</span>Versioned REST API with an OpenAPI 3.0 specification. <span class="t tp">Proposal</span>Build it from the demo's React MMI and Express API, and keep it stateless.</p>
+    </div>
+    <div>
+      <h3>oacs-worker</h3>
+      <p><span class="t tp">Proposal</span>The same image started with a different command, with no web port. It handles ingest from the data lake, batch inference and retraining jobs, custom alarm rules, notifications, exports, the data-warehouse export, and clearing logs after 180 days. ffmpeg and Python model clients run here as jobs, never inside a web request.</p>
+    </div>
+  </div>
+  <h3>Deliberately left out</h3>
+  <p><span class="t tp">Proposal</span>Kubernetes, a service mesh, microservices, Kafka and Redis. Neither the specification nor our tender reply asks for them. ECS running two container roles covers what we need.</p>
+</div></section>
+
+<section class="band alt" id="spec"><div class="in">
+  <h2>What the specification requires, and how this design meets it</h2>
+  <p class="mute">The specification doesn't name a database product, a compute service, a load balancer or a storage service for the application itself. For the database it requires storage, update and backup (§4.3.3) and expansion capability (§5.3.1).</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Clause</th><th>Requirement</th><th>How it's met</th></tr></thead>
+    <tbody id="specRows"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band" id="tender"><div class="in">
+  <h2>What we committed to in our Round 2 reply</h2>
+  <p class="mute">These come from our own reply, not from the specification. The reply also refers to our Technical Proposal (its Sections 1.2 and 3), which isn't in the project repo, so there may be more commitments than this list.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Area</th><th>Commitment</th><th>Reply row</th></tr></thead>
+    <tbody id="tenderRows"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band alt" id="flow"><div class="in">
+  <h2>A day's alarms are classified and ready for operators before noon</h2>
+  <p><span class="t ts">Spec</span>§4.5.9: daily ingestion of the full day's traffic-hour data, with a cut-off no earlier than 01:00 the next day and at least 800 HD clips of 5 seconds. Results no later than noon. <span class="t tt">Tendered</span>Results typically ready by 08:00. No other times are fixed.</p>
+  <div class="steps" id="steps"></div>
+</div></section>
+
+<section class="band" id="labels"><div class="in">
+  <h2>Verification labels should land in our own database so retraining can use them</h2>
+  <div class="two">
+    <div>
+      <h3>Today (demo)</h3>
+      <div class="chain bad"><span>Verdict: incorrect</span><i>→</i><span>ffmpeg cuts a clip to local disk</span><i>→</i><span>Python writes a task into Label Studio's SQLite file through Django</span><i>→</i><span>annotation stays in Label Studio</span></div>
+      <p class="mute">The verdict is recorded in the demo's activity log and <code>next-batch.jsonl</code>. The annotation made in Label Studio never comes back into the Web MMI; offline scripts such as <code>export_labelstudio_taxonomy.py</code> read it from SQLite for training. The Alarm Queue's Label Studio button is hardcoded to one LAN address.</p>
+    </div>
+    <div>
+      <h3>Target</h3>
+      <div class="chain good"><span>Accept / reject / reclassify in Verification</span><i>→</i><span>label + audit record in PostgreSQL</span><i>→</i><span>versioned dataset (Feature Store + S3 snapshots)</span><i>→</i><span>retraining</span><i>→</i><span>registry gate</span><i>→</i><span>new model in a later nightly batch</span></div>
+      <p><span class="t tt">Tendered</span>Each step after PostgreSQL is in our Round 2 reply. Retraining is triggered by a threshold of new verified labels, a monthly schedule, a Model Monitor drift alert, or a manual start. A candidate model is promoted only if each class reaches F1 ≥ 0.80 and it doesn't regress. <span class="t ts">Spec</span>Deployment also needs the Model Verification Record, with F1 &gt; 0.95 on at least 2,000 random processed alarms per line (§5.5.6).</p>
+    </div>
+  </div>
+  <h3>The labelling platform still has to be decided</h3>
+  <p><span class="t ts">Spec</span>§3.3.19 lists a "labelling platform" as part of the ML service we provide. §5.1.3 doesn't allow free software without paid commercial support unless the Engineer approves it. <span class="t tt">Tendered</span>Our reply doesn't name a labelling tool; it describes labelling in the Verification module.</p>
+  <ul>
+    <li><b>Option A:</b> the Verification module is the labelling platform, and Label Studio stays a Kodifly-internal tool for preparing training data. The Verification module must then support every annotation type the models need.</li>
+    <li><b>Option B:</b> deliver Label Studio as the labelling platform. That needs a supported edition or the Engineer's approval, and it would connect through Label Studio's API rather than writing to its database.</li>
+  </ul>
+  <p><span class="t tp">Proposal</span>Option A, because it matches what we tendered.</p>
+</div></section>
+
+<section class="band alt" id="deploy"><div class="in">
+  <h2>The same images move from AWS to on-prem; only configuration changes</h2>
+  <p><span class="t ts">Spec</span>§5.8 requires a cloud-agnostic, containerised application with no dependency on proprietary vendor services, databases or APIs, and a move to an on-prem server if the Engineer confirms. <span class="t tp">Proposal</span>Reach AWS-specific services through small adapters: object storage through the S3 API, email through SMTP, and ML through one provider interface.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Part</th><th>AWS production</th><th>On-prem</th></tr></thead>
+    <tbody id="deployRows"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band" id="changes"><div class="in">
+  <h2>The demo's MMI is kept; storage, sign-in and background jobs are replaced</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Area</th><th>Demo today (checked in code)</th><th>Target (proposal)</th></tr></thead>
+    <tbody id="chgRows"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band alt" id="open"><div class="in">
+  <h2>Open questions before the System Design submission</h2>
+  <div class="two">
+    <div>
+      <h3>Decisions for Kodifly</h3>
+      <ol class="dec">
+        <li><b>Labelling platform (§3.3.19):</b> option A or option B above.</li>
+        <li><b>Live numbers in the MMI:</b> Tableau is committed for the Dashboard module. Should live operational numbers, such as queue size and job status, also be native MMI charts?</li>
+        <li><b>Session limits to propose:</b> the MMI's automatic logout period (§5.2.1), and the API's maximum and idle session times. The spec's examples are 60 and 30 minutes (§5.3.4).</li>
+        <li><b>Sign-in:</b> the spec requires user and role management, login and automatic logout, and doesn't mention single sign-on. Should we ask MTR whether they want SSO?</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Information to get from MTR</h3>
+      <ol class="dec" start="5">
+        <li><b>§3.1.10 vs §3.1.12:</b> if our account starts inside the Landing Zone, what does "migrated to the Data Studio AWS cloud platform" move?</li>
+        <li><b>Landing Zone rules:</b> which services, regions and network rules the Managed Service Provider allows.</li>
+        <li><b>Standards S/CC-tel/DS/16(99) and S/CC-tel/DS/19(99):</b> named in Appendices F and G, but we don't have the documents.</li>
+        <li><b>On-prem server:</b> Appendix I's specification, needed for on-prem sizing.</li>
+        <li><b>§5.1.3 and open-source components:</b> what support route satisfies the Engineer for PostgreSQL, Node.js, React, ffmpeg and the model frameworks.</li>
+        <li><b>Our own Technical Proposal:</b> add it to the project repo so every commitment can be checked.</li>
+      </ol>
+    </div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="in">
+  <p>Sources: Particular Specification Q115388; Kodifly's Round 2 Q&amp;A reply of 6 Aug 2026 (Annexes A to C); the demo code in <code>demo/app</code>. Clause and row numbers are given next to each point. Anything tagged Proposal hasn't been agreed by anyone.</p>
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tag={S:'<span class="t ts">Spec</span>',T:'<span class="t tt">Tendered</span>',P:'<span class="t tp">Proposal</span>'};
+const fmt=s=>esc(s).replace(/\[(S|T|P)\]/g,(m,k)=>tag[k]);
+const rows=(id,data,tagCol)=>{document.getElementById(id).innerHTML=data.map(r=>`<tr>${r.map((c,i)=>`<td>${i===tagCol?fmt(c):esc(c)}</td>`).join('')}</tr>`).join('')};
+
+rows('specRows',[
+ ['§3.1.10–12','An AWS account in the MTR Data Studio AWS Landing Zone, set up with their Managed Service Provider. Kodifly pays cloud charges until the end of the 2-year defects liability period (§3.3.18). The production system and account migrate to the Data Studio AWS platform before the project ends.','[T] Docker images and infrastructure as code, so the migration is a controlled, tested cut-over.'],
+ ['§3.1.13','Follow Appendix F (network security standard) and Appendix G (data interface with Data Studio).','Open: we don\'t have either standard yet.'],
+ ['§4.1.7','Activity log management.','[P] An append-only audit table in PostgreSQL. The demo already keeps activity_log.jsonl.'],
+ ['§4.1.8','Modular design for future lines, with the listed sub-systems.','[P] One modular codebase in two container roles. A line is a field in the data, not a separate deployment.'],
+ ['§4.3.1–2','Secure communication between client, web server, application server and database.','[T] HTTPS through the ALB with TLS 1.2 minimum, mutual TLS between application tiers inside a private subnet, TLS to RDS with certificate validation.'],
+ ['§4.3.2','Security module: user identity, credentials and authorisation; authentication.','[T] Authentication at the application and the API gateway. [P] Users, roles and sessions stored in PostgreSQL.'],
+ ['§4.3.2','Data import and export in common formats; an automatic export script from the data source; the data connection from the on-prem OPMS console to the MTR data lake in AWS S3.','[T] Import and export in CSV, JSON, image and MP4. [P] The worker ingests from the data lake.'],
+ ['§4.3.2, §5.3.2','Dashboard and analytics with user-built reports and false-alarm statistics. Compatible with the Data Studio AWS platform, with no impact on its existing services.','[T] Pre-aggregated analytics presented through Tableau. [P] Reporting tables in PostgreSQL refreshed after each batch.'],
+ ['§4.3.2, §5.3.4','API with GET, POST, PUT, PATCH and DELETE; frequent calls blocked; a credential on every call, re-authenticated each call; maximum and idle session timeouts.','[T] Versioned REST API with OpenAPI 3.0; rate limits through AWS WAF and API gateway throttling.'],
+ ['§3.3.19(c), §4.5.2','MMI pop-up and email. Follow-up when alarms are detected (§4.5.2) and when a verified alarm is true (§3.3.19c); monthly reminder for unverified alarms; rising counts at a location; user-defined alarm logic; thresholds set in the MMI.','[T] Rules stored as configuration records in PostgreSQL, evaluated after the nightly batch and on demand. [P] The worker sends the notifications.'],
+ ['§3.3.17','Processed alarm results and videos integrated into the MTR data warehouse.','[P] A worker export job. The frequency is still to agree.'],
+ ['§3.3.19','At least two models (visible light and infrared), up to 10 identified and 10 false-positive classes, up to 2,000 samples per class, and a labelling platform.','[T] Labelling in the Verification module. The labelling platform question is still open.'],
+ ['§4.5.3–8, §5.4','Pipeline on local workstations and AWS SageMaker; containerised processing and training; model registry; CI/CD deployment; continuous training on verified records.','[T] SageMaker training and processing jobs, Model Registry, Model Monitor, Feature Store, with the same Docker images running locally.'],
+ ['§4.5.9','Full day ingested (cut-off no earlier than 01:00, at least 800 HD 5-second clips); results by noon.','[T] Batch transform; results typically by 08:00.'],
+ ['§4.5.11','External endpoint can infer alarms through our data connection and API; its results are shown in the MMI.','[P] Partners use the API, and their results are stored as a separate model source.'],
+ ['§5.1.1–2','At least 99% functionality, operability, performance, reliability and safety; responses within 5 seconds.','[T] 99.5% availability target through Multi-AZ, ALB health checks and automatic task replacement. [P] Heavy work only in the worker.'],
+ ['§5.1.3','No free software without paid commercial support unless the Engineer approves.','Open: the support route for each open-source component.'],
+ ['§5.2.1','Roles decide privileges and screens; automatic logout after a fixed period; Chrome, Firefox and Edge.','[P] Predefined roles checked on every MMI route and API call.'],
+ ['§5.3.3','System logs kept 180 days with automatic housekeeping.','[P] CloudWatch log groups with 180-day retention, plus a worker job for logs stored in the database.'],
+ ['§5.6–5.7','MMI reachable from the MTR corporate network, including Data Studio. TLS between networks. Private subnet. WAF rules on IP addresses, headers, body, URL, SQL injection and XSS.','[S] WAF in front of the web server. [T] AWS WAF (used for rate limiting) and a private VPC subnet.'],
+ ['§5.8','Cloud-agnostic, containerised, no proprietary lock-in, on-prem migration on request.','[P] AWS services behind adapters; the same images run on-prem.']
+],2);
+
+rows('tenderRows',[
+ ['Platform','Containerised backend in the MTR AWS Landing Zone (application tier, RDS PostgreSQL, S3) with a SageMaker pipeline, Model Registry and Model Monitor.','§3.2.1'],
+ ['Platform','Described as "ECS, RDS Multi-AZ, SageMaker".','§9.1.2'],
+ ['Cost','Cloud charges until the end of the defects liability period are paid by Kodifly and included in the contract price.','§3.1.11'],
+ ['Migration','Docker and infrastructure as code; migration into the Data Studio platform as a controlled, tested cut-over, paid by Kodifly.','§3.1.12'],
+ ['Delivery','Source code under version control, integrated with AWS CodePipeline.','§3.3.1'],
+ ['Edge','HTTPS through the AWS Application Load Balancer, TLS 1.2 minimum (1.3 preferred), HTTP-to-HTTPS redirect.','§4.3.1'],
+ ['Internal','Private VPC subnet, mutual TLS between application tiers, TLS to RDS with server-certificate validation.','§4.3.2'],
+ ['Security','Authentication at the application layer and the API gateway.','§4.3.2'],
+ ['API','Versioned REST API, all five methods, rate limits through AWS WAF and API gateway throttling, OpenAPI 3.0 at design stage.','§4.3.2'],
+ ['Data','User import and export in CSV, JSON, image and MP4.','§4.3.2'],
+ ['Database','AWS RDS PostgreSQL Multi-AZ with automated backups and point-in-time recovery.','§4.3.3'],
+ ['Dashboard','Tableau is the committed dashboard platform; analytics are pre-aggregated.','§3.2.3, §4.3.2'],
+ ['Alarm rules','Rules stored as configuration records in RDS PostgreSQL, evaluated after the nightly batch and on demand.','Q2, Q3'],
+ ['Timing','Nightly results typically in the Verification module by 08:00, never later than noon.','Q2, Q5'],
+ ['Labelling','Accept, reject and reclassify in the Verification module, with an immutable audit trail.','Q5(a)'],
+ ['Datasets','Verified labels go to SageMaker Feature Store with S3 snapshots; each model version is linked to its snapshot.','Q5(b)'],
+ ['Retraining','Triggered by a label threshold, a monthly schedule, a drift alert, or a manual start.','Q5(c)'],
+ ['Release','Promote only at F1 ≥ 0.80 per class with no regression; blue-green deployment with one-click rollback.','Q5(d)'],
+ ['Inference','Persistent, multi-model and multi-variant endpoints; batch transform for whole datasets.','§4.5.7'],
+ ['Availability','99.5% target through Multi-AZ, ALB health checks and automatic task replacement.','§11.3.2'],
+ ['Monitoring','CloudWatch alarms with SNS alerts.','§9.2.2']
+],-1);
+
+document.getElementById('steps').innerHTML=[
+ ['01:00 at the earliest','[S] Cut-off for the day (§4.5.9). The export script has moved the day\'s clips and metadata from the on-prem OPMS console to the MTR S3 data lake (§4.3.2).'],
+ ['after cut-off','[P] Ingest. The worker records each new alarm in PostgreSQL, checks its media, and makes browser-playable copies in object storage.'],
+ ['after ingest','[T] Batch inference with the visible-light and infrared models (SageMaker batch transform). [P] The worker starts it and writes results and model version back to each alarm.'],
+ ['typically 08:00, at the latest 12:00','[T] Results appear in the Verification module. [S] Results from an external endpoint are also shown in the MMI (§4.5.11).'],
+ ['after each batch','[S] Notification to follow up on detected alarms (§4.5.2). [T] Custom alarm rules are evaluated against the new data, with MMI pop-up and email.'],
+ ['during the day','[T] Operators accept, reject or reclassify, and each decision is time-stamped and attributed. [S] When a verified alarm is true, a follow-up notification goes out (§3.3.19c).'],
+ ['monthly','[S] Reminder for alarms not yet verified (§3.3.19c). [T] Scheduled retraining, alongside the label-threshold, drift and manual triggers.'],
+ ['frequency to agree','[S] Processed results and videos go to the MTR data warehouse (§3.3.17). Logs older than 180 days are deleted (§5.3.3).']
+].map(([t,d])=>`<div><b>${esc(t)}</b><p>${fmt(d)}</p></div>`).join('');
+
+rows('deployRows',[
+ ['Containers','[T] ECS. [P] Fargate, with 2 web tasks and 1 worker task.','[P] docker compose with the same images.'],
+ ['Database','[T] RDS PostgreSQL Multi-AZ, automated backups, point-in-time recovery.','[P] PostgreSQL with backups; support route to agree (§5.1.3).'],
+ ['Media','[T] S3.','[P] An S3-compatible store with a supported option (§5.1.3).'],
+ ['Edge','[T] AWS WAF, ALB with TLS 1.2 minimum, API gateway throttling. [S] DNS name and SSL certificate free-issued by MTR (§3.2.3).','Open: design with MTR to the Appendix F standard.'],
+ ['ML','[T] SageMaker training and processing jobs, endpoints and batch transform, Model Registry, Model Monitor, Feature Store.','[S] The pipeline also runs on local workstations (§4.5.3). [T] Same Docker images.'],
+ ['Email','[S] Email notifications required (§3.3.19c). [P] Provider not chosen.','Open: MTR mail relay, to confirm.'],
+ ['Dashboards','[T] Tableau, with licences free-issued by MTR (§3.2.3).','Open: how Tableau runs on-prem is not yet checked.'],
+ ['Logs','[T] CloudWatch with SNS alerts. [S] 180-day retention (§5.3.3).','[P] File logs with 180-day rotation.'],
+ ['Delivery','[T] AWS CodePipeline; infrastructure as code.','[P] Images pulled from a registry.']
+],-2);
+for(const tr of document.querySelectorAll('#deployRows tr'))for(const td of [...tr.cells].slice(1))td.innerHTML=fmt(td.textContent);
+
+rows('chgRows',[
+ ['Storage','JSONL files under data/curated (events, labels, arc segments, comments, activity log, predictions)','PostgreSQL tables with migrations'],
+ ['Media','Local data/ folder','Object storage with short-lived links'],
+ ['Sign-in','No login. deploy-local.sh listens on every network interface; the Docker setup publishes on 127.0.0.1 only','Login, roles, sessions, API keys'],
+ ['Long work','ffmpeg and Python run as child processes of the web server; the verdict request waits on ffmpeg and the Label Studio import','Jobs run by the worker'],
+ ['Labelling','Tasks written into Label Studio\'s SQLite file through Django; annotations not read back into the MMI','Depends on the labelling-platform decision'],
+ ['Links','Alarm Queue\'s Label Studio button hardcoded to one LAN address','All addresses from configuration'],
+ ['Models','VLM and YOLO Python environments on the developer machine','Versioned model images through the registry'],
+ ['Kept','React, Ant Design and Pro Components MMI; Kodifly theme in client/src/theme.ts; Express API; Dockerfile','Same stack, run as web and worker']
+],-1);
+}
+</script>
+</body>
+</html>
