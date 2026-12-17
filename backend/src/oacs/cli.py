@@ -34,10 +34,8 @@ def _read_password(from_stdin: bool) -> str:
 
 async def _create_user(args: argparse.Namespace, password: str) -> str:
     engine = create_async_engine(get_settings().database_url.get_secret_value(), poolclass=NullPool)
-    message = ""
     try:
-        # Let the loop finish: session_scope commits only when its generator resumes.
-        async for session in session_scope(create_session_factory(engine)):
+        async with session_scope(create_session_factory(engine)) as session:
             user = await create_user(
                 session,
                 username=args.username,
@@ -46,10 +44,9 @@ async def _create_user(args: argparse.Namespace, password: str) -> str:
                 password=password,
                 must_change_password=args.must_change_password,
             )
-            message = f"Created user {user.username} ({user.id})"
+        return f"Created user {user.username} ({user.id})"
     finally:
         await engine.dispose()
-    return message
 
 
 def _parser() -> argparse.ArgumentParser:

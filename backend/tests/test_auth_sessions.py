@@ -176,10 +176,9 @@ async def test_session_scope_commits_only_flagged_errors(error: AppError, commit
     factory = MagicMock(return_value=MagicMock(__aenter__=AsyncMock(return_value=session)))
     factory.return_value.__aexit__ = AsyncMock(return_value=False)
 
-    scope = session_scope(factory)
-    await anext(scope)
     with pytest.raises(type(error)):
-        await scope.athrow(error)
+        async with session_scope(factory):
+            raise error
 
     assert session.commit.await_count == (1 if committed else 0)
     assert session.rollback.await_count == (0 if committed else 1)

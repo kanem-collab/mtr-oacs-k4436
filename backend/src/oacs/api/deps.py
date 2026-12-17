@@ -10,7 +10,8 @@ from oacs.core.db import session_scope
 
 
 async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
-    async for session in session_scope(request.app.state.session_factory):
+    # FastAPI throws the request's exception in at this yield; session_scope sees it.
+    async with session_scope(request.app.state.session_factory) as session:
         yield session
 
 
