@@ -574,3 +574,35 @@ body,
   max-height: 220px;
   object-fit: contain;
 }
+
+/* Sidebar stays dark in both themes; keep the logo-row divider identical. */
+.ant-pro-sider .ant-pro-sider-logo {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ant-pro-sider .ant-pro-sider-logo::after {
+  display: none;
+}
+
+/* Sidebar colours never follow the page theme: same dark palette in light and dark mode. */
+.ant-pro-sider,
+.ant-pro-sider .ant-layout-sider-children {
+  background: #1f1f1f !important;
+}
+.ant-pro-sider .ant-menu,
+.ant-pro-sider .ant-menu-item {
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.75) !important;
+}
+.ant-pro-sider .ant-menu-item:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #fff !important;
+}
+.ant-pro-sider .ant-menu-item-selected,
+.ant-pro-sider .ant-menu-item-selected:hover {
+  background: #112545 !important;
+  color: #3c89e8 !important;
+}
+.ant-pro-sider .ant-menu-item-selected .anticon,
+.ant-pro-sider .ant-menu-item-selected a {
+  color: #3c89e8 !important;
+}
