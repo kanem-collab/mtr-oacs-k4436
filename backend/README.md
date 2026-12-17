@@ -22,6 +22,12 @@ uv run celery -A oacs.jobs.app worker --loglevel=INFO       # second terminal
 uv run celery -A oacs.jobs.app beat --loglevel=INFO         # third, only for schedules
 ```
 
+Create the first account (there is no default one). The password is asked for twice:
+
+```bash
+uv run oacs create-user --username admin --display-name "OACS Admin"
+```
+
 Open http://localhost:8000/docs for the interactive API docs.
 
 To run everything in containers instead: `docker compose up --build`.

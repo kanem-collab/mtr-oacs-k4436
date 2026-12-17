@@ -6,36 +6,16 @@ that is rolled back.
 """
 
 import hashlib
-from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
-
-from tests.db import migrated_database_url
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 pytestmark = pytest.mark.db
 
 HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA"
-
-
-@pytest.fixture(scope="module")
-def database_url() -> Iterator[str]:
-    yield from migrated_database_url()
-
-
-@pytest.fixture
-async def conn(database_url: str) -> AsyncIterator[AsyncConnection]:
-    engine = create_async_engine(database_url)
-    async with engine.connect() as connection:
-        transaction = await connection.begin()
-        try:
-            yield connection
-        finally:
-            await transaction.rollback()
-    await engine.dispose()
 
 
 async def insert_user(conn: AsyncConnection, **values: Any) -> Any:

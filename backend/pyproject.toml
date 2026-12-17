@@ -15,6 +15,9 @@ dependencies = [
     "uvicorn[standard]>=0.32",
 ]
 
+[project.scripts]
+oacs = "oacs.cli:main"
+
 [dependency-groups]
 dev = [
     "asyncpg-stubs>=0.32.0",
@@ -44,7 +47,7 @@ select = ["E", "W", "F", "I", "B", "UP", "N", "S", "ASYNC", "SIM", "RUF"]
 ignore = ["B008"]  # FastAPI's Depends() in argument defaults
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]  # asserts; fixed passwords in test data
 
 [tool.mypy]
 python_version = "3.13"
