@@ -171,6 +171,8 @@ The browser never sees the token, and nothing goes in `localStorage`.
   `auth: CurrentAuth` (from `oacs.api.deps`).
 - The WebSocket checks the same cookie at the handshake and closes at the session's maximum age.
 - Every sign-in, failure, lockout, sign-out and expiry is written to `auth_events`.
+- A nightly job (`auth.purge_expired`, 03:15 Hong Kong time, run by beat) deletes sessions
+  that ended over 30 days ago (`OACS_SESSION_RETENTION_DAYS`) and sign-in log rows past 180 days.
 - Not yet: roles and permissions, password change, rate limiting per user.
 
 ## Conventions
