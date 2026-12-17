@@ -11,8 +11,8 @@ writes to these tables:
 The triggers live in the migration, not in the models: SQLAlchemy cannot declare them.
 """
 
-from oacs.modules.auth.models.auth_event import AuthEvent
-from oacs.modules.auth.models.session import Session
-from oacs.modules.auth.models.user import User
+from oacs.models.auth.auth_event import AuthEvent
+from oacs.models.auth.session import Session
+from oacs.models.auth.user import User
 
 __all__ = ["AuthEvent", "Session", "User"]

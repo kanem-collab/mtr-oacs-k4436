@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import INET, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from oacs.core.db import Base
-from oacs.modules.auth.models._common import USER_AGENT_MAX, IPAddress, sql_in
+from oacs.models.auth._common import USER_AGENT_MAX, IPAddress, sql_in
 
 REVOKED_REASONS = (
     "logout",
@@ -46,9 +46,7 @@ class Session(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
     )
     token_hash: Mapped[bytes] = mapped_column(LargeBinary)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

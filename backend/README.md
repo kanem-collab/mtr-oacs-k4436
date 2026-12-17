@@ -51,32 +51,39 @@ backend/
   src/oacs/
     main.py             create_app(): middleware, routers, startup and shutdown
     settings.py         configuration from OACS_* environment variables
-    models.py           imports every module's models so Alembic can see them
     core/               infrastructure only: db, errors, logging, request IDs, events, realtime
-    api/                routes owned by no module: /health, /api/v1/ws, the /api/v1 router, deps
     jobs/               Celery app and schedule, worker DB sessions, an example job
-    modules/            business features, one package each
+    models/             database tables, one package per domain, one file per table
+    schemas/            Pydantic request and response models, one package per domain
+    services/           business rules and transactions, one package per domain
+    api/                routes: one package per domain, plus /health, /api/v1/ws, router, deps
+    tasks/              background jobs, one file per domain
   tests/
 ```
 
-### Adding a module
+### Adding a domain
 
-Each module maps to a sub-system in the architecture doc (security, verification, dashboard,
-notifications, data_io, opms, ml, config) and has the same shape:
+Code is grouped by layer, then by domain. Each domain maps to a sub-system in the architecture
+doc (auth, verification, dashboard, notifications, data_io, opms, ml, config) and uses the same
+name in every layer:
 
 ```
-modules/verification/
-  api.py        routes: HTTP in and out only, no business rules
-  schemas.py    Pydantic request and response models
-  service.py    business rules and transactions
-  models.py     SQLAlchemy tables owned by this module
-  tasks.py      background jobs owned by this module (optional)
+models/verification/      SQLAlchemy tables, one file per table (alarm.py, label.py ...)
+schemas/verification/     Pydantic request and response models
+services/verification/    business rules and transactions
+api/verification/         routes: HTTP in and out only, no business rules
+  __init__.py             router = APIRouter(prefix="/alarms", tags=["verification"])
+  alarms.py               one file per resource, each with its own router
+tasks/verification.py     background jobs (optional)
 ```
 
-1. Mount the router in `src/oacs/api/router.py`.
-2. Import the models in `src/oacs/models.py`, then autogenerate a migration and review it.
-3. If it has jobs, add `oacs.modules.<name>.tasks` to `TASK_MODULES` in `src/oacs/jobs/app.py`.
-4. Modules never query each other's tables; call the other module's service instead.
+1. Include each route file's router in `api/<domain>/__init__.py`, and mount the domain's
+   router in `src/oacs/api/router.py`.
+2. Import the domain's models package in `load_all_models()` in `src/oacs/models/__init__.py`,
+   then autogenerate a migration and review it.
+3. If it has jobs, add `oacs.tasks.<domain>` to `TASK_MODULES` in `src/oacs/jobs/app.py`.
+4. A domain never queries another domain's tables; call that domain's service instead. The
+   folders do not enforce this, so check it in review.
 
 ## Background jobs
 
@@ -84,7 +91,7 @@ Jobs run on [Celery](https://docs.celeryq.dev/) with Redis as the broker. The AP
 jobs; **workers** run them, and **beat** (one copy only) queues the recurring ones.
 
 ```python
-# modules/opms/tasks.py
+# tasks/opms.py
 import asyncio
 
 from oacs.jobs.app import celery_app

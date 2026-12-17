@@ -1,12 +1,9 @@
-"""Versioned API router. Each business module mounts its router here."""
+"""Versioned API router. Each domain's router (``api/<domain>/__init__.py``) is mounted here."""
 
 from fastapi import APIRouter
 
-from oacs.api import ws
+from oacs.api import auth, ws
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(ws.router)
-
-# Example, once a module exists:
-#   from oacs.modules.verification.api import router as verification_router
-#   api_router.include_router(verification_router)
+api_router.include_router(auth.router)

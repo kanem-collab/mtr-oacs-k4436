@@ -1,6 +1,6 @@
 """Create the auth tables: users, sessions and auth_events.
 
-Also installs the triggers that protect the audit trail (see oacs.modules.auth.models).
+Also installs the triggers that protect the audit trail (see oacs.models.auth).
 
 Revision ID: 29e071edba18
 Revises:
