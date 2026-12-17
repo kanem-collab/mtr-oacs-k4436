@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.14",
+    "argon2-cffi>=25.1",
     "asyncpg>=0.30",
     "celery[redis]>=5.7.0",
     "fastapi>=0.115",
@@ -13,6 +14,9 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.36",
     "uvicorn[standard]>=0.32",
 ]
+
+[project.scripts]
+oacs = "oacs.cli:main"
 
 [dependency-groups]
 dev = [
@@ -43,7 +47,7 @@ select = ["E", "W", "F", "I", "B", "UP", "N", "S", "ASYNC", "SIM", "RUF"]
 ignore = ["B008"]  # FastAPI's Depends() in argument defaults
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]  # asserts; fixed passwords in test data
 
 [tool.mypy]
 python_version = "3.13"
@@ -61,3 +65,6 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
+markers = [
+    "db: needs PostgreSQL; runs only when OACS_TEST_DATABASE_URL is set",
+]

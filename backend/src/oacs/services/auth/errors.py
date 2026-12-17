@@ -1,0 +1,50 @@
+"""Errors the auth services raise. Each maps to one HTTP status and error code."""
+
+from http import HTTPStatus
+
+from oacs.core.errors import AppError
+
+
+class NotAuthenticatedError(AppError):
+    """No valid session. Commits, so an expired session's revocation is kept."""
+
+    status_code = HTTPStatus.UNAUTHORIZED
+    code = "not_authenticated"
+    commit = True
+
+    def __init__(self, message: str = "Sign in to continue", *, code: str | None = None):
+        super().__init__(message, code=code)
+
+
+class InvalidCredentialsError(AppError):
+    """Wrong username or password. One message for both, so usernames cannot be probed."""
+
+    status_code = HTTPStatus.UNAUTHORIZED
+    code = "invalid_credentials"
+    commit = True  # keep the failed-attempt count and the log entry
+
+    def __init__(self) -> None:
+        super().__init__("Incorrect username or password")
+
+
+class AccountLockedError(AppError):
+    """Raised only after the correct password, so it does not confirm an account to guessers."""
+
+    status_code = HTTPStatus.LOCKED
+    code = "account_locked"
+    commit = True
+
+    def __init__(self, minutes: int) -> None:
+        unit = "minute" if minutes == 1 else "minutes"
+        super().__init__(f"Too many failed sign-ins. Try again in {minutes} {unit}.")
+
+
+class AccountDisabledError(AppError):
+    """Raised only after the correct password, for the same reason as AccountLockedError."""
+
+    status_code = HTTPStatus.FORBIDDEN
+    code = "account_disabled"
+    commit = True
+
+    def __init__(self) -> None:
+        super().__init__("This account is disabled. Contact an administrator.")

@@ -33,5 +33,5 @@ def _session_factory() -> async_sessionmaker[AsyncSession]:
 
 @asynccontextmanager
 async def job_session() -> AsyncIterator[AsyncSession]:
-    async for session in session_scope(_session_factory()):
+    async with session_scope(_session_factory()) as session:
         yield session

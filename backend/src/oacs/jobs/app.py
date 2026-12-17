@@ -8,6 +8,7 @@ import asyncio
 from typing import Any
 
 from celery import Celery, Task
+from celery.schedules import crontab
 from celery.signals import setup_logging
 
 from oacs.core.logging import configure_logging
@@ -16,6 +17,7 @@ from oacs.settings import get_settings
 # Every module that defines jobs. Workers import these to find the jobs.
 TASK_MODULES = [
     "oacs.jobs.examples",
+    "oacs.tasks.auth",
 ]
 
 _settings = get_settings()
@@ -51,7 +53,13 @@ celery_app.conf.update(
 #       "task": "opms.daily_collection",
 #       "schedule": crontab(hour=1, minute=0),
 #   },
-celery_app.conf.beat_schedule = {}
+celery_app.conf.beat_schedule = {
+    # Ended sessions and sign-in log rows past retention. Quiet hours, Hong Kong time.
+    "auth-purge-expired": {
+        "task": "auth.purge_expired",
+        "schedule": crontab(hour=3, minute=15),
+    },
+}
 
 
 @setup_logging.connect

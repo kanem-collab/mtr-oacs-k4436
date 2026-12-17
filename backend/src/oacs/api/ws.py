@@ -1,11 +1,30 @@
 """WebSocket endpoint: pushes events to the Web MMI as they happen."""
 
+import asyncio
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
+from oacs.core.db import session_scope
+from oacs.services.auth.client import ClientInfo
+from oacs.services.auth.errors import NotAuthenticatedError
+from oacs.services.auth.sessions import AuthContext, authenticate_token
+from oacs.settings import Settings
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+async def _authenticate(websocket: WebSocket) -> AuthContext:
+    """Check the session cookie sent with the handshake. Raises NotAuthenticatedError."""
+    settings: Settings = websocket.app.state.settings
+    host = websocket.client.host if websocket.client else None
+    client = ClientInfo.from_values(host, websocket.headers.get("user-agent"))
+    async with session_scope(websocket.app.state.session_factory) as db:
+        return await authenticate_token(
+            db, websocket.cookies.get(settings.session_cookie_name), settings, client=client
+        )
 
 
 @router.websocket("/ws")
@@ -18,16 +37,31 @@ async def events(websocket: WebSocket) -> None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # TODO(security module): authenticate the session here and send each user
-    # only the events their permissions allow.
+    try:
+        context = await _authenticate(websocket)
+    except NotAuthenticatedError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    # TODO(roles): send each user only the events their permissions allow. Until then every
+    # signed-in client gets every event; events carry IDs only (see core/events.py).
     manager = websocket.app.state.ws_manager
     await websocket.accept()
     manager.add(websocket)
     try:
         while True:
-            # Messages from the client are not used yet; reading keeps the
-            # connection open and detects disconnects. Uvicorn sends keep-alive pings.
-            await websocket.receive_text()
+            # Close at the session's maximum age. The idle time-out is enforced on the HTTP
+            # calls the MMI makes; when they start failing it reconnects after signing in.
+            remaining = (context.session.expires_at - datetime.now(UTC)).total_seconds()
+            if remaining <= 0:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+            try:
+                # Messages from the client are not used yet; reading keeps the connection
+                # open and detects disconnects. Uvicorn sends keep-alive pings.
+                await asyncio.wait_for(websocket.receive_text(), timeout=remaining)
+            except TimeoutError:
+                continue
     except WebSocketDisconnect:
         pass
     finally:

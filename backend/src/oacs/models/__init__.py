@@ -1,0 +1,11 @@
+"""Every database table, grouped by domain (``models/<domain>/<table>.py``).
+
+Alembic only sees tables whose packages have been imported. When a domain gains a models
+package, import it in ``load_all_models`` so autogenerate picks it up.
+
+A domain never queries another domain's tables; it calls that domain's service instead.
+"""
+
+
+def load_all_models() -> None:
+    from oacs.models import auth as _auth  # noqa: F401

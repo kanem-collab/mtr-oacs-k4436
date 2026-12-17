@@ -7,11 +7,50 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.core.db import session_scope
+from oacs.services.auth.client import ClientInfo
+from oacs.services.auth.sessions import AuthContext, authenticate_token
+from oacs.settings import Settings
 
 
 async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
-    async for session in session_scope(request.app.state.session_factory):
+    # FastAPI throws the request's exception in at this yield; session_scope sees it.
+    async with session_scope(request.app.state.session_factory) as session:
         yield session
 
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+
+
+def get_app_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+AppSettings = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_client(request: Request) -> ClientInfo:
+    # Behind the load balancer, run uvicorn with --proxy-headers and --forwarded-allow-ips so
+    # request.client is the real caller, not the balancer.
+    host = request.client.host if request.client else None
+    return ClientInfo.from_values(host, request.headers.get("user-agent"))
+
+
+Client = Annotated[ClientInfo, Depends(get_client)]
+
+
+async def get_auth(
+    request: Request, db: DbSession, settings: AppSettings, client: Client
+) -> AuthContext:
+    """The signed-in user, from the session cookie. 401 if there is no live session."""
+    token = request.cookies.get(settings.session_cookie_name)
+    return await authenticate_token(db, token, settings, client=client)
+
+
+# Use in a route that needs to know who is signed in. Routers mounted behind
+# ``require_auth`` already reject anonymous requests; FastAPI checks the session once per
+# request however many times this appears.
+CurrentAuth = Annotated[AuthContext, Depends(get_auth)]
+
+# Router-level guard: ``APIRouter(dependencies=[require_auth])``.
+require_auth = Depends(get_auth)

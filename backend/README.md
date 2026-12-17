@@ -22,6 +22,12 @@ uv run celery -A oacs.jobs.app worker --loglevel=INFO       # second terminal
 uv run celery -A oacs.jobs.app beat --loglevel=INFO         # third, only for schedules
 ```
 
+Create the first account (there is no default one). The password is asked for twice:
+
+```bash
+uv run oacs create-user --username admin --display-name "OACS Admin"
+```
+
 Open http://localhost:8000/docs for the interactive API docs.
 
 To run everything in containers instead: `docker compose up --build`.
@@ -32,6 +38,7 @@ To run everything in containers instead: `docker compose up --build`.
 | ---- | ------- |
 | Run tests | `uv run pytest` |
 | Tests with coverage | `uv run pytest --cov=oacs` |
+| Tests against PostgreSQL | `docker compose exec db createdb -U oacs oacs_test` once, then `OACS_TEST_DATABASE_URL=postgresql+asyncpg://oacs:oacs@localhost:5432/oacs_test uv run pytest`. Tests marked `db` are skipped without it. The database is wiped on each run. |
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format .` |
 | Type check | `uv run mypy src` |
@@ -50,32 +57,39 @@ backend/
   src/oacs/
     main.py             create_app(): middleware, routers, startup and shutdown
     settings.py         configuration from OACS_* environment variables
-    models.py           imports every module's models so Alembic can see them
     core/               infrastructure only: db, errors, logging, request IDs, events, realtime
-    api/                routes owned by no module: /health, /api/v1/ws, the /api/v1 router, deps
     jobs/               Celery app and schedule, worker DB sessions, an example job
-    modules/            business features, one package each
+    models/             database tables, one package per domain, one file per table
+    schemas/            Pydantic request and response models, one package per domain
+    services/           business rules and transactions, one package per domain
+    api/                routes: one package per domain, plus /health, /api/v1/ws, router, deps
+    tasks/              background jobs, one file per domain
   tests/
 ```
 
-### Adding a module
+### Adding a domain
 
-Each module maps to a sub-system in the architecture doc (security, verification, dashboard,
-notifications, data_io, opms, ml, config) and has the same shape:
+Code is grouped by layer, then by domain. Each domain maps to a sub-system in the architecture
+doc (auth, verification, dashboard, notifications, data_io, opms, ml, config) and uses the same
+name in every layer:
 
 ```
-modules/verification/
-  api.py        routes: HTTP in and out only, no business rules
-  schemas.py    Pydantic request and response models
-  service.py    business rules and transactions
-  models.py     SQLAlchemy tables owned by this module
-  tasks.py      background jobs owned by this module (optional)
+models/verification/      SQLAlchemy tables, one file per table (alarm.py, label.py ...)
+schemas/verification/     Pydantic request and response models
+services/verification/    business rules and transactions
+api/verification/         routes: HTTP in and out only, no business rules
+  __init__.py             router = APIRouter(prefix="/alarms", tags=["verification"])
+  alarms.py               one file per resource, each with its own router
+tasks/verification.py     background jobs (optional)
 ```
 
-1. Mount the router in `src/oacs/api/router.py`.
-2. Import the models in `src/oacs/models.py`, then autogenerate a migration and review it.
-3. If it has jobs, add `oacs.modules.<name>.tasks` to `TASK_MODULES` in `src/oacs/jobs/app.py`.
-4. Modules never query each other's tables; call the other module's service instead.
+1. Include each route file's router in `api/<domain>/__init__.py`, and mount the domain's
+   router in `src/oacs/api/router.py`.
+2. Import the domain's models package in `load_all_models()` in `src/oacs/models/__init__.py`,
+   then autogenerate a migration and review it.
+3. If it has jobs, add `oacs.tasks.<domain>` to `TASK_MODULES` in `src/oacs/jobs/app.py`.
+4. A domain never queries another domain's tables; call that domain's service instead. The
+   folders do not enforce this, so check it in review.
 
 ## Background jobs
 
@@ -83,7 +97,7 @@ Jobs run on [Celery](https://docs.celeryq.dev/) with Redis as the broker. The AP
 jobs; **workers** run them, and **beat** (one copy only) queues the recurring ones.
 
 ```python
-# modules/opms/tasks.py
+# tasks/opms.py
 import asyncio
 
 from oacs.jobs.app import celery_app
@@ -136,8 +150,30 @@ await publish(session, Event(type="alarm.labelled", data={"alarm_id": 42}))
 - **Send IDs, not records** (the limit is about 8 KB). Clients fetch details through the API, which
   applies permissions.
 - The handshake checks `Origin` against `OACS_CORS_ORIGINS`.
-- **Not yet done:** WebSocket authentication and per-user filtering. Every client currently gets
-  every event. Add both with the security module (see the TODO in `src/oacs/api/ws.py`).
+- Clients must be signed in (see Authentication). **Not yet done:** per-user filtering; every
+  signed-in client gets every event. Add it with roles (see the TODO in `src/oacs/api/ws.py`).
+
+## Authentication
+
+Sign-in uses server-side sessions in an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api`.
+The browser never sees the token, and nothing goes in `localStorage`.
+
+| Endpoint | |
+| -------- | - |
+| `POST /api/v1/auth/login` | `{"username", "password"}`. Sets the cookie; returns the user and when the session ends. 401 wrong credentials, 423 locked, 403 disabled. |
+| `POST /api/v1/auth/logout` | Ends the session and clears the cookie. |
+| `GET /api/v1/auth/me` | The user and `session.ends_at`. Call it once on load and count down locally: every authenticated call counts as activity. |
+
+- A session ends after 30 minutes idle or 60 minutes in total (`OACS_SESSION_*`), and on
+  sign-out. Five failed sign-ins lock the account for 15 minutes (`OACS_LOGIN_*`).
+- **Every route needs a signed-in user** unless it is mounted on `public` in
+  `src/oacs/api/router.py`. Mount new domains on `protected`. To know who is calling, take
+  `auth: CurrentAuth` (from `oacs.api.deps`).
+- The WebSocket checks the same cookie at the handshake and closes at the session's maximum age.
+- Every sign-in, failure, lockout, sign-out and expiry is written to `auth_events`.
+- A nightly job (`auth.purge_expired`, 03:15 Hong Kong time, run by beat) deletes sessions
+  that ended over 30 days ago (`OACS_SESSION_RETENTION_DAYS`) and sign-in log rows past 180 days.
+- Not yet: roles and permissions, password change, rate limiting per user.
 
 ## Conventions
 

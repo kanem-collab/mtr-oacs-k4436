@@ -1,11 +1,13 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
 
 from oacs.main import create_app
 from oacs.settings import Environment, Settings
+from tests.db import migrated_database_url
 
 
 @pytest.fixture
@@ -27,6 +29,55 @@ def app(settings: Settings) -> FastAPI:
 @pytest.fixture
 async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     # Runs the app's startup and shutdown, as uvicorn would.
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test",
+        ) as client,
+    ):
+        yield client
+
+
+# ---------------------------------------------------------------- PostgreSQL (tests marked db)
+
+
+@pytest.fixture(scope="session")
+def database_url() -> Iterator[str]:
+    """A freshly migrated test database. Skips the test unless OACS_TEST_DATABASE_URL is set."""
+    yield from migrated_database_url()
+
+
+@pytest.fixture
+async def conn(database_url: str) -> AsyncIterator[AsyncConnection]:
+    """A connection inside a transaction that is rolled back after the test."""
+    engine = create_async_engine(database_url)
+    async with engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            yield connection
+        finally:
+            await transaction.rollback()
+    await engine.dispose()
+
+
+@pytest.fixture
+async def db_session(conn: AsyncConnection) -> AsyncSession:
+    """An ORM session on ``conn``: services can flush and commit; the test still rolls back."""
+    return AsyncSession(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+
+
+@pytest.fixture
+async def db_client(database_url: str) -> AsyncIterator[AsyncClient]:
+    """A client for an app on the test database. Its requests commit for real."""
+    settings = Settings(
+        environment=Environment.TEST,
+        log_json=False,
+        realtime_enabled=False,
+        database_url=database_url,
+        _env_file=None,
+    )
+    app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
         AsyncClient(
