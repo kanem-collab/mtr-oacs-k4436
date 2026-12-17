@@ -1,14 +1,17 @@
 import {
-  BulbFilled,
-  BulbOutlined,
+  EllipsisOutlined,
+  LayoutOutlined,
+  MoonOutlined,
+  SunOutlined,
   DashboardOutlined,
   ExperimentOutlined,
+  LogoutOutlined,
   SettingOutlined,
   UnorderedListOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
-import { Button, Input, Popover, Space, Tag, Tooltip, Typography } from "antd";
+import { Button, Dropdown, Input, Modal, Space, Tooltip, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
@@ -32,7 +35,7 @@ const menuRoute = {
   ],
 };
 
-function Logo({ collapsed = false, onDark = false }: { collapsed?: boolean; onDark?: boolean }) {
+function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
   if (collapsed) {
     return (
       <img
@@ -48,70 +51,126 @@ function Logo({ collapsed = false, onDark = false }: { collapsed?: boolean; onDa
     <img
       src={onDark ? "/mtr-logo-ondark.png" : "/mtr-logo.png"}
       alt="MTR"
-      width={118}
-      height={33}
-      style={{ width: 118, height: 33, objectFit: "contain", display: "block" }}
+      width={width}
+      height={Math.round((width * 33) / 118)}
+      style={{ width, height: Math.round((width * 33) / 118), objectFit: "contain", display: "block" }}
     />
   );
 }
 
-function ReviewerControl({ compact = false }: { compact?: boolean }) {
+function ProfileModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { reviewer, setReviewer } = useReviewer();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(reviewer);
+  const [draft, setDraft] = useState(reviewer.slice(0, 20));
 
-  useEffect(() => setDraft(reviewer), [reviewer]);
+  useEffect(() => {
+    if (open) setDraft(reviewer.slice(0, 20));
+  }, [open, reviewer]);
+
+  const name = draft.trim();
 
   const commit = () => {
-    setReviewer(draft);
-    setOpen(false);
+    if (!name) return;
+    setReviewer(name);
+    onClose();
   };
 
-  const content = (
-    <div style={{ width: 220 }}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+  return (
+    <Modal
+      title="Profile settings"
+      open={open}
+      onOk={commit}
+      onCancel={onClose}
+      okText="Save changes"
+      okButtonProps={{ disabled: !name }}
+      width={448}
+      centered
+      destroyOnClose
+      styles={{
+        content: { borderRadius: 16, padding: "22px 24px" },
+        header: { paddingBottom: 14, marginBottom: 0, borderBottom: "1px solid rgba(128,128,128,0.18)" },
+        body: { padding: "18px 0 26px" },
+        footer: { marginTop: 0 },
+      }}
+    >
+      <Typography.Text style={{ display: "block", marginBottom: 14, fontSize: 14, whiteSpace: "nowrap", opacity: 0.65 }}>
         Your reviewer name is saved with every label you submit.
       </Typography.Text>
       <Input
         autoFocus
+        size="large"
+        prefix={<UserOutlined style={{ color: kodiflyTokens.brandPrimary, marginRight: 4 }} />}
         placeholder="e.g. gabriel"
         value={draft}
-        maxLength={40}
+        maxLength={20}
+        showCount
         onChange={(e) => setDraft(e.target.value)}
         onPressEnter={commit}
-        style={{ margin: "8px 0" }}
       />
-      <Button type="primary" size="small" block onClick={commit}>
-        Save name
-      </Button>
+    </Modal>
+  );
+}
+
+const menuRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 12,
+  padding: "9px 12px",
+  borderRadius: 6,
+  color: "rgba(255,255,255,0.88)",
+  fontSize: 14,
+  cursor: "pointer",
+};
+
+function UserMenu({
+  name,
+  dark,
+  onProfile,
+  onToggleTheme,
+  onSignOut,
+}: {
+  name: string;
+  dark: boolean;
+  onProfile: () => void;
+  onToggleTheme: () => void;
+  onSignOut: () => void;
+}) {
+  const row = (icon: React.ReactNode, label: string, onClick: () => void) => (
+    <div
+      role="menuitem"
+      style={menuRowStyle}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.06)")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+      onClick={onClick}
+    >
+      <span style={{ fontSize: 16, display: "inline-flex" }}>{icon}</span>
+      {label}
     </div>
   );
-
-  const trigger = compact ? (
-    <Tooltip title={reviewer ? `Reviewer: ${reviewer}` : "Set your name"}>
-      <Button type="text" size="small" icon={<UserOutlined />} style={{ color: "#ffffff", padding: "0 6px" }} />
-    </Tooltip>
-  ) : reviewer ? (
-    <Button type="text" icon={<UserOutlined />}>
-      {reviewer}
-    </Button>
-  ) : (
-    <Tag color="warning" icon={<UserOutlined />} style={{ cursor: "pointer", margin: 0 }}>
-      Set your name
-    </Tag>
-  );
-
   return (
-    <Popover
-      content={content}
-      title="Reviewer"
-      trigger="click"
-      open={open}
-      onOpenChange={setOpen}
-      placement="bottomRight"
+    <div
+      style={{
+        width: 204,
+        padding: 6,
+        background: "#262626",
+        border: "1px solid rgba(255,255,255,0.08)",
+        borderRadius: 12,
+        boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+      }}
     >
-      {trigger}
-    </Popover>
+      <div style={{ padding: "8px 12px 10px", userSelect: "none" }}>
+        <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>{name}</div>
+      </div>
+      <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
+      <div style={{ padding: "6px 12px 8px", color: "rgba(255,255,255,0.5)", fontSize: 13, lineHeight: "18px", whiteSpace: "normal", wordBreak: "break-word" }}>
+        <div>Kodifly</div>
+        <div>minicpm-v-4.6-arc-v1</div>
+      </div>
+      <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
+      {row(<UserOutlined />, "Profile settings", onProfile)}
+      {row(dark ? <SunOutlined /> : <MoonOutlined />, dark ? "Light mode" : "Dark mode", onToggleTheme)}
+      <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "6px 4px" }} />
+      {row(<LogoutOutlined />, "Sign out", onSignOut)}
+    </div>
   );
 }
 
@@ -122,6 +181,8 @@ export function AppShell() {
   const { reviewer, setReviewer } = useReviewer();
   const [authed, setAuthed] = useState(() => !!getToken());
   const [collapsed, setCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     const onLogout = () => setAuthed(false);
@@ -149,28 +210,70 @@ export function AppShell() {
     <ProConfigProvider dark={dark}>
       <ProLayout
         title="OACS"
-        logo={<Logo collapsed={collapsed} onDark />}
+        logo={<Logo collapsed={collapsed} onDark width={68} />}
         collapsed={collapsed}
         onCollapse={setCollapsed}
-        menuHeaderRender={(logo, title) => (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: collapsed ? "center" : "flex-start",
-              gap: collapsed ? 0 : 8,
-              width: "100%",
-              overflow: "hidden",
-            }}
-          >
-            {logo}
-            {title ? (
-              <span style={{ color: "#ffffff", fontWeight: 600, fontSize: 16, lineHeight: "22px" }}>
-                OACS
-              </span>
-            ) : null}
-          </div>
-        )}
+        menuHeaderRender={(logo, title) => {
+          const iconBtn = (key: string, label: string, icon: React.ReactNode, onClick: () => void) => (
+            <Button
+              key={key}
+              type="text"
+              aria-label={label}
+              icon={icon}
+              onClick={onClick}
+              size="small"
+              style={{ color: "rgba(255,255,255,0.65)", flex: "none", width: 24, height: 24, minWidth: 24, padding: 0, fontSize: 14 }}
+            />
+          );
+          const panelBtn = iconBtn(
+            "panel",
+            collapsed ? "Show sidebar" : "Hide sidebar",
+            <LayoutOutlined />,
+            () => setCollapsed(!collapsed),
+          );
+          if (collapsed) {
+            return (
+              <Tooltip title="Expand sidebar" placement="right">
+                <div
+                  role="button"
+                  aria-label="Expand sidebar"
+                  onClick={() => setCollapsed(false)}
+                  style={{ display: "flex", justifyContent: "center", width: "100%", cursor: "pointer" }}
+                >
+                  {logo}
+                </div>
+              </Tooltip>
+            );
+          }
+          return (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", overflow: "hidden" }}>
+              {logo}
+              {title ? (
+                <>
+                  <span
+                    style={{
+                      color: "rgba(255,255,255,0.85)",
+                      fontWeight: 600,
+                      fontSize: 11,
+                      letterSpacing: 0.8,
+                      lineHeight: "16px",
+                    }}
+                  >
+                    OACS
+                  </span>
+                </>
+              ) : null}
+              <span style={{ flex: 1 }} />
+              {iconBtn(
+                "theme",
+                dark ? "Switch to light mode" : "Switch to dark mode",
+                dark ? <SunOutlined /> : <MoonOutlined />,
+                toggle,
+              )}
+              {panelBtn}
+            </div>
+          );
+        }}
         logoStyle={{ overflow: "hidden", width: "100%" }}
         layout="side"
         navTheme={dark ? "realDark" : "light"}
@@ -191,58 +294,99 @@ export function AppShell() {
             colorBgMenuItemHover: "rgba(255,255,255,0.06)",
             colorTextMenuItemHover: "#fff",
             colorTextMenuTitle: "#fff",
+            colorMenuItemDivider: "rgba(255,255,255,0.08)",
           },
         }}
         menuItemRender={(item, dom) => (
           <div onClick={() => item.path && navigate(item.path)}>{dom}</div>
         )}
         menuFooterRender={(props) =>
-          props?.collapsed ? null : (
-            <div style={{ padding: "0 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, overflow: "hidden" }}>
+          props?.collapsed ? (
+            <div style={{ display: "flex", justifyContent: "center", padding: "0 0 8px" }}>
+              <Dropdown
+                trigger={["click"]}
+                placement="top"
+                open={menuOpen}
+                onOpenChange={setMenuOpen}
+                dropdownRender={() => (
+                  <UserMenu
+                    name={reviewer || "Reviewer"}
+                    dark={dark}
+                    onProfile={() => setProfileOpen(true)}
+                    onToggleTheme={toggle}
+                    onSignOut={signOut}
+                  />
+                )}
+              >
                 <span
+                  role="button"
+                  aria-label="Account menu"
                   style={{
-                    background: kodiflyTokens.brandPrimary,
+                    background: "#4a4a4a",
                     color: "#fff",
-                    width: 28,
-                    height: 28,
+                    width: 36,
+                    height: 36,
                     borderRadius: "50%",
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    flex: "none",
+                    fontSize: 15,
+                    fontWeight: 500,
+                    cursor: "pointer",
                   }}
                 >
-                  {(reviewer || "DR").slice(0, 2).toUpperCase()}
+                  {(reviewer || "R").slice(0, 1).toUpperCase()}
                 </span>
-                <Typography.Text ellipsis style={{ color: "#fff", fontSize: 12, flex: "1 1 auto", minWidth: 0 }}>
-                  {reviewer || "Reviewer"}
-                </Typography.Text>
-                <ReviewerControl compact />
-                <Tooltip title={dark ? "Switch to light" : "Switch to dark"}>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={dark ? <BulbFilled /> : <BulbOutlined />}
-                    onClick={toggle}
-                    style={{ color: "rgba(255,255,255,0.75)", padding: "0 6px", flex: "none" }}
+              </Dropdown>
+            </div>
+          ) : (
+            <div style={{ margin: "0 12px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }} />
+              <Dropdown
+                trigger={["click"]}
+                placement="topLeft"
+                open={menuOpen}
+                onOpenChange={setMenuOpen}
+                dropdownRender={() => (
+                  <UserMenu
+                    name={reviewer || "Reviewer"}
+                    dark={dark}
+                    onProfile={() => setProfileOpen(true)}
+                    onToggleTheme={toggle}
+                    onSignOut={signOut}
                   />
-                </Tooltip>
-                <Button
-                  type="text"
-                  size="small"
-                  onClick={signOut}
-                  style={{ color: "rgba(255,255,255,0.75)", padding: "0 6px", fontSize: 12, flex: "none" }}
+                )}
+              >
+                <div
+                  role="button"
+                  style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, cursor: "pointer", padding: 8, marginBottom: 8, borderRadius: 10, background: "rgba(255,255,255,0.06)" }}
                 >
-                  Sign out
-                </Button>
-              </div>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 12 }}>
-                <div>Kodifly · OPMS Alarm Review</div>
-                <div>minicpm-v-4.6-arc-v1</div>
-              </div>
+                  <span
+                    style={{
+                      background: "#4a4a4a",
+                      color: "#fff",
+                      width: 38,
+                      height: 38,
+                      borderRadius: "50%",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 16,
+                      fontWeight: 500,
+                      flex: "none",
+                    }}
+                  >
+                    {(reviewer || "R").slice(0, 1).toUpperCase()}
+                  </span>
+                  <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column" }}>
+                    <Typography.Text ellipsis style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
+                      {reviewer || "Reviewer"}
+                    </Typography.Text>
+                    {/* TODO: show the reviewer role here once roles are available */}
+                  </div>
+                  <EllipsisOutlined rotate={90} style={{ color: "rgba(255,255,255,0.6)", fontSize: 18, flex: "none" }} />
+                </div>
+              </Dropdown>
             </div>
           )
         }
@@ -267,6 +411,7 @@ export function AppShell() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </ProLayout>
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
     </ProConfigProvider>
   );
 }
