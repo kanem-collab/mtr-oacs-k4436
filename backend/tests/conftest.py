@@ -65,3 +65,24 @@ async def conn(database_url: str) -> AsyncIterator[AsyncConnection]:
 async def db_session(conn: AsyncConnection) -> AsyncSession:
     """An ORM session on ``conn``: services can flush and commit; the test still rolls back."""
     return AsyncSession(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+
+
+@pytest.fixture
+async def db_client(database_url: str) -> AsyncIterator[AsyncClient]:
+    """A client for an app on the test database. Its requests commit for real."""
+    settings = Settings(
+        environment=Environment.TEST,
+        log_json=False,
+        realtime_enabled=False,
+        database_url=database_url,
+        _env_file=None,
+    )
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test",
+        ) as client,
+    ):
+        yield client

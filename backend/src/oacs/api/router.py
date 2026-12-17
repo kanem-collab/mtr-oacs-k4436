@@ -1,9 +1,23 @@
-"""Versioned API router. Each domain's router (``api/<domain>/__init__.py``) is mounted here."""
+"""Versioned API router. Each domain's router (``api/<domain>/__init__.py``) is mounted here.
+
+Every route needs a signed-in user unless it is mounted on ``public``. Mount new domains on
+``protected``.
+"""
 
 from fastapi import APIRouter
 
 from oacs.api import auth, ws
+from oacs.api.deps import require_auth
+
+# Open to anyone: sign-in. The WebSocket checks the session itself, because router-level
+# HTTP dependencies cannot reject a WebSocket handshake cleanly.
+public = APIRouter()
+public.include_router(ws.router)
+public.include_router(auth.public_router)
+
+protected = APIRouter(dependencies=[require_auth])
+protected.include_router(auth.router)
 
 api_router = APIRouter(prefix="/api/v1")
-api_router.include_router(ws.router)
-api_router.include_router(auth.router)
+api_router.include_router(public)
+api_router.include_router(protected)

@@ -150,8 +150,28 @@ await publish(session, Event(type="alarm.labelled", data={"alarm_id": 42}))
 - **Send IDs, not records** (the limit is about 8 KB). Clients fetch details through the API, which
   applies permissions.
 - The handshake checks `Origin` against `OACS_CORS_ORIGINS`.
-- **Not yet done:** WebSocket authentication and per-user filtering. Every client currently gets
-  every event. Add both with the security module (see the TODO in `src/oacs/api/ws.py`).
+- Clients must be signed in (see Authentication). **Not yet done:** per-user filtering; every
+  signed-in client gets every event. Add it with roles (see the TODO in `src/oacs/api/ws.py`).
+
+## Authentication
+
+Sign-in uses server-side sessions in an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api`.
+The browser never sees the token, and nothing goes in `localStorage`.
+
+| Endpoint | |
+| -------- | - |
+| `POST /api/v1/auth/login` | `{"username", "password"}`. Sets the cookie; returns the user and when the session ends. 401 wrong credentials, 423 locked, 403 disabled. |
+| `POST /api/v1/auth/logout` | Ends the session and clears the cookie. |
+| `GET /api/v1/auth/me` | The user and `session.ends_at`. Call it once on load and count down locally: every authenticated call counts as activity. |
+
+- A session ends after 30 minutes idle or 60 minutes in total (`OACS_SESSION_*`), and on
+  sign-out. Five failed sign-ins lock the account for 15 minutes (`OACS_LOGIN_*`).
+- **Every route needs a signed-in user** unless it is mounted on `public` in
+  `src/oacs/api/router.py`. Mount new domains on `protected`. To know who is calling, take
+  `auth: CurrentAuth` (from `oacs.api.deps`).
+- The WebSocket checks the same cookie at the handshake and closes at the session's maximum age.
+- Every sign-in, failure, lockout, sign-out and expiry is written to `auth_events`.
+- Not yet: roles and permissions, password change, rate limiting per user.
 
 ## Conventions
 

@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -7,9 +8,18 @@ from starlette.websockets import WebSocketDisconnect
 
 from oacs.core.events import Event, publish
 from oacs.core.realtime import ConnectionManager
+from oacs.services.auth.sessions import AuthContext
 
 
-def test_websocket_receives_broadcast(app: FastAPI) -> None:
+def _signed_in(monkeypatch: pytest.MonkeyPatch, expires_in: timedelta = timedelta(hours=1)) -> None:
+    """Stand in for a valid session cookie, so these tests need no database."""
+    session = MagicMock(expires_at=datetime.now(UTC) + expires_in)
+    context = AuthContext(user=MagicMock(), session=session)
+    monkeypatch.setattr("oacs.api.ws._authenticate", AsyncMock(return_value=context))
+
+
+def test_websocket_receives_broadcast(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    _signed_in(monkeypatch)
     with TestClient(app) as client, client.websocket_connect("/api/v1/ws") as ws:
         manager: ConnectionManager = app.state.ws_manager
         assert manager.count == 1
@@ -24,6 +34,27 @@ def test_websocket_rejects_unknown_origin(app: FastAPI) -> None:
         client.websocket_connect("/api/v1/ws", headers={"origin": "https://evil.example"}),
     ):
         pass
+    assert exc.value.code == 1008
+
+
+def test_websocket_rejects_missing_session(app: FastAPI) -> None:
+    with (
+        TestClient(app) as client,
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect("/api/v1/ws"),
+    ):
+        pass
+    assert exc.value.code == 1008
+
+
+def test_websocket_closes_at_session_max_age(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    _signed_in(monkeypatch, expires_in=timedelta(milliseconds=200))
+    with (
+        TestClient(app) as client,
+        client.websocket_connect("/api/v1/ws") as ws,
+        pytest.raises(WebSocketDisconnect) as exc,
+    ):
+        ws.receive_text()
     assert exc.value.code == 1008
 
 

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.models.auth import AuthEvent, User
@@ -34,7 +34,13 @@ async def user(db_session: AsyncSession) -> User:
 
 
 async def log(db: AsyncSession) -> list[tuple[str, str | None]]:
-    rows = await db.execute(select(AuthEvent.event_type, AuthEvent.reason).order_by(AuthEvent.id))
+    """This test's sign-in log: other tests commit to the same table."""
+    rows = await db.execute(
+        select(AuthEvent.event_type, AuthEvent.reason)
+        .outerjoin(User, AuthEvent.user_id == User.id)
+        .where(or_(User.username == "op1", AuthEvent.username_attempted.in_(["op1", "nobody"])))
+        .order_by(AuthEvent.id)
+    )
     return [(r.event_type, r.reason) for r in rows]
 
 

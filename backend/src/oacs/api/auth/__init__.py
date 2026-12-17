@@ -1,13 +1,21 @@
 """Auth routes: sign-in, sign-out and the current user.
 
-Each file in this package defines a ``router`` for one resource; include it here.
+``public_router`` holds the routes open to anyone (sign-in); ``router`` holds the rest, and
+``api/router.py`` mounts it behind the sign-in check.
 """
+
+from enum import Enum
 
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+from oacs.api.auth import login, me
 
-# Route files are added with the login endpoints:
-#   from oacs.api.auth import login, me
-#   router.include_router(login.router)
-#   router.include_router(me.router)
+PREFIX = "/auth"
+TAGS: list[str | Enum] = ["auth"]
+
+public_router = APIRouter(prefix=PREFIX, tags=TAGS)
+public_router.include_router(login.public_router)
+
+router = APIRouter(prefix=PREFIX, tags=TAGS)
+router.include_router(login.router)
+router.include_router(me.router)
