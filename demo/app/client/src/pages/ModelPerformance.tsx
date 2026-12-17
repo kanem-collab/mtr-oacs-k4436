@@ -1,20 +1,36 @@
+import { DownOutlined } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
   Alert,
   Card,
   Col,
+  Descriptions,
+  Divider,
   Empty,
   Progress,
   Row,
+  Skeleton,
   Statistic,
   Table,
+  Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { fetchModelPerformance, type ModelPerformance } from "../api";
+import {
+  fetchHeldOutMetrics,
+  fetchLiveMetrics,
+  fetchModelPerformance,
+  type ClassMetric,
+  type HeldOutMetrics,
+  type LiveMetrics,
+  type ModelPerformance,
+  type RightWrong,
+} from "../api";
 import { StatCard } from "../components/StatCard";
+import { GROUP_LABEL, PerClassChart, RightWrongChart } from "./modelPerformanceCharts";
 import { humanLabelColor, modelLabelColor } from "../constants";
 
 function ConfusionCell({
@@ -36,15 +52,254 @@ function ConfusionCell({
   );
 }
 
+const REASON_LABEL: Record<string, string> = {
+  wrong_box: "Box needs adjusting",
+  wrong_class: "Wrong class (change or clear)",
+  false_positive: "False positive (remove box, no label)",
+};
+
+const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
+
+/** Orange tag shown wherever numbers are sample data, so nobody mistakes them for real results. */
+function SampleTag({ text = "Sample data" }: { text?: string }) {
+  return (
+    <Tooltip title="These numbers are placeholders until real results are connected.">
+      <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+        {text}
+      </Tag>
+    </Tooltip>
+  );
+}
+
+function lowSampleNote(rows: RightWrong[], min = 10) {
+  const small = rows.filter((r) => r.right + r.wrong < min).map((r) => GROUP_LABEL[r.group]);
+  return small.length ? `Small sample (under ${min}): ${small.join(", ")}` : null;
+}
+
+function classColumns(target: number) {
+  return [
+    { title: "Class", dataIndex: "name", render: (n: string) => <span style={{ fontWeight: 500 }}>{n}</span> },
+    {
+      title: "Training images",
+      dataIndex: "train_images",
+      width: 360,
+      align: "center" as const,
+      sorter: (a: ClassMetric, b: ClassMetric) => a.train_images - b.train_images,
+      sortDirections: ["ascend" as const, "descend" as const],
+      render: (n: number) => (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, maxWidth: 320, margin: "0 auto" }}>
+          <Progress
+            percent={Math.min(100, (n / target) * 100)}
+            showInfo={false}
+            size="small"
+            strokeColor="#91caff"
+            style={{ margin: 0, flex: 1 }}
+          />
+          <span style={{ width: 72, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+            {n} <span style={{ color: "#8c8c8c" }}>/ {target}</span>
+          </span>
+        </div>
+      ),
+    },
+    {
+      title: "Precision",
+      dataIndex: "precision",
+      width: 150,
+      align: "center" as const,
+      sorter: (a: ClassMetric, b: ClassMetric) => a.precision - b.precision,
+      sortDirections: ["ascend" as const, "descend" as const],
+      render: (v: number) => pct(v),
+    },
+    {
+      title: "Recall",
+      dataIndex: "recall",
+      width: 150,
+      align: "center" as const,
+      sorter: (a: ClassMetric, b: ClassMetric) => a.recall - b.recall,
+      sortDirections: ["ascend" as const, "descend" as const],
+      render: (v: number) => pct(v),
+    },
+    {
+      title: "F1",
+      dataIndex: "f1",
+      width: 150,
+      align: "center" as const,
+      sorter: (a: ClassMetric, b: ClassMetric) => a.f1 - b.f1,
+      sortDirections: ["ascend" as const, "descend" as const],
+      render: (v: number) => <strong style={{ color: "#1677ff" }}>{pct(v)}</strong>,
+    },
+  ];
+}
+
+function Figure({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div>
+      <div className="kdf-stat-value" style={{ fontSize: 52, lineHeight: 1.1, ...(accent ? { color: "#1677FF" } : {}) }}>
+        {value}
+      </div>
+      <div className="kdf-stat-label" style={{ marginTop: 4 }}>{label}</div>
+    </div>
+  );
+}
+
+function SummaryCard({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <Card size="small" style={{ height: "100%" }}>
+      <div style={{ fontWeight: 600, fontSize: 14 }}>{title}</div>
+      <div style={{ fontSize: 12, color: "#8c8c8c", minHeight: 18 }}>{note ?? "\u00A0"}</div>
+      <div style={{ display: "flex", gap: 40, flexWrap: "wrap", paddingTop: 24 }}>{children}</div>
+    </Card>
+  );
+}
+
+function ClassGroup({ group, rows, target, first }: { group: "spark" | "equipment"; rows: ClassMetric[]; target: number; first: boolean }) {
+  const [open, setOpen] = useState(true);
+  if (!rows.length) return null;
+  return (
+    <div style={{ marginTop: first ? 0 : 20 }}>
+      <div
+        className="mp-group-heading mp-group-toggle"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setOpen((o) => !o)}
+      >
+        <DownOutlined className={`mp-group-chevron${open ? "" : " is-collapsed"}`} />
+        <span className="mp-group-title">{GROUP_LABEL[group]} classes</span>
+        <Tag style={{ marginInlineEnd: 0 }}>{rows.length}</Tag>
+      </div>
+      {open && (
+        <Table
+          size="small"
+          pagination={false}
+          rowKey="name"
+          dataSource={rows}
+          columns={classColumns(target)}
+          className="mp-detail-table"
+          style={{ marginTop: 10 }}
+        />
+      )}
+    </div>
+  );
+}
+
+function HeldOutTab({ d }: { d: HeldOutMetrics | null | "error" }) {
+  if (d === "error") return <Alert type="error" showIcon message="Could not load held-out metrics" />;
+  if (!d) return <Skeleton active paragraph={{ rows: 8 }} />;
+  const totalRight = d.right_wrong.reduce((a, r) => a + r.right, 0);
+  const total = d.right_wrong.reduce((a, r) => a + r.right + r.wrong, 0);
+  return (
+    <>
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        {[
+          { title: "Overall test accuracy", note: `${totalRight} of ${total} test clips correct`, label: "Correct", value: pct(totalRight / total) },
+          { title: "Spark detection", note: "Normal spark, Spark, Excessive spark", label: "F1 score", value: pct(d.overall.spark_f1), accent: true },
+          { title: "Spark detection", note: "Normal spark, Spark, Excessive spark", label: "mAP50", value: pct(d.overall.spark_map50) },
+          { title: "Equipment detection", note: "Section insulator, Phase break", label: "F1 score", value: pct(d.overall.ohl_f1), accent: true },
+          { title: "Equipment detection", note: "Section insulator, Phase break", label: "mAP50", value: pct(d.overall.ohl_map50) },
+        ].map((m, k) => (
+          <Col key={k} xs={24} sm={12} lg={{ flex: "1 1 0" }}>
+            <SummaryCard title={m.title} note={m.note}>
+              <Figure label={m.label} value={m.value} accent={m.accent} />
+            </SummaryCard>
+          </Col>
+        ))}
+      </Row>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={14}>
+          <Card title="Precision, recall and F1 by class" size="small" style={{ height: "100%" }}>
+            <PerClassChart rows={d.per_class} />
+          </Card>
+        </Col>
+        <Col xs={24} lg={10}>
+          <Card title="Right vs wrong on the test set" size="small" style={{ height: "100%" }}>
+            <RightWrongChart rows={d.right_wrong} height={d.per_class.length * 54 + 50} barSize={28} />
+          </Card>
+        </Col>
+      </Row>
+
+      <Card title="Per-class detail" size="small" style={{ marginTop: 16 }}>
+        {(["spark", "equipment"] as const).map((g, i) => (
+          <ClassGroup key={g} group={g} rows={d.per_class.filter((c) => c.group === g)} target={d.target_images_per_class} first={i === 0} />
+        ))}
+        <Typography.Text type="secondary" style={{ display: "block", marginTop: 14, fontSize: 12 }}>
+          Training images are shown against the {d.target_images_per_class} per class the AI team needs. Scores should rise as labelling continues.
+        </Typography.Text>
+      </Card>
+    </>
+  );
+}
+
+function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
+  if (d === "error") return <Alert type="error" showIcon style={{ marginBottom: 16 }} message="Could not load live metrics" />;
+  if (!d) return <Skeleton active paragraph={{ rows: 6 }} />;
+  const right = d.right_wrong.reduce((a, r) => a + r.right, 0);
+  const wrong = d.right_wrong.reduce((a, r) => a + r.wrong, 0);
+  const total = right + wrong;
+  const note = lowSampleNote(d.right_wrong);
+  return (
+    <>
+      <Row gutter={[16, 16]}>
+        {[
+          { title: "Reviewed detections", note: "Marked Correct or Incorrect", label: "Detections", value: String(d.reviewed_detections) },
+          { title: "Marked correct", note: "Reviewer agreed with the model", label: "Right", value: String(right) },
+          { title: "Marked incorrect", note: "Reviewer disagreed with the model", label: "Wrong", value: String(wrong) },
+          { title: "Overall accuracy", note: "Right out of all reviewed", label: "Correct", value: total ? pct(right / total) : "—", accent: true },
+        ].map((m) => (
+          <Col key={m.title} xs={24} sm={12} lg={6}>
+            <SummaryCard title={m.title} note={m.note}>
+              <Figure label={m.label} value={m.value} accent={m.accent} />
+            </SummaryCard>
+          </Col>
+        ))}
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16, marginBottom: 16 }}>
+        <Col xs={24} lg={14}>
+          <Card title="Right vs wrong by group" size="small" style={{ height: "100%" }}>
+            <RightWrongChart rows={d.right_wrong} height={d.right_wrong.length * 54 + 50} barSize={28} />
+            {note && (
+              <Typography.Text type="secondary" style={{ display: "block", marginTop: 10, fontSize: 12 }}>
+                {note}
+              </Typography.Text>
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} lg={10}>
+          <Card title="Why detections were marked incorrect" size="small" style={{ height: "100%" }}>
+            <Table
+              className="mp-detail-table"
+              size="small"
+              pagination={false}
+              rowKey="reason"
+              dataSource={d.incorrect_reasons}
+              columns={[
+                { title: "Reason", dataIndex: "reason", render: (r: string) => REASON_LABEL[r] ?? r },
+                { title: "Count", dataIndex: "count", width: 80, align: "right" as const },
+              ]}
+            />
+          </Card>
+        </Col>
+      </Row>
+    </>
+  );
+}
+
 export function ModelPerformancePage() {
   const [perf, setPerf] = useState<ModelPerformance | null>(null);
   const [loading, setLoading] = useState(true);
+  const [heldOut, setHeldOut] = useState<HeldOutMetrics | null | "error">(null);
+  const [live, setLive] = useState<LiveMetrics | null | "error">(null);
   const navigate = useNavigate();
 
   useEffect(() => {
     fetchModelPerformance()
       .then(setPerf)
       .finally(() => setLoading(false));
+    fetchHeldOutMetrics().then(setHeldOut).catch(() => setHeldOut("error"));
+    fetchLiveMetrics().then(setLive).catch(() => setLive("error"));
   }, []);
 
   const c = perf?.confusion;
@@ -53,12 +308,29 @@ export function ModelPerformancePage() {
 
   return (
     <PageContainer
+      className="mp-page"
       header={{
         title: "Model Performance",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Model Performance" }] },
       }}
-      content="Predictions come from the AI spark detection engine. TP/FP/FN/TN, precision, recall and F1 are computed by comparing AI spark Yes/No predictions against human labels."
+      content="Model quality is reported from two sources: a fixed held-out test set that the model has never been trained on, and live detections verified by human reviewers."
     >
+      <Tabs
+        defaultActiveKey="live"
+        items={[
+          {
+            key: "heldout",
+            label: "Held-out test set",
+            children: <HeldOutTab d={heldOut} />,
+          },
+          {
+            key: "live",
+            label: "Live (human-verified)",
+            children: (
+              <>
+                <LiveSampleSection d={live} />
+                {(perf?.evaluated ?? 0) > 0 && (
+                  <>
       {!loading && !perf?.has_ground_truth && (
         <Alert
           style={{ marginBottom: 16 }}
@@ -233,6 +505,13 @@ export function ModelPerformancePage() {
           </Card>
         </Col>
       </Row>
+                  </>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
     </PageContainer>
   );
 }
