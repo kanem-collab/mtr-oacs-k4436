@@ -30,6 +30,9 @@ class AppError(Exception):
 
     status_code: int = HTTPStatus.BAD_REQUEST
     code: str = "bad_request"
+    # Commit the request's transaction before responding, instead of rolling it back. For
+    # failures that must still leave a record, such as a failed sign-in or an expired session.
+    commit: bool = False
 
     def __init__(self, message: str, *, code: str | None = None, status_code: int | None = None):
         super().__init__(message)

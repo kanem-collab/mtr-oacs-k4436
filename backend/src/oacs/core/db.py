@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase
 
+from oacs.core.errors import AppError
 from oacs.settings import Settings
 
 # Deterministic constraint names keep Alembic autogenerate diffs stable.
@@ -43,11 +44,21 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 async def session_scope(
     factory: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[AsyncSession]:
-    """Yield a session that commits on success and rolls back on error."""
+    """Yield a session that commits on success and rolls back on error.
+
+    An ``AppError`` with ``commit = True`` is the exception: its changes are committed, then it
+    is raised as usual.
+    """
     async with factory() as session:
         try:
             yield session
             await session.commit()
+        except AppError as exc:
+            if exc.commit:
+                await session.commit()
+            else:
+                await session.rollback()
+            raise
         except Exception:
             await session.rollback()
             raise
