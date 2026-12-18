@@ -9,6 +9,8 @@ type Props = {
   size?: "small" | "middle" | "large";
   /** Horizontal alignment of label + select (default start). */
   align?: "start" | "center";
+  /** One-line variant: the label sits inside the box, to the left of the select. */
+  inline?: boolean;
 };
 
 /** Shared Label Studio target project picker (default MTR_demo). */
@@ -18,6 +20,7 @@ export function LabelStudioProjectSelect({
   showOpenLink = true,
   size = "middle",
   align = "start",
+  inline = false,
 }: Props) {
   const internal = useLabelStudioProjects();
   const useControlled = controlledValue !== undefined && onChange !== undefined;
@@ -45,6 +48,43 @@ export function LabelStudioProjectSelect({
         <code>.venv-labelstudio/bin/python ai/scripts/setup_labelstudio_mtr_demo_project.py</code>{" "}
         and restart the OACS server.
       </Typography.Text>
+    );
+  }
+
+  if (inline) {
+    return (
+      <Space.Compact>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            padding: "0 11px",
+            border: "1px solid #d9d9d9",
+            borderInlineEnd: 0,
+            borderRadius: "6px 0 0 6px",
+            background: "rgba(0,0,0,0.02)",
+            color: "rgba(0,0,0,0.65)",
+            fontSize: 13,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Send incorrect detections to
+        </span>
+        <Select
+          size={size}
+          style={{ width: 180 }}
+          placeholder="Label Studio project"
+          value={projectId ?? undefined}
+          onChange={(id) => setProjectId(id)}
+          options={catalog.projects.map((p) => ({
+            value: p.id,
+            label:
+              p.title.toLowerCase() === catalog.default_project_title.toLowerCase()
+                ? `${p.title} (default)`
+                : p.title,
+          }))}
+        />
+      </Space.Compact>
     );
   }
 

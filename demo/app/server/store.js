@@ -180,17 +180,42 @@ class Store {
         return this.order.map((id) => this.toView(this.catalog.get(id)));
     }
     // ---- mutations ----
-    async recordVerdict(eventId, verdict, reviewer, retrain) {
+    /**
+     * Record a per-detection verdict. `target` is { detection_id, side, start_ms, end_ms, verdict,
+     * incorrect_reason? }. Entries accumulate in `detection_verdicts`, keyed by detection id.
+     */
+    async recordVerdict(eventId, target, reviewer, retrain) {
         if (!this.catalog.has(eventId))
             return null;
         const prev = this.labels.get(eventId);
+        const now = new Date().toISOString();
+        const verdicts = { ...(prev?.detection_verdicts ?? {}) };
+        verdicts[target.detection_id] = {
+            detection_id: target.detection_id,
+            side: target.side,
+            start_ms: target.start_ms,
+            end_ms: target.end_ms,
+            verdict: target.verdict,
+            reviewed_at: now,
+            ...(target.verdict === "incorrect"
+                ? {
+                    incorrect_reason: target.incorrect_reason ?? null,
+                    ls_task_id: retrain?.task_id ?? null,
+                    label_studio_project_id: retrain?.label_studio_project_id ?? null,
+                    label_studio_status: retrain?.status ?? null,
+                    label_studio_error: retrain?.label_studio_error ?? null,
+                }
+                : {}),
+        };
+        const verdict = Object.values(verdicts).some((v) => v.verdict === "incorrect") ? "incorrect" : "correct";
         const state = {
             human_label: verdict === "correct" ? "Detection correct" : "Detection incorrect",
             reviewer,
-            reviewed_at: new Date().toISOString(),
+            reviewed_at: now,
             verification_status: "verified",
             detection_verdict: verdict,
-            retrain: verdict === "incorrect" ? retrain : null,
+            detection_verdicts: verdicts,
+            retrain: target.verdict === "incorrect" ? retrain : prev?.retrain ?? null,
         };
         if (prev?.human_label && prev.human_label !== "Detection correct" && prev.human_label !== "Detection incorrect") {
             state.human_label = prev.human_label;
@@ -199,9 +224,11 @@ class Store {
         await this.persistLabels();
         await this.log({
             actor: reviewer,
-            action: verdict === "incorrect" ? "flag_incorrect" : "mark_correct",
+            action: target.verdict === "incorrect" ? "flag_incorrect" : "mark_correct",
             event_id: eventId,
-            detail: verdict,
+            detail: target.verdict === "incorrect"
+                ? `${target.detection_id} (${target.incorrect_reason ?? "unspecified"})`
+                : target.detection_id,
         });
         return this.getView(eventId);
     }

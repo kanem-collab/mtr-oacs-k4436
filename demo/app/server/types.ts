@@ -254,8 +254,17 @@ export interface DetectionVerdictEntry {
   end_ms: number;
   verdict: "correct" | "incorrect";
   reviewed_at: string;
+  /** Why the reviewer rejected the detection (incorrect verdicts only). */
+  incorrect_reason?: IncorrectReason | null;
   ls_task_id?: number | null;
+  label_studio_project_id?: number | null;
+  label_studio_status?: "queued" | "sent" | null;
+  /** Why the Label Studio task could not be created (null when it was). */
+  label_studio_error?: string | null;
 }
+
+/** wrong_box: adjust the box; wrong_class: change or clear the class; false_positive: remove the box, no label. */
+export type IncorrectReason = "wrong_box" | "wrong_class" | "false_positive";
 
 export interface LabelState {
   human_label: string | null;

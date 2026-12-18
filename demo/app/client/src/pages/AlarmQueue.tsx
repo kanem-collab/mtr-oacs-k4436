@@ -1,9 +1,17 @@
 import {
+  CheckOutlined,
+  CloseOutlined,
   CommentOutlined,
   DeleteOutlined,
+  DownOutlined,
+  EllipsisOutlined,
+  EyeOutlined,
+  EditOutlined,
   ExperimentOutlined,
   ExportOutlined,
   ReloadOutlined,
+  RightOutlined,
+  SettingOutlined,
   ThunderboltFilled,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
@@ -12,12 +20,17 @@ import {
   Badge,
   Button,
   Card,
+  Divider,
+  Dropdown,
   Col,
   DatePicker,
   Input,
+  Modal,
   InputNumber,
   Popconfirm,
+  Popover,
   Progress,
+  Radio,
   Row,
   Select,
   Space,
@@ -29,17 +42,21 @@ import {
 } from "antd";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table/interface";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useRef, useState, type Key, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type Key, type MouseEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   deleteEvent,
   fetchEvents,
   fetchVlmStatus,
+  mediaUrl,
   runEventEquipmentDetection,
   runEventSparkDetection,
   runEventVlm,
+  submitVerdict,
+  verdictSuccessMessage,
   type EventQuery,
   type EventView,
+  type IncorrectReason,
   type VlmStatus,
 } from "../api";
 import {
@@ -55,10 +72,107 @@ import {
   getSavedEquipmentConfThreshold,
   saveEquipmentConfThreshold,
 } from "../settings";
+import { useReviewer } from "../main";
+import { aiDetectionPayloads, queueMarkFor, type QueueMark } from "./queueVerdict";
 import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 
 const { RangePicker } = DatePicker;
+
+const MARK_TAG: Record<QueueMark, { color: string; text: string }> = {
+  none: { color: "default", text: "No detections" },
+  pending: { color: "default", text: "Pending" },
+  partial: { color: "processing", text: "Partly reviewed" },
+  correct: { color: "success", text: "Correct" },
+  incorrect: { color: "error", text: "Incorrect" },
+  mixed: { color: "warning", text: "Mixed" },
+};
+
+/** A 22px-tall control (switch / pill button) with a caption underneath; every cell is the same width. */
+function CaptionedControl({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div
+      style={{
+        width: 104,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 6,
+      }}
+    >
+      <div style={{ height: 22, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {children}
+      </div>
+      <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: "16px", whiteSpace: "nowrap" }}>
+        {caption}
+      </Typography.Text>
+    </div>
+  );
+}
+
+/** A filter control with a small label above it. */
+function FilterField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>
+        {label}
+      </Typography.Text>
+      {children}
+    </div>
+  );
+}
+
+/** Left and right camera clips for one alarm, loaded only when the row is expanded. */
+function QueueVideos({ event }: { event: EventView }) {
+  const sides = [
+    { label: "Left camera", src: event.left_mp4, poster: event.left_jpg },
+    { label: "Right camera", src: event.right_mp4, poster: event.right_jpg },
+  ];
+  return (
+    <Row gutter={[16, 16]} style={{ padding: "4px 0" }}>
+      {sides.map((s) => (
+        <Col xs={24} md={12} key={s.label}>
+          <Card
+            size="small"
+            title={s.label}
+            styles={{ body: { padding: 8 } }}
+          >
+            <div style={{ aspectRatio: "16 / 9", background: "#000", borderRadius: 6, overflow: "hidden" }}>
+              {s.src ? (
+                <video
+                  src={mediaUrl(s.src)}
+                  poster={s.poster ? mediaUrl(s.poster) : undefined}
+                  controls
+                  preload="metadata"
+                  style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+                />
+              ) : (
+                <div
+                  style={{
+                    height: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "rgba(255,255,255,0.65)",
+                  }}
+                >
+                  No video for this side
+                </div>
+              )}
+            </div>
+          </Card>
+        </Col>
+      ))}
+    </Row>
+  );
+}
+
+/** What the reviewer wants done in Label Studio, matching the three things the ticket allows. */
+const INCORRECT_OPTIONS: { value: IncorrectReason; title: string; hint: string }[] = [
+  { value: "wrong_box", title: "Edit the box", hint: "Right spot, but the box needs moving or resizing." },
+  { value: "wrong_class", title: "Change the class", hint: "Keep the box and change (or clear) its class." },
+  { value: "false_positive", title: "Delete the box", hint: "Nothing is there. Remove the box and submit with no label." },
+];
 
 interface BulkProgressState {
   kind: "vlm" | "equipment" | "spark";
@@ -71,7 +185,14 @@ interface BulkProgressState {
 
 export function AlarmQueue() {
   const navigate = useNavigate();
-  const { message } = App.useApp();
+  const { message, modal, notification } = App.useApp();
+  const { reviewer } = useReviewer();
+  const [markingId, setMarkingId] = useState<string | null>(null);
+  const [incorrectFor, setIncorrectFor] = useState<EventView | null>(null);
+  const [incorrectReason, setIncorrectReason] = useState<IncorrectReason | null>(null);
+  // Alarms the user deleted but that can still be undone (hidden from the table, not yet deleted on the server).
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const pendingDeletes = useRef(new Map<string, { ids: string[]; timer: number }>());
   const labelStudio = useLabelStudioProjects();
   const [data, setData] = useState<EventView[]>([]);
   const [total, setTotal] = useState(0);
@@ -84,6 +205,7 @@ export function AlarmQueue() {
   });
 
   const [filters, setFilters] = useState<EventQuery>({});
+  const [searchText, setSearchText] = useState("");
   const [queueView, setQueueView] = useState<"all" | "non-alerts">("all");
   const [vlm, setVlm] = useState<VlmStatus | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
@@ -101,7 +223,7 @@ export function AlarmQueue() {
 
   const load = useCallback(() => {
     setLoading(true);
-    fetchEvents({
+    return fetchEvents({
       ...filters,
       page,
       pageSize,
@@ -116,8 +238,86 @@ export function AlarmQueue() {
   }, [filters, page, pageSize, sort]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    // Keep the loader on screen long enough to read, even when the API answers instantly.
+    await Promise.all([load(), new Promise((r) => setTimeout(r, 450))]);
+    setRefreshing(false);
+  };
+
+  /** Mark every AI detection on the event correct or incorrect, then refresh that row. */
+  const markEvent = async (
+    ev: EventView,
+    verdict: "correct" | "incorrect",
+    reason: IncorrectReason | null = null,
+  ) => {
+    const dets = aiDetectionPayloads(ev);
+    if (!dets.length) {
+      message.warning("This alarm has no AI detections to mark. Run spark detection first.");
+      return;
+    }
+    // Open the Label Studio tab now, while the click is still fresh; browsers block pop-ups opened after an await.
+    const lsTab = verdict === "incorrect" ? window.open("about:blank", "_blank") : null;
+    if (lsTab) lsTab.opener = null;
+    setMarkingId(ev.event_id);
+    try {
+      let current = ev;
+      for (const d of dets) {
+        current = await submitVerdict(ev.event_id, verdict, reviewer || "oacs", d, {
+          labelStudioProjectId: labelStudio.projectId,
+          totalAiDetections: dets.length,
+          incorrectReason: verdict === "incorrect" ? reason : null,
+        });
+      }
+      setData((rows) => rows.map((r) => (r.event_id === current.event_id ? current : r)));
+      if (verdict === "correct") {
+        // A correct mark never goes to Label Studio, so don't repeat an old import error here.
+        message.success("Marked correct");
+        return;
+      }
+
+      // Send the reviewer to the Label Studio task made for this alarm's first incorrect detection.
+      const tasks = Object.values(current.detection_verdicts ?? {}).filter(
+        (v) => v.verdict === "incorrect" && v.ls_task_id,
+      );
+      const first = tasks[0];
+      const base = labelStudio.catalog?.label_studio_url;
+      const projectId = first?.label_studio_project_id ?? labelStudio.projectId;
+      if (first && base && projectId) {
+        const url = `${base}/projects/${projectId}/data?task=${first.ls_task_id}`;
+        if (lsTab) lsTab.location.href = url;
+        else window.open(url, "_blank", "noopener");
+        message.success(
+          tasks.length > 1
+            ? `Marked incorrect. Label Studio opened (task 1 of ${tasks.length}). Fix it there, then submit.`
+            : "Marked incorrect. Label Studio opened. Fix it there, then submit.",
+        );
+      } else {
+        lsTab?.close();
+        const why = current.retrain?.label_studio_error ?? "no task was created";
+        message.warning(`Marked incorrect, but Label Studio could not open: ${why}`);
+      }
+    } catch {
+      lsTab?.close();
+      message.error("Could not save the mark");
+      load();
+    } finally {
+      setMarkingId(null);
+    }
+  };
+
+  const confirmIncorrect = () => {
+    if (!incorrectFor || !incorrectReason) return;
+    const ev = incorrectFor;
+    const reason = incorrectReason;
+    setIncorrectFor(null);
+    setIncorrectReason(null);
+    void markEvent(ev, "incorrect", reason);
+  };
 
   const stopPolling = useCallback(() => {
     if (pollRef.current !== null) {
@@ -315,7 +515,7 @@ export function AlarmQueue() {
     }
   };
 
-  const deleteEvents = async (ids: string[]) => {
+  const deleteEvents = async (ids: string[], silent = false) => {
     if (!ids.length) return;
     setBulkRunning("delete");
     let ok = 0;
@@ -334,7 +534,7 @@ export function AlarmQueue() {
       if (deletedIds.length) removeEventsFromTable(deletedIds);
       if (failed) {
         message.warning(`Deleted ${ok} event(s), ${failed} failed`);
-      } else {
+      } else if (!silent) {
         message.success(`Deleted ${ok} event(s)`);
       }
       load();
@@ -342,6 +542,70 @@ export function AlarmQueue() {
       setBulkRunning(null);
     }
   };
+
+  const UNDO_SECONDS = 5;
+
+  /** Hide the alarms now, show an Undo toast, and only delete on the server once the toast runs out. */
+  const scheduleDelete = (ids: string[]) => {
+    if (!ids.length) return;
+    const key = `delete-${Date.now()}-${ids[0]}`;
+    setHiddenIds((prev) => new Set([...prev, ...ids]));
+    setSelectedRowKeys((keys) => keys.filter((k) => !ids.includes(String(k))));
+
+    const unhide = () =>
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+
+    const timer = window.setTimeout(async () => {
+      pendingDeletes.current.delete(key);
+      notification.destroy(key);
+      await deleteEvents(ids, true);
+      unhide();
+    }, UNDO_SECONDS * 1000);
+    pendingDeletes.current.set(key, { ids, timer });
+
+    const label = ids.length === 1 ? `Alarm ${ids[0]} deleted` : `${ids.length} alarms deleted`;
+    notification.open({
+      key,
+      placement: "top",
+      duration: UNDO_SECONDS,
+      showProgress: true,
+      pauseOnHover: false,
+      closable: false,
+      icon: <DeleteOutlined style={{ color: "#ff4d4f" }} />,
+      message: label,
+      description: `You can undo this for ${UNDO_SECONDS} seconds.`,
+      btn: (
+        <Button
+          size="small"
+          onClick={() => {
+            window.clearTimeout(timer);
+            pendingDeletes.current.delete(key);
+            unhide();
+            notification.destroy(key);
+            message.success(ids.length === 1 ? "Alarm restored" : `${ids.length} alarms restored`);
+          }}
+        >
+          Undo
+        </Button>
+      ),
+    });
+  };
+
+  // Leaving the page finishes any delete that is still waiting, so nothing is left half-deleted.
+  useEffect(() => {
+    const pending = pendingDeletes.current;
+    return () => {
+      pending.forEach(({ ids, timer }) => {
+        window.clearTimeout(timer);
+        ids.forEach((id) => void deleteEvent(id).catch(() => undefined));
+      });
+      pending.clear();
+    };
+  }, []);
 
   const saveEquipmentConfidence = () => {
     const saved = saveEquipmentConfThreshold(equipmentConfThreshold);
@@ -414,39 +678,127 @@ export function AlarmQueue() {
     setFilters((f) => ({ ...f, ...p }));
   };
 
+  /** One removable chip per active filter, shown under the filter boxes. */
+  const filterChips: { key: string; label: string; onClose: () => void }[] = [];
+  if (filters.search)
+    filterChips.push({
+      key: "search",
+      label: `Event ID: ${filters.search}`,
+      onClose: () => {
+        setSearchText("");
+        patch({ search: undefined });
+      },
+    });
+  if (filters.status)
+    filterChips.push({
+      key: "status",
+      label: `Review status: ${filters.status === "verified" ? "Verified" : "Unverified"}`,
+      onClose: () => patch({ status: undefined }),
+    });
+  if (filters.completeness)
+    filterChips.push({
+      key: "completeness",
+      label: `Video files: ${filters.completeness === "complete" ? "Complete" : "Incomplete"}`,
+      onClose: () => patch({ completeness: undefined }),
+    });
+  if (filters.ohl)
+    filterChips.push({
+      key: "ohl",
+      label: `OHL: ${({ not_analyzed: "Not run", detected: "Detected", none: "No OHL", error: "Error" } as Record<string, string>)[filters.ohl] ?? filters.ohl}`,
+      onClose: () => patch({ ohl: undefined }),
+    });
+  if (filters.dateFrom || filters.dateTo)
+    filterChips.push({
+      key: "date",
+      label: `Date: ${filters.dateFrom ?? "…"} → ${filters.dateTo ?? "…"}`,
+      onClose: () => patch({ dateFrom: undefined, dateTo: undefined }),
+    });
+  for (const label of filters.prediction ?? [])
+    filterChips.push({
+      key: `ai-${label}`,
+      label: `AI: ${label}`,
+      onClose: () => {
+        const next = (filters.prediction ?? []).filter((x) => x !== label);
+        if (!next.length) setQueueView("all");
+        patch({ prediction: next.length ? next : undefined });
+      },
+    });
+  for (const label of filters.human_label ?? [])
+    filterChips.push({
+      key: `human-${label}`,
+      label: `Human: ${label}`,
+      onClose: () => {
+        const next = (filters.human_label ?? []).filter((x) => x !== label);
+        patch({ human_label: next.length ? next : undefined });
+      },
+    });
+  if (filters.hasArc)
+    filterChips.push({
+      key: "arc",
+      label: "Marked arc only",
+      onClose: () => patch({ hasArc: undefined }),
+    });
+  const clearAllFilters = () => {
+    setSearchText("");
+    setQueueView("all");
+    setPage(1);
+    setFilters({});
+  };
+
   const columns: ColumnsType<EventView> = [
     {
       title: "Event ID",
       dataIndex: "event_id",
       key: "event_id",
       sorter: true,
-      width: 110,
-      render: (id: string) => <Typography.Text strong>{id}</Typography.Text>,
+      align: "center",
+      width: 100,
+      render: (id: string) => (
+        <Tooltip title="Open this alarm">
+          <Typography.Link
+            strong
+            style={{ color: "rgba(0, 0, 0, 0.88)" }}
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/verify/${id}`);
+            }}
+          >
+            {id}
+          </Typography.Link>
+        </Tooltip>
+      ),
     },
     {
       title: "Date",
       dataIndex: "event_date",
       key: "event_date",
       sorter: true,
-      width: 120,
+      align: "center",
+      width: 115,
       render: (d: string | null) => d ?? <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
       title: "Status",
       dataIndex: "verification_status",
       key: "verification_status",
-      width: 110,
-      render: (s: string) =>
-        s === "verified" ? (
-          <Badge status="success" text="Verified" />
-        ) : (
-          <Badge status="default" text="Unverified" />
-        ),
+      align: "center",
+      width: 120,
+      render: (_, r) => {
+        const m = queueMarkFor(r);
+        const b = MARK_TAG[m.mark];
+        const detail = m.total ? ` (${m.correct} correct, ${m.incorrect} incorrect of ${m.total})` : "";
+        return (
+          <Tooltip title={`${b.text}${detail}`}>
+            <Tag color={b.color} style={{ marginInlineEnd: 0 }}>{b.text}</Tag>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "Confidence",
       key: "confidence",
-      width: 100,
+      align: "center",
+      width: 140,
       sorter: true,
       render: (_, r) => {
         const spark = sparkDetectionFor(r);
@@ -460,13 +812,23 @@ export function AlarmQueue() {
         if (!spark.summary.detected && spark.status === "analyzed") {
           return <Typography.Text type="secondary">—</Typography.Text>;
         }
-        return <Typography.Text>{(conf * 100).toFixed(0)}%</Typography.Text>;
+        const pct = Math.round(conf * 100);
+        return (
+          <Progress
+            percent={pct}
+            size="small"
+            strokeColor={pct >= 70 ? "#52c41a" : pct >= 50 ? "#faad14" : "#ff4d4f"}
+            format={(v) => `${v}%`}
+            style={{ minWidth: 110, margin: 0 }}
+          />
+        );
       },
     },
     {
       title: "AI label",
       key: "ai_label",
-      width: 220,
+      align: "center",
+      width: 150,
       render: (_, r) => {
         const spark = sparkDetectionFor(r);
         const label = formatQueueAiLabel(r);
@@ -488,19 +850,31 @@ export function AlarmQueue() {
     {
       title: "OHL label",
       key: "ohl",
-      width: 180,
+      align: "center",
+      width: 120,
       render: (_, r) => renderOhlStatus(r),
     },
     {
       title: "Notes",
       key: "comments",
-      width: 70,
+      width: 64,
       align: "center",
       render: (_, r) =>
         r.comments.length > 0 ? (
-          <Badge count={r.comments.length} size="small">
-            <CommentOutlined />
-          </Badge>
+          <Tooltip title="Open comments">
+            <Button
+              type="text"
+              aria-label={`Open ${r.comments.length} comment(s) on alarm ${r.event_id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/verify/${r.event_id}?focus=comments`);
+              }}
+            >
+              <Badge count={r.comments.length} size="small">
+                <CommentOutlined style={{ fontSize: 16 }} />
+              </Badge>
+            </Button>
+          </Tooltip>
         ) : (
           <Typography.Text type="secondary">—</Typography.Text>
         ),
@@ -508,33 +882,39 @@ export function AlarmQueue() {
     {
       title: "Actions",
       key: "actions",
-      width: 180,
+      width: 64,
       align: "center",
+      fixed: "right",
       render: (_, r) => (
-        <Space size={4} onClick={(event) => event.stopPropagation()}>
-          <Button size="small" onClick={() => navigate(`/verify/${r.event_id}`)}>
-            Review detection
-          </Button>
-        <Popconfirm
-          title="Delete event from queue?"
-          description={`Remove event ${r.event_id} and its saved labels/detections.`}
-          okText="Delete"
-          okButtonProps={{ danger: true }}
-          onConfirm={(event) => {
-            event?.stopPropagation();
-            void deleteEvents([r.event_id]);
-          }}
-          onCancel={(event) => event?.stopPropagation()}
-        >
-          <Button
-            danger
-            type="text"
-            icon={<DeleteOutlined />}
-            loading={bulkRunning === "delete"}
-            onClick={(event: MouseEvent<HTMLElement>) => event.stopPropagation()}
-          />
-        </Popconfirm>
-        </Space>
+        <span onClick={(event) => event.stopPropagation()}>
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              style: { minWidth: 200 },
+              items: [
+                { key: "correct", label: "Mark correct", icon: <CheckOutlined />, disabled: markingId !== null },
+                { key: "incorrect", label: "Mark incorrect", icon: <CloseOutlined />, danger: true, disabled: markingId !== null },
+                { type: "divider" },
+                { key: "review", label: "Review detection", icon: <EyeOutlined /> },
+                { key: "delete", label: "Delete from queue", danger: true, icon: <DeleteOutlined /> },
+              ],
+              onClick: ({ key, domEvent }) => {
+                domEvent.stopPropagation();
+                if (key === "correct") void markEvent(r, "correct");
+                if (key === "incorrect") setIncorrectFor(r);
+                if (key === "review") navigate(`/verify/${r.event_id}`);
+                if (key === "delete") scheduleDelete([r.event_id]);
+              },
+            }}
+          >
+            <Button
+              type="text"
+              icon={<EllipsisOutlined style={{ fontSize: 20 }} />}
+              loading={markingId === r.event_id}
+              aria-label="Actions"
+            />
+          </Dropdown>
+        </span>
       ),
     },
   ];
@@ -557,82 +937,123 @@ export function AlarmQueue() {
         title: "Alarm Queue",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Alarm Queue" }] },
       }}
-      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Use Review detection to open an event."
+      content="Watch both clips, then mark each alarm Correct or Incorrect. A flash away from the pantograph–wire contact point is a false alarm."
       extra={[
-        <Space key="queue-actions" direction="vertical" align="end" size={6}>
-          <div style={{ width: 280 }}>
-            <LabelStudioProjectSelect
-              size="small"
-              showOpenLink={false}
-              value={labelStudio.projectId}
-              onChange={labelStudio.setProjectId}
-            />
-          </div>
-          <Space wrap>
-            <Popconfirm
-              title="Delete selected events?"
-              description={`Remove ${selectedRowKeys.length} selected event(s) and their saved labels/detections.`}
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              disabled={!selectedRowKeys.length || !!bulkRunning}
-              onConfirm={() => void deleteEvents(selectedEventIds)}
-            >
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                disabled={!selectedRowKeys.length || !!bulkRunning}
-                loading={bulkRunning === "delete"}
-              >
-                Delete selected
-              </Button>
-            </Popconfirm>
-            <Tooltip title="Run spark dual-head detection (primary alarm AI)">
-              <Button
-                icon={<ThunderboltFilled />}
-                disabled={!selectedRowKeys.length || !!bulkRunning}
-                loading={bulkRunning === "spark"}
-                onClick={runSelectedSparkDetection}
-              >
-                Run AI detection
-              </Button>
-            </Tooltip>
-            <Tooltip title="Optional MiniCPM validator — does not set queue tier">
-              <Button
-                icon={<ExperimentOutlined />}
-                disabled={!selectedRowKeys.length || !!bulkRunning || vlmRunning}
-                loading={bulkRunning === "vlm"}
-                onClick={runSelectedVlm}
-              >
-                AI Validation (VLM)
-              </Button>
-            </Tooltip>
-          </Space>
-          <Space size={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              OHL confidence
-            </Typography.Text>
-            <InputNumber
-              min={1}
-              max={99}
-              step={5}
-              value={Math.round(equipmentConfThreshold * 100)}
-              formatter={(value) => `${value}%`}
-              parser={(value) => Number(value?.replace("%", "") ?? 35)}
-              disabled={!!bulkRunning}
-              onChange={(value) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
-                }
-              }}
-              style={{ width: 86 }}
-            />
-            <Button
-              disabled={!equipmentConfDirty || !!bulkRunning}
-              onClick={saveEquipmentConfidence}
-            >
-              Save
-            </Button>
-          </Space>
+        <Space key="queue-actions" size={8} align="center" style={{ whiteSpace: "nowrap" }}>
+          <LabelStudioProjectSelect
+            inline
+            size="middle"
+            showOpenLink={false}
+            value={labelStudio.projectId}
+            onChange={labelStudio.setProjectId}
+          />
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            title={
+              <Space style={{ width: "100%", justifyContent: "space-between" }}>
+                <span>Admin tools</span>
+                <Tag color={selectedRowKeys.length ? "blue" : "default"} style={{ marginInlineEnd: 0 }}>
+                  {selectedRowKeys.length} selected
+                </Tag>
+              </Space>
+            }
+            styles={{ body: { padding: 20 } }}
+            content={
+              <div style={{ width: 340 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 12 }}>
+                  Bulk actions run on the rows you tick in the table.
+                </Typography.Text>
+
+                <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                  <Tooltip title="Run spark dual-head detection (primary alarm AI)">
+                    <Button
+                      block
+                      size="large"
+                      style={{ textAlign: "left", display: "flex", alignItems: "center" }}
+                      icon={<ThunderboltFilled />}
+                      disabled={!selectedRowKeys.length || !!bulkRunning}
+                      loading={bulkRunning === "spark"}
+                      onClick={runSelectedSparkDetection}
+                    >
+                      Run AI detection
+                    </Button>
+                  </Tooltip>
+                  <Tooltip title="Optional MiniCPM validator — does not set queue tier">
+                    <Button
+                      block
+                      size="large"
+                      style={{ textAlign: "left", display: "flex", alignItems: "center" }}
+                      icon={<ExperimentOutlined />}
+                      disabled={!selectedRowKeys.length || !!bulkRunning || vlmRunning}
+                      loading={bulkRunning === "vlm"}
+                      onClick={runSelectedVlm}
+                    >
+                      AI Validation (VLM)
+                    </Button>
+                  </Tooltip>
+                </Space>
+
+                <Divider style={{ margin: "16px 0" }} />
+
+                <Typography.Text strong style={{ display: "block", marginBottom: 2 }}>
+                  OHL confidence threshold
+                </Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 8 }}>
+                  Equipment detections below this confidence are ignored.
+                </Typography.Text>
+                <Space.Compact style={{ width: "100%" }}>
+                  <InputNumber
+                    min={1}
+                    max={99}
+                    step={5}
+                    value={Math.round(equipmentConfThreshold * 100)}
+                    formatter={(value) => `${value}%`}
+                    parser={(value) => Number(value?.replace("%", "") ?? 35)}
+                    disabled={!!bulkRunning}
+                    onChange={(value) => {
+                      if (typeof value === "number" && Number.isFinite(value)) {
+                        setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
+                      }
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    type="primary"
+                    disabled={!equipmentConfDirty || !!bulkRunning}
+                    onClick={saveEquipmentConfidence}
+                  >
+                    Save
+                  </Button>
+                </Space.Compact>
+
+                <Divider style={{ margin: "16px 0" }} />
+
+                <Popconfirm
+                  title="Delete selected events?"
+                  description={`Remove ${selectedRowKeys.length} selected event(s) and their saved labels/detections.`}
+                  okText="Delete"
+                  okButtonProps={{ danger: true }}
+                  disabled={!selectedRowKeys.length || !!bulkRunning}
+                  onConfirm={() => scheduleDelete(selectedEventIds)}
+                >
+                  <Button
+                    block
+                    danger
+                    icon={<DeleteOutlined />}
+                    disabled={!selectedRowKeys.length || !!bulkRunning}
+                    loading={bulkRunning === "delete"}
+                  >
+                    Delete selected
+                  </Button>
+                </Popconfirm>
+              </div>
+            }
+          >
+            <Badge count={selectedRowKeys.length} size="small" offset={[-4, 4]}>
+              <Button icon={<SettingOutlined />}>Admin tools</Button>
+            </Badge>
+          </Popover>
           <Button
             icon={<ExportOutlined />}
             href="http://192.168.50.214:8081/projects/4/data"
@@ -644,6 +1065,47 @@ export function AlarmQueue() {
         </Space>,
       ]}
     >
+      <Modal
+        open={!!incorrectFor}
+        title={incorrectFor ? `Mark alarm ${incorrectFor.event_id} incorrect` : ""}
+        okText="Mark incorrect and open Label Studio"
+        okButtonProps={{ danger: true, disabled: !incorrectReason, icon: <EditOutlined /> }}
+        cancelText="Cancel"
+        onOk={confirmIncorrect}
+        onCancel={() => {
+          setIncorrectFor(null);
+          setIncorrectReason(null);
+        }}
+        destroyOnHidden
+        width={520}
+      >
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
+          Label Studio opens in a new tab so you can fix the detection, then submit. What needs doing?
+        </Typography.Paragraph>
+        <Radio.Group
+          value={incorrectReason}
+          onChange={(e) => setIncorrectReason(e.target.value)}
+          style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}
+        >
+          {INCORRECT_OPTIONS.map((o) => (
+            <Radio.Button
+              key={o.value}
+              value={o.value}
+              style={{
+                height: "auto",
+                lineHeight: 1.4,
+                padding: "12px 16px",
+                borderRadius: 10,
+                borderInlineStartWidth: 1,
+              }}
+            >
+              <div style={{ fontWeight: 600 }}>{o.title}</div>
+              <div style={{ fontSize: 12, opacity: 0.65, whiteSpace: "normal" }}>{o.hint}</div>
+            </Radio.Button>
+          ))}
+        </Radio.Group>
+      </Modal>
+
       {bulkProgress && (
         <Card size="small" style={{ marginBottom: 16 }}>
           <Space direction="vertical" style={{ width: "100%" }} size={4}>
@@ -718,119 +1180,246 @@ export function AlarmQueue() {
         </Card>
       )}
 
-      <Card size="small" style={{ marginBottom: 16 }}>
-        <Row gutter={[12, 12]}>
+      <Card size="small" style={{ marginBottom: 28 }} styles={{ body: { padding: "20px 24px 28px" } }}>
+        <Row gutter={[16, 16]} align="bottom">
+          <Col xs={24} md={8} lg={4}>
+            <FilterField label="View">
+              <Select
+                style={{ width: "100%" }}
+                value={queueView}
+                options={[
+                  { label: "All events", value: "all" },
+                  { label: "Non-alerts", value: "non-alerts" },
+                ]}
+                onChange={(value: "all" | "non-alerts") => {
+                  setQueueView(value);
+                  patch({
+                    prediction: value === "non-alerts" ? [...NON_ALERT_AI_LABELS] : undefined,
+                  });
+                }}
+              />
+            </FilterField>
+          </Col>
           <Col xs={24} md={8} lg={5}>
-            <Select
-              style={{ width: "100%" }}
-              value={queueView}
-              options={[
-                { label: "All events", value: "all" },
-                { label: "Non-alerts", value: "non-alerts" },
-              ]}
-              onChange={(value: "all" | "non-alerts") => {
-                setQueueView(value);
-                patch({
-                  prediction: value === "non-alerts" ? [...NON_ALERT_AI_LABELS] : undefined,
-                });
-              }}
-            />
+            <FilterField label="Event ID">
+              <Input.Search
+                allowClear
+                placeholder="Search event ID"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onSearch={(v) => patch({ search: v || undefined })}
+              />
+            </FilterField>
+          </Col>
+          <Col xs={12} md={8} lg={4}>
+            <FilterField label="Review status">
+              <Select
+                allowClear
+                style={{ width: "100%" }}
+                placeholder="All"
+                value={filters.status}
+                options={[
+                  { label: "Verified", value: "verified" },
+                  { label: "Unverified", value: "unverified" },
+                ]}
+                onChange={(v) => patch({ status: v })}
+              />
+            </FilterField>
+          </Col>
+          <Col xs={12} md={8} lg={5}>
+            <FilterField label="Video files">
+              <Select
+                allowClear
+                style={{ width: "100%" }}
+                placeholder="All"
+                value={filters.completeness}
+                options={[
+                  { label: "Complete", value: "complete" },
+                  { label: "Incomplete", value: "incomplete" },
+                ]}
+                onChange={(v) => patch({ completeness: v })}
+              />
+            </FilterField>
+          </Col>
+          <Col xs={12} md={8} lg={6}>
+            <FilterField label="OHL equipment detection">
+              <Select
+                allowClear
+                style={{ width: "100%" }}
+                placeholder="All"
+                value={filters.ohl}
+                options={[
+                  { label: "Not run", value: "not_analyzed" },
+                  { label: "Detected", value: "detected" },
+                  { label: "No OHL", value: "none" },
+                  { label: "Error", value: "error" },
+                ]}
+                onChange={(v) => patch({ ohl: v })}
+              />
+            </FilterField>
           </Col>
           <Col xs={24} md={8} lg={6}>
-            <Input.Search
-              allowClear
-              placeholder="Search event ID"
-              onSearch={(v) => patch({ search: v })}
-            />
-          </Col>
-          <Col xs={12} md={8} lg={4}>
-            <Select
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Status"
-              options={[
-                { label: "Verified", value: "verified" },
-                { label: "Unverified", value: "unverified" },
-              ]}
-              onChange={(v) => patch({ status: v })}
-            />
-          </Col>
-          <Col xs={12} md={8} lg={4}>
-            <Select
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Media completeness"
-              options={[
-                { label: "Complete", value: "complete" },
-                { label: "Incomplete", value: "incomplete" },
-              ]}
-              onChange={(v) => patch({ completeness: v })}
-            />
-          </Col>
-          <Col xs={12} md={8} lg={4}>
-            <Select
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="OHL"
-              options={[
-                { label: "Not run", value: "not_analyzed" },
-                { label: "Detected", value: "detected" },
-                { label: "No OHL", value: "none" },
-                { label: "Error", value: "error" },
-              ]}
-              onChange={(v) => patch({ ohl: v })}
-            />
-          </Col>
-          <Col xs={24} md={8} lg={5}>
-            <RangePicker
-              style={{ width: "100%" }}
-              onChange={(vals) =>
-                patch({
-                  dateFrom: vals?.[0] ? dayjs(vals[0]).format("YYYY-MM-DD") : undefined,
-                  dateTo: vals?.[1] ? dayjs(vals[1]).format("YYYY-MM-DD") : undefined,
-                })
-              }
-            />
-          </Col>
-          <Col xs={24} md={12} lg={7}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="AI label (spark)"
-              options={MODEL_LABELS.map((c) => ({ label: c, value: c }))}
-              onChange={(v) => patch({ prediction: v })}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={24} md={12} lg={7}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Human label"
-              options={HUMAN_LABELS.map((c) => ({ label: c, value: c }))}
-              onChange={(v) => patch({ human_label: v })}
-              maxTagCount="responsive"
-            />
+            <FilterField label="Alarm date">
+              <RangePicker
+                style={{ width: "100%" }}
+                value={
+                  filters.dateFrom || filters.dateTo
+                    ? [
+                        filters.dateFrom ? dayjs(filters.dateFrom) : null,
+                        filters.dateTo ? dayjs(filters.dateTo) : null,
+                      ]
+                    : null
+                }
+                onChange={(vals) =>
+                  patch({
+                    dateFrom: vals?.[0] ? dayjs(vals[0]).format("YYYY-MM-DD") : undefined,
+                    dateTo: vals?.[1] ? dayjs(vals[1]).format("YYYY-MM-DD") : undefined,
+                  })
+                }
+              />
+            </FilterField>
           </Col>
           <Col xs={24} md={12} lg={6}>
-            <Space>
-              <Switch
-                checkedChildren="Has arc"
-                unCheckedChildren="Has arc"
-                onChange={(v) => patch({ hasArc: v })}
+            <FilterField label="AI label (spark)">
+              <Select
+                mode="multiple"
+                allowClear
+                style={{ width: "100%" }}
+                placeholder="All"
+                value={filters.prediction ?? []}
+                options={MODEL_LABELS.map((c) => ({ label: c, value: c }))}
+                onChange={(v) => patch({ prediction: v.length ? v : undefined })}
+                maxTagCount={0}
+                maxTagPlaceholder={(omitted) => `${omitted.length} selected`}
               />
-              <Button icon={<ReloadOutlined />} onClick={load}>
-                Refresh
-              </Button>
-            </Space>
+            </FilterField>
+          </Col>
+          <Col xs={24} md={12} lg={6}>
+            <FilterField label="Human label">
+              <Select
+                mode="multiple"
+                allowClear
+                style={{ width: "100%" }}
+                placeholder="All"
+                value={filters.human_label ?? []}
+                options={HUMAN_LABELS.map((c) => ({ label: c, value: c }))}
+                onChange={(v) => patch({ human_label: v.length ? v : undefined })}
+                maxTagCount={0}
+                maxTagPlaceholder={(omitted) => `${omitted.length} selected`}
+              />
+            </FilterField>
+          </Col>
+          <Col xs={24} md={24} lg={6} style={{ display: "flex", justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", alignItems: "center", height: 32, transform: "translateY(-3px)" }}>
+              <Tooltip title="Only alarms with the arc already marked in the video.">
+                <div>
+                  <CaptionedControl caption="Marked arc">
+                    <Switch
+                      checked={!!filters.hasArc}
+                      onChange={(v) => patch({ hasArc: v || undefined })}
+                      aria-label="Marked arc only"
+                    />
+                  </CaptionedControl>
+                </div>
+              </Tooltip>
+              <Divider type="vertical" style={{ height: 40, margin: 0 }} />
+              <CaptionedControl caption="Refresh">
+                <Button
+                  type="text"
+                  shape="circle"
+                  onClick={() => void refresh()}
+                  disabled={refreshing}
+                  aria-label="Refresh"
+                  icon={<ReloadOutlined spin={refreshing} style={{ fontSize: 20, color: "rgba(0,0,0,0.45)" }} />}
+                  style={{
+                    width: 30,
+                    minWidth: 30,
+                    height: 30,
+                    padding: 0,
+                    background: "transparent",
+                    border: "none",
+                    boxShadow: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                />
+              </CaptionedControl>
+            </div>
           </Col>
         </Row>
+        {filterChips.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 8,
+              marginTop: 24,
+              paddingTop: 16,
+              borderTop: "1px solid rgba(0,0,0,0.06)",
+            }}
+          >
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              Active filters
+            </Typography.Text>
+            {filterChips.map((c) => (
+              <Tag key={c.key} closable color="blue" onClose={(e) => { e.preventDefault(); c.onClose(); }} style={{ marginInlineEnd: 0 }}>
+                {c.label}
+              </Tag>
+            ))}
+            <Button type="link" size="small" onClick={clearAllFilters}>
+              Clear all
+            </Button>
+          </div>
+        )}
       </Card>
 
-      <Card size="small" styles={{ body: { padding: 0 } }}>
+      <Card size="small" style={{ marginBottom: 28 }} styles={{ body: { padding: 0, position: "relative" } }}>
+        <style>{`
+          @keyframes queue-bar { 0% { left: -40%; } 100% { left: 100%; } }
+          /* Centre sortable headings exactly over their centred cells; the sort arrows sit at the right edge. */
+          .queue-table th.ant-table-column-has-sorters { position: relative; }
+          .queue-table th.ant-table-column-has-sorters .ant-table-column-sorters { justify-content: center; }
+          .queue-table th.ant-table-column-has-sorters .ant-table-column-title { flex: none; }
+          .queue-table th.ant-table-column-has-sorters .ant-table-column-sorter { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); margin: 0; }
+        `}</style>
+        <div
+          aria-hidden
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 3,
+            overflow: "hidden",
+            borderRadius: "8px 8px 0 0",
+            opacity: loading || refreshing ? 1 : 0,
+            transition: "opacity 0.25s",
+            zIndex: 5,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              width: "40%",
+              height: "100%",
+              background: "linear-gradient(90deg, transparent, #1677ff, transparent)",
+              animation: "queue-bar 1s ease-in-out infinite",
+            }}
+          />
+        </div>
+        <div
+          style={{
+            padding: "24px 28px 12px",
+            opacity: loading || refreshing ? 0.55 : 1,
+            transition: "opacity 0.25s",
+            pointerEvents: loading || refreshing ? "none" : undefined,
+          }}
+        >
         <Table<EventView>
+          className="queue-table"
           rowKey="event_id"
           rowSelection={{
             selectedRowKeys,
@@ -838,20 +1427,35 @@ export function AlarmQueue() {
             onChange: setSelectedRowKeys,
           }}
           columns={columns}
-          dataSource={data}
-          loading={loading}
+          dataSource={data.filter((r) => !hiddenIds.has(r.event_id))}
+          loading={false}
           size="middle"
-          scroll={{ x: 1080 }}
+          scroll={{ x: 960 }}
+          expandable={{
+            expandedRowRender: (r) => <QueueVideos event={r} />,
+            expandIcon: ({ expanded, onExpand, record }) => (
+              <Button
+                type="text"
+                size="small"
+                aria-label={expanded ? "Hide videos" : "Show videos"}
+                icon={expanded ? <DownOutlined /> : <RightOutlined />}
+                onClick={(e) => onExpand(record, e)}
+              />
+            ),
+            rowExpandable: () => true,
+          }}
           onChange={onTableChange}
           pagination={{
             current: page,
             pageSize,
-            total,
+            total: Math.max(0, total - hiddenIds.size),
             showSizeChanger: true,
-            showTotal: (t) => `${t.toLocaleString()} events`,
+            showTotal: (t, range) => `${range[0]}–${range[1]} of ${t.toLocaleString()} events`,
+            style: { margin: "24px 4px 12px" },
             pageSizeOptions: [10, 20, 50, 100],
           }}
         />
+        </div>
       </Card>
     </PageContainer>
   );

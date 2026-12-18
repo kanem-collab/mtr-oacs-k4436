@@ -389,7 +389,10 @@ export interface EventView {
       end_ms: number;
       verdict: "correct" | "incorrect";
       reviewed_at: string;
+      incorrect_reason?: IncorrectReason | null;
       ls_task_id?: number | null;
+      label_studio_project_id?: number | null;
+      label_studio_error?: string | null;
     }
   > | null;
   spark_detection?: SparkDetectionResult;
@@ -580,12 +583,25 @@ export interface VerdictDetectionPayload {
   end_ms: number;
 }
 
+/** wrong_box: adjust the box; wrong_class: change or clear the class; false_positive: remove the box, no label. */
+export type IncorrectReason = "wrong_box" | "wrong_class" | "false_positive";
+
+export const INCORRECT_REASON_LABEL: Record<IncorrectReason, string> = {
+  wrong_box: "Box needs adjusting",
+  wrong_class: "Wrong class (change or clear)",
+  false_positive: "False positive (remove box, no label)",
+};
+
 export const submitVerdict = (
   id: string,
   verdict: "correct" | "incorrect",
   reviewer: string,
   detection: VerdictDetectionPayload,
-  opts?: { labelStudioProjectId?: number | null; totalAiDetections?: number },
+  opts?: {
+    labelStudioProjectId?: number | null;
+    totalAiDetections?: number;
+    incorrectReason?: IncorrectReason | null;
+  },
 ) =>
   jsonFetch<EventView>(`${BASE}/events/${id}/verdict`, {
     method: "POST",
@@ -594,6 +610,9 @@ export const submitVerdict = (
       reviewer,
       detection,
       total_ai_detections: opts?.totalAiDetections,
+      ...(verdict === "incorrect" && opts?.incorrectReason
+        ? { incorrect_reason: opts.incorrectReason }
+        : {}),
       ...(opts?.labelStudioProjectId != null
         ? { label_studio_project_id: opts.labelStudioProjectId }
         : {}),
