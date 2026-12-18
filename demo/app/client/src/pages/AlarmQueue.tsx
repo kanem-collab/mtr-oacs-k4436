@@ -6,6 +6,7 @@ import {
   DownOutlined,
   EllipsisOutlined,
   EyeOutlined,
+  EditOutlined,
   ExperimentOutlined,
   ExportOutlined,
   ReloadOutlined,
@@ -24,10 +25,12 @@ import {
   Col,
   DatePicker,
   Input,
+  Modal,
   InputNumber,
   Popconfirm,
   Popover,
   Progress,
+  Radio,
   Row,
   Select,
   Space,
@@ -53,6 +56,7 @@ import {
   verdictSuccessMessage,
   type EventQuery,
   type EventView,
+  type IncorrectReason,
   type VlmStatus,
 } from "../api";
 import {
@@ -163,6 +167,13 @@ function QueueVideos({ event }: { event: EventView }) {
   );
 }
 
+/** What the reviewer wants done in Label Studio, matching the three things the ticket allows. */
+const INCORRECT_OPTIONS: { value: IncorrectReason; title: string; hint: string }[] = [
+  { value: "wrong_box", title: "Edit the box", hint: "Right spot, but the box needs moving or resizing." },
+  { value: "wrong_class", title: "Change the class", hint: "Keep the box and change (or clear) its class." },
+  { value: "false_positive", title: "Delete the box", hint: "Nothing is there. Remove the box and submit with no label." },
+];
+
 interface BulkProgressState {
   kind: "vlm" | "equipment" | "spark";
   total: number;
@@ -177,6 +188,8 @@ export function AlarmQueue() {
   const { message, modal, notification } = App.useApp();
   const { reviewer } = useReviewer();
   const [markingId, setMarkingId] = useState<string | null>(null);
+  const [incorrectFor, setIncorrectFor] = useState<EventView | null>(null);
+  const [incorrectReason, setIncorrectReason] = useState<IncorrectReason | null>(null);
   // Alarms the user deleted but that can still be undone (hidden from the table, not yet deleted on the server).
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const pendingDeletes = useRef(new Map<string, { ids: string[]; timer: number }>());
@@ -237,12 +250,19 @@ export function AlarmQueue() {
   };
 
   /** Mark every AI detection on the event correct or incorrect, then refresh that row. */
-  const markEvent = async (ev: EventView, verdict: "correct" | "incorrect") => {
+  const markEvent = async (
+    ev: EventView,
+    verdict: "correct" | "incorrect",
+    reason: IncorrectReason | null = null,
+  ) => {
     const dets = aiDetectionPayloads(ev);
     if (!dets.length) {
       message.warning("This alarm has no AI detections to mark. Run spark detection first.");
       return;
     }
+    // Open the Label Studio tab now, while the click is still fresh; browsers block pop-ups opened after an await.
+    const lsTab = verdict === "incorrect" ? window.open("about:blank", "_blank") : null;
+    if (lsTab) lsTab.opener = null;
     setMarkingId(ev.event_id);
     try {
       let current = ev;
@@ -250,23 +270,53 @@ export function AlarmQueue() {
         current = await submitVerdict(ev.event_id, verdict, reviewer || "oacs", d, {
           labelStudioProjectId: labelStudio.projectId,
           totalAiDetections: dets.length,
+          incorrectReason: verdict === "incorrect" ? reason : null,
         });
       }
       setData((rows) => rows.map((r) => (r.event_id === current.event_id ? current : r)));
       if (verdict === "correct") {
         // A correct mark never goes to Label Studio, so don't repeat an old import error here.
         message.success("Marked correct");
-      } else if (current.retrain?.label_studio_error) {
-        message.warning(`Marked incorrect. Label Studio: ${current.retrain.label_studio_error}`);
+        return;
+      }
+
+      // Send the reviewer to the Label Studio task made for this alarm's first incorrect detection.
+      const tasks = Object.values(current.detection_verdicts ?? {}).filter(
+        (v) => v.verdict === "incorrect" && v.ls_task_id,
+      );
+      const first = tasks[0];
+      const base = labelStudio.catalog?.label_studio_url;
+      const projectId = first?.label_studio_project_id ?? labelStudio.projectId;
+      if (first && base && projectId) {
+        const url = `${base}/projects/${projectId}/data?task=${first.ls_task_id}`;
+        if (lsTab) lsTab.location.href = url;
+        else window.open(url, "_blank", "noopener");
+        message.success(
+          tasks.length > 1
+            ? `Marked incorrect. Label Studio opened (task 1 of ${tasks.length}). Fix it there, then submit.`
+            : "Marked incorrect. Label Studio opened. Fix it there, then submit.",
+        );
       } else {
-        message.success(verdictSuccessMessage(current));
+        lsTab?.close();
+        const why = current.retrain?.label_studio_error ?? "no task was created";
+        message.warning(`Marked incorrect, but Label Studio could not open: ${why}`);
       }
     } catch {
+      lsTab?.close();
       message.error("Could not save the mark");
       load();
     } finally {
       setMarkingId(null);
     }
+  };
+
+  const confirmIncorrect = () => {
+    if (!incorrectFor || !incorrectReason) return;
+    const ev = incorrectFor;
+    const reason = incorrectReason;
+    setIncorrectFor(null);
+    setIncorrectReason(null);
+    void markEvent(ev, "incorrect", reason);
   };
 
   const stopPolling = useCallback(() => {
@@ -851,15 +901,7 @@ export function AlarmQueue() {
               onClick: ({ key, domEvent }) => {
                 domEvent.stopPropagation();
                 if (key === "correct") void markEvent(r, "correct");
-                if (key === "incorrect") {
-                  modal.confirm({
-                    title: "Mark incorrect?",
-                    content: `Every AI detection on alarm ${r.event_id} is marked incorrect.`,
-                    okText: "Mark incorrect",
-                    okButtonProps: { danger: true },
-                    onOk: () => markEvent(r, "incorrect"),
-                  });
-                }
+                if (key === "incorrect") setIncorrectFor(r);
                 if (key === "review") navigate(`/verify/${r.event_id}`);
                 if (key === "delete") scheduleDelete([r.event_id]);
               },
@@ -1023,6 +1065,47 @@ export function AlarmQueue() {
         </Space>,
       ]}
     >
+      <Modal
+        open={!!incorrectFor}
+        title={incorrectFor ? `Mark alarm ${incorrectFor.event_id} incorrect` : ""}
+        okText="Mark incorrect and open Label Studio"
+        okButtonProps={{ danger: true, disabled: !incorrectReason, icon: <EditOutlined /> }}
+        cancelText="Cancel"
+        onOk={confirmIncorrect}
+        onCancel={() => {
+          setIncorrectFor(null);
+          setIncorrectReason(null);
+        }}
+        destroyOnHidden
+        width={520}
+      >
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
+          Label Studio opens in a new tab so you can fix the detection, then submit. What needs doing?
+        </Typography.Paragraph>
+        <Radio.Group
+          value={incorrectReason}
+          onChange={(e) => setIncorrectReason(e.target.value)}
+          style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}
+        >
+          {INCORRECT_OPTIONS.map((o) => (
+            <Radio.Button
+              key={o.value}
+              value={o.value}
+              style={{
+                height: "auto",
+                lineHeight: 1.4,
+                padding: "12px 16px",
+                borderRadius: 10,
+                borderInlineStartWidth: 1,
+              }}
+            >
+              <div style={{ fontWeight: 600 }}>{o.title}</div>
+              <div style={{ fontSize: 12, opacity: 0.65, whiteSpace: "normal" }}>{o.hint}</div>
+            </Radio.Button>
+          ))}
+        </Radio.Group>
+      </Modal>
+
       {bulkProgress && (
         <Card size="small" style={{ marginBottom: 16 }}>
           <Space direction="vertical" style={{ width: "100%" }} size={4}>
