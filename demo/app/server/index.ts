@@ -11,6 +11,7 @@ import {
   DEMO_ALARM_QUEUE_EVENT_IDS,
   DEMO_UPLOADS_DIR,
   IMPORTER_SCRIPT,
+  LABEL_STUDIO_URL,
   MEDIA_ISSUES_CSV,
   PORT,
   REPO_ROOT,
@@ -18,7 +19,8 @@ import {
   OACS_EQUIPMENT_CONF_MIN,
   OACS_SPARK_CONF_MIN,
 } from "./config.js";
-import { listLabelStudioProjects } from "./labelStudio.js";
+import { listLabelStudioProjects, readCorrectionsForEvent } from "./labelStudio.js";
+import { openWindowInLabelStudio } from "./labelWindow.js";
 import {
   batchAiJob,
   getLatestStagingBatch,
@@ -27,6 +29,14 @@ import {
   startBatchAiDetection,
   updateStagingSelection,
 } from "./batchAi.js";
+import {
+  addToHolding,
+  getHolding,
+  releaseGroup,
+  removeFromHolding,
+  scanAtypical,
+  setHoldingThreshold,
+} from "./holding.js";
 import { handleDetectionVerdict, type DetectionVerdictTarget } from "./retrain.js";
 import {
   getRetrainStatus,
@@ -241,6 +251,36 @@ app.delete("/api/events/:id", async (req, res) => {
   const deleted = await store.deleteEvent(req.params.id, DEFAULT_REVIEWER);
   if (!deleted) return res.status(404).json({ error: "not found" });
   res.json({ ok: true, event_id: req.params.id });
+});
+
+/** Send one camera window of an alarm to Label Studio, or reuse the task already made for it. */
+app.post("/api/events/:id/label-studio-window", async (req, res) => {
+  const event = store.getView(req.params.id);
+  if (!event) return res.status(404).json({ error: "not found" });
+  const side = req.body?.side;
+  const startMs = Number(req.body?.start_ms);
+  const endMs = Number(req.body?.end_ms);
+  if ((side !== "left" && side !== "right") || !Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return res.status(400).json({ error: "side (left or right), start_ms and end_ms are required" });
+  }
+  const projectRaw = req.body?.label_studio_project_id;
+  const result = await openWindowInLabelStudio(event, {
+    side,
+    startMs,
+    endMs,
+    detectionId: typeof req.body?.detection_id === "string" ? req.body.detection_id : null,
+    projectId: projectRaw === undefined || projectRaw === null || projectRaw === "" ? null : Number(projectRaw),
+  });
+  res.json(result);
+});
+
+/** What reviewers saved in Label Studio for this alarm, so the Verification page can show the corrected version. */
+app.get("/api/events/:id/corrections", (req, res) => {
+  if (!store.getView(req.params.id)) return res.status(404).json({ error: "not found" });
+  res.json({
+    label_studio_url: LABEL_STUDIO_URL.replace(/\/$/, ""),
+    corrections: readCorrectionsForEvent(req.params.id),
+  });
 });
 
 app.get("/api/label-studio/projects", async (_req, res) => {
@@ -998,12 +1038,50 @@ app.post("/api/admin/retrain-now", async (req, res) => {
   try {
     const job = await startRetrainJob({
       smoke: req.body?.smoke === true,
+      classes: Array.isArray(req.body?.classes) ? req.body.classes.map(String) : undefined,
       triggeredBy: "manual",
     });
     res.json({ ok: true, job });
   } catch (e) {
     res.status(409).json({ ok: false, error: (e as Error).message });
   }
+});
+
+// ---------------- atypical holding area ----------------
+
+app.get("/api/admin/holding", (_req, res) => res.json(getHolding()));
+
+app.put("/api/admin/holding/threshold", async (req, res) => {
+  const n = Number(req.body?.threshold);
+  if (!Number.isFinite(n)) return res.status(400).json({ error: "threshold must be a number" });
+  res.json(await setHoldingThreshold(n));
+});
+
+app.post("/api/admin/holding/scan", async (_req, res) => {
+  const added = await scanAtypical(store.allViews(), DEFAULT_REVIEWER);
+  await store.log({ actor: DEFAULT_REVIEWER, action: "holding_scan", detail: `${added} atypical held` });
+  res.json({ added, ...getHolding() });
+});
+
+app.post("/api/admin/holding", async (req, res) => {
+  const ids: string[] = Array.isArray(req.body?.event_ids) ? req.body.event_ids.map(String) : [];
+  const added = await addToHolding(store.allViews(), ids, DEFAULT_REVIEWER, "manual");
+  if (added) await store.log({ actor: DEFAULT_REVIEWER, action: "holding_add", detail: `${added} held` });
+  res.json({ added, ...getHolding() });
+});
+
+app.delete("/api/admin/holding/:eventId", async (req, res) => {
+  const ok = await removeFromHolding(req.params.eventId);
+  if (ok) await store.log({ actor: DEFAULT_REVIEWER, action: "holding_discard", event_id: req.params.eventId });
+  res.json({ ok, ...getHolding() });
+});
+
+app.post("/api/admin/holding/release", async (req, res) => {
+  const group = String(req.body?.group ?? "");
+  const n = await releaseGroup(store.allViews(), group, DEFAULT_REVIEWER);
+  if (n === null) return res.status(409).json({ error: "Group does not have enough similar samples yet" });
+  await store.log({ actor: DEFAULT_REVIEWER, action: "holding_release", detail: `${group}: ${n} to next retrain batch` });
+  res.json({ released: n, ...getHolding() });
 });
 
 app.post("/api/admin/rescan", (_req, res) => {

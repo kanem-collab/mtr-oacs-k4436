@@ -453,7 +453,23 @@ export function getRetrainStatus(views: EventView[]) {
       f1: performance.f1,
     },
     queued_incorrect_count: countIncorrectFlags(),
+    classes: getClassCoverage(views),
+    well_covered_min: WELL_COVERED_MIN,
   };
+}
+
+/** Verified-label counts per class, for the retrain class picker. */
+export const WELL_COVERED_MIN = 200;
+
+export function getClassCoverage(views: EventView[]) {
+  const counts = new Map<string, number>();
+  for (const v of views) {
+    if (v.verification_status !== "verified" || !v.human_label) continue;
+    counts.set(v.human_label, (counts.get(v.human_label) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count, well_covered: count >= WELL_COVERED_MIN }))
+    .sort((a, b) => a.count - b.count);
 }
 
 async function appendJobLog(text: string): Promise<void> {
@@ -463,6 +479,7 @@ async function appendJobLog(text: string): Promise<void> {
 
 export async function startRetrainJob(options: {
   smoke?: boolean;
+  classes?: string[];
   triggeredBy: RetrainJobStatus["triggered_by"];
 }): Promise<RetrainJobStatus> {
   const current = readRetrainJob();
@@ -492,6 +509,8 @@ export async function startRetrainJob(options: {
 
   const args = [RETRAIN_SPARK_SCRIPT];
   if (smoke) args.push("--smoke");
+  const classes = (options.classes ?? []).filter(Boolean);
+  if (classes.length) args.push("--classes", classes.join(","));
 
   const child = spawn(SPARK_DETECT_PYTHON, args, {
     cwd: REPO_ROOT,
@@ -526,7 +545,9 @@ export async function startRetrainJob(options: {
     await store.log({
       actor: "admin",
       action: "retrain_spark",
-      detail: code === 0 ? "success" : finished.error ?? "failed",
+      detail:
+        (code === 0 ? "success" : finished.error ?? "failed") +
+        (classes.length ? ` · classes: ${classes.join(", ")}` : ""),
     });
   });
   return job;
