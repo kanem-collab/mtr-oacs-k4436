@@ -18,6 +18,8 @@ import {
   Tag,
   Typography,
 } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import type { EventView } from "../../api";
 import { modelArcText } from "../../constants";
 import { LabelStudioProjectSelect } from "../../components/LabelStudioProjectSelect";
@@ -82,6 +84,24 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
     setCommentText,
     handleComment,
   } = props;
+
+  // Arriving from the queue's Notes icon (?focus=comments): scroll to the
+  // Comments card and highlight it for a few seconds, then let it fade back.
+  const { search } = useLocation();
+  const commentsRef = useRef<HTMLDivElement>(null);
+  const [flashComments, setFlashComments] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(search).get("focus") !== "comments") return;
+    const start = window.setTimeout(() => {
+      commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setFlashComments(true);
+    }, 350);
+    const stop = window.setTimeout(() => setFlashComments(false), 3600);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(stop);
+    };
+  }, [search, event.event_id]);
 
   return (
     <Col xs={24} lg={8}>
@@ -387,7 +407,23 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
           </Card>
         </>
       )}
-      <Card size="small" title="Comments" style={{ marginBottom: 12 }}>
+      <div ref={commentsRef}>
+      <Card
+        size="small"
+        title="Comments"
+        style={{
+          marginBottom: 12,
+          borderColor: flashComments ? "#1677ff" : undefined,
+          boxShadow: flashComments ? "0 0 0 4px rgba(22, 119, 255, 0.28)" : "0 0 0 0 rgba(22, 119, 255, 0)",
+          transition: "box-shadow 0.6s ease, border-color 0.6s ease",
+        }}
+        styles={{
+          header: {
+            background: flashComments ? "rgba(22, 119, 255, 0.10)" : undefined,
+            transition: "background 0.6s ease",
+          },
+        }}
+      >
         <List
           size="small"
           dataSource={event.comments}
@@ -413,6 +449,7 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
           </Button>
         </Space.Compact>
       </Card>
+      </div>
     </Col>
   );
 }
