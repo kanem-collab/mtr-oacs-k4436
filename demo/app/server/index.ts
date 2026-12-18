@@ -264,6 +264,15 @@ app.post("/api/events/:id/verdict", async (req, res) => {
       error: "detection required: { detection_id, side, start_ms, end_ms } in source video time",
     });
   }
+  const rawReason = req.body?.incorrect_reason;
+  const incorrectReason =
+    verdict === "incorrect" &&
+    (rawReason === "wrong_box" || rawReason === "wrong_class" || rawReason === "false_positive")
+      ? rawReason
+      : null;
+  if (verdict === "incorrect" && rawReason != null && incorrectReason === null) {
+    return res.status(400).json({ error: "incorrect_reason must be wrong_box, wrong_class or false_positive" });
+  }
   const totalAi = Number(req.body?.total_ai_detections);
   const reviewer = String(req.body?.reviewer || DEFAULT_REVIEWER);
   const existing = store.getView(req.params.id);
@@ -294,6 +303,7 @@ app.post("/api/events/:id/verdict", async (req, res) => {
     start_ms: Number(detectionRaw.start_ms),
     end_ms: Number(detectionRaw.end_ms),
     verdict,
+    incorrect_reason: incorrectReason,
   };
 
   const retrain = await handleDetectionVerdict(

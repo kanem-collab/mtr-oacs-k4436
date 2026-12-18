@@ -29,6 +29,21 @@ export interface DetectionVerdictTarget {
   start_ms: number;
   end_ms: number;
   verdict: "correct" | "incorrect";
+  incorrect_reason?: "wrong_box" | "wrong_class" | "false_positive" | null;
+}
+
+/** Instruction shown to the Label Studio annotator, by why the reviewer rejected the detection. */
+function labelTargetForReason(reason: DetectionVerdictTarget["incorrect_reason"]): string {
+  switch (reason) {
+    case "wrong_box":
+      return "Reviewer says the box is wrong: adjust the box around the spark/arc and submit.";
+    case "wrong_class":
+      return "Reviewer says the class is wrong: keep the box, change the class (or clear it) and submit.";
+    case "false_positive":
+      return "Reviewer says this is a false positive: remove the box and submit with no label.";
+    default:
+      return "Review this clip and annotate.";
+  }
 }
 
 /** Per-detection verdict: raw segment clip to Label Studio on incorrect (no AI hints). */
@@ -63,6 +78,7 @@ export async function handleDetectionVerdict(
     reviewer,
     flagged_at: queued_at,
     reason: "reviewer_marked_incorrect_detection",
+    incorrect_reason: target.incorrect_reason ?? null,
     batch: "next",
     clip_mp4: clipRel,
     left_mp4: event.left_mp4,
@@ -113,7 +129,7 @@ export async function handleDetectionVerdict(
       camera_side: target.side,
       video: videoUrlForLabelStudio(clipRel),
       fps: 25,
-      label_target: "Review this clip and annotate.",
+      label_target: labelTargetForReason(target.incorrect_reason),
       model_summary: "",
       model_hint: "",
       arc_window: windowLabel,
