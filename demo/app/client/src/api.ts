@@ -289,6 +289,25 @@ export interface RetrainStatus {
   job: RetrainJobStatus;
   readiness: ModelPerformance["readiness"];
   queued_incorrect_count: number;
+  classes: { name: string; count: number; well_covered: boolean }[];
+  well_covered_min: number;
+}
+
+export interface HoldingItem {
+  event_id: string;
+  group: string;
+  reason: "low_confidence" | "manual";
+  confidence: number | null;
+  added_at: string;
+  added_by: string;
+}
+
+export interface HoldingState {
+  threshold: number;
+  min: number;
+  max: number;
+  total: number;
+  groups: { group: string; count: number; ready: boolean; items: HoldingItem[] }[];
 }
 
 export interface UploadStagedFile {
@@ -569,6 +588,64 @@ export function login(username: string, password: string) {
   });
 }
 
+export interface CorrectionKeyframe {
+  frame: number;
+  time_ms: number;
+  enabled: boolean;
+  /** 0-1 fraction of the frame. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CorrectionRegion {
+  labels: string[];
+  keyframes: CorrectionKeyframe[];
+  duration_ms: number | null;
+}
+
+/** What a reviewer saved in Label Studio for one detection; keyframe times are relative to the clip start. */
+export interface Correction {
+  task_id: number;
+  project_id: number | null;
+  detection_id: string;
+  side: "left" | "right" | null;
+  clip_start_ms: number | null;
+  clip_end_ms: number | null;
+  annotator: string | null;
+  updated_at: string;
+  choices: string[];
+  regions: CorrectionRegion[];
+}
+
+export interface LabelWindowResult {
+  task_id: number | null;
+  project_id: number | null;
+  label_studio_url: string;
+  reused: boolean;
+  error: string | null;
+}
+
+/** Send one camera window to Label Studio (or get the task already made for it). */
+export const openLabelStudioWindow = (
+  id: string,
+  body: {
+    side: "left" | "right";
+    start_ms: number;
+    end_ms: number;
+    detection_id?: string | null;
+    label_studio_project_id?: number | null;
+  },
+) =>
+  jsonFetch<LabelWindowResult>(`${BASE}/events/${id}/label-studio-window`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const fetchCorrections = (id: string) =>
+  jsonFetch<{ label_studio_url: string; corrections: Correction[] }>(`${BASE}/events/${id}/corrections`);
+
 export const fetchLabelStudioProjects = () =>
   jsonFetch<LabelStudioProjectsResponse>(`${BASE}/label-studio/projects`);
 
@@ -735,7 +812,29 @@ export const updateRetrainSchedule = (schedule: Partial<RetrainSchedule>) =>
     body: JSON.stringify(schedule),
   });
 
-export const runRetrainNow = (options?: { smoke?: boolean }) =>
+export const fetchHolding = () => jsonFetch<HoldingState>(`${BASE}/admin/holding`);
+
+export const scanHolding = () =>
+  jsonFetch<HoldingState & { added: number }>(`${BASE}/admin/holding/scan`, { method: "POST" });
+
+export const setHoldingThreshold = (threshold: number) =>
+  jsonFetch<HoldingState>(`${BASE}/admin/holding/threshold`, {
+    method: "PUT",
+    body: JSON.stringify({ threshold }),
+  });
+
+export const releaseHoldingGroup = (group: string) =>
+  jsonFetch<HoldingState & { released: number }>(`${BASE}/admin/holding/release`, {
+    method: "POST",
+    body: JSON.stringify({ group }),
+  });
+
+export const discardHoldingItem = (eventId: string) =>
+  jsonFetch<HoldingState>(`${BASE}/admin/holding/${encodeURIComponent(eventId)}`, {
+    method: "DELETE",
+  });
+
+export const runRetrainNow = (options?: { smoke?: boolean; classes?: string[] }) =>
   jsonFetch<{ ok: boolean; started: boolean }>(`${BASE}/admin/retrain-now`, {
     method: "POST",
     body: JSON.stringify(options ?? {}),
