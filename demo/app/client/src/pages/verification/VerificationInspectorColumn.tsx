@@ -20,7 +20,6 @@ import {
 } from "antd";
 import type { EventView } from "../../api";
 import { modelArcText } from "../../constants";
-import { AlarmLocationCard } from "../../components/AlarmLocation";
 import { LabelStudioProjectSelect } from "../../components/LabelStudioProjectSelect";
 import type { useLabelStudioProjects } from "../../hooks/useLabelStudioProjects";
 import { nearestAvailableFrameIndex } from "./availableVideoFrames";
@@ -86,7 +85,6 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
 
   return (
     <Col xs={24} lg={8}>
-      <AlarmLocationCard loc={event.location} />
       <Card
         size="small"
         title={

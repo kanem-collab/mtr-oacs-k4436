@@ -48,9 +48,6 @@ import { equipment } from "./equipment.js";
 import { spark } from "./spark.js";
 import { generateExport, persistExport, type ExportName } from "./exports.js";
 import { store } from "./store.js";
-import { opmsAlarms } from "./opmsAlarms.js";
-import { buildStationTrend } from "./stationTrend.js";
-import { reportFilename, stationReportCsv, stationReportHtml, stationReportPdf } from "./stationReport.js";
 import {
   buildCatalogRecords,
   getUploadBatch,
@@ -381,44 +378,6 @@ app.get("/api/model-performance/held-out", (_req, res) => {
 
 app.get("/api/model-performance/live", (_req, res) => {
   res.json(getLiveMetrics());
-});
-
-// OACS-198: monthly station alarm trend, from the OPMS alarm export.
-app.get("/api/station-trend", (req, res) => {
-  const month = typeof req.query.month === "string" ? req.query.month : null;
-  const line = typeof req.query.line === "string" ? req.query.line : null;
-  res.json(buildStationTrend(opmsAlarms(), { month, line }));
-});
-
-app.get("/api/reports/monthly-station", async (req, res) => {
-  const month = typeof req.query.month === "string" ? req.query.month : null;
-  const line = typeof req.query.line === "string" ? req.query.line : null;
-  const format =
-    req.query.format === "pdf" ? "pdf" : req.query.format === "html" ? "html" : "csv";
-  const trend = buildStationTrend(opmsAlarms(), { month, line });
-  await store.log({
-    actor: DEFAULT_REVIEWER,
-    action: "export",
-    detail: reportFilename(trend, format),
-  });
-  if (format === "pdf") {
-    try {
-      const pdf = await stationReportPdf(stationReportHtml(trend));
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `attachment; filename="${reportFilename(trend, "pdf")}"`);
-      return res.send(pdf);
-    } catch (err) {
-      console.error("[oacs] PDF export failed:", err);
-      return res.status(500).json({ error: "Could not export the PDF report" });
-    }
-  }
-  if (format === "html") {
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.send(stationReportHtml(trend));
-  }
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${reportFilename(trend, "csv")}"`);
-  res.send(stationReportCsv(trend));
 });
 
 app.get("/api/model-performance", (_req, res) => {

@@ -367,38 +367,8 @@ export interface VlmStatus {
   pending: number;
 }
 
-export type TrackDirection = "up" | "down";
-export type AlarmGrade = "critical" | "serious" | "general" | "normal";
-
-/** Where an alarm happened, from the OPMS alarm export (or the catalog when unmatched). */
-export interface AlarmLocation {
-  source: "opms" | "catalog";
-  fault_id: string | null;
-  line: string | null;
-  line_name: string | null;
-  train: string | null;
-  fault_item: string | null;
-  fault_type: string | null;
-  fault_type_name: string | null;
-  fault_value: number | null;
-  unit: string | null;
-  station: string | null;
-  station_label: string | null;
-  next_station: string | null;
-  next_station_label: string | null;
-  section: string | null;
-  chainage_km: number | null;
-  distance_from_station_km: number | null;
-  track_direction: TrackDirection | null;
-  track_raw: string | null;
-  speed_kmh: number | null;
-  grade: AlarmGrade | null;
-  arc_ms: number | null;
-}
-
 export interface EventView {
   event_id: string;
-  location?: AlarmLocation | null;
   event_date: string | null;
   sort_key: string;
   source_group: string;
@@ -1000,68 +970,4 @@ export const mediaUrl = (path: string | null) =>
   path ? `${BASE}/media?path=${encodeURIComponent(path)}` : "";
 
 export const exportUrl = (name: string, filter?: string) =>
-  withAuth(`${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`);
-
-// ---------------- OACS-198: monthly station alarm trend ----------------
-
-export interface StationTrendRow {
-  station: string;
-  station_label: string;
-  total: number;
-  prev_total: number;
-  change_pct: number | null;
-  serious: number;
-  general: number;
-  up: number;
-  down: number;
-  avg_arc_ms: number | null;
-  max_arc_ms: number | null;
-  avg_speed_kmh: number | null;
-  top_section: string | null;
-  share_pct: number;
-}
-
-export interface StationTrend {
-  month: string;
-  prev_month: string;
-  line: string | null;
-  lines: string[];
-  line_names: Record<string, string>;
-  months: { month: string; total: number }[];
-  data_from: string | null;
-  data_to: string | null;
-  totals: {
-    total: number;
-    prev_total: number;
-    change_pct: number | null;
-    serious: number;
-    general: number;
-    stations: number;
-    days_with_alarms: number;
-    busiest_station: string | null;
-  };
-  stations: StationTrendRow[];
-  series: string[];
-  daily: Array<{ date: string; total: number } & Record<string, number | string>>;
-  monthly: Array<{ month: string; total: number } & Record<string, number | string>>;
-}
-
-function trendParams(month?: string | null, line?: string | null) {
-  const p = new URLSearchParams();
-  if (month) p.set("month", month);
-  if (line) p.set("line", line);
-  return p;
-}
-
-export const fetchStationTrend = (month?: string | null, line?: string | null) =>
-  jsonFetch<StationTrend>(`${BASE}/station-trend?${trendParams(month, line).toString()}`);
-
-export const stationReportUrl = (
-  format: "csv" | "html" | "pdf",
-  month?: string | null,
-  line?: string | null,
-) => {
-  const p = trendParams(month, line);
-  p.set("format", format);
-  return withAuth(`${BASE}/reports/monthly-station?${p.toString()}`);
-};
+  `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;

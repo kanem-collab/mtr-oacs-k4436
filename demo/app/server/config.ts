@@ -107,11 +107,6 @@ export const SPARK_DUALHEAD_WEIGHTS =
 
 export const PORT = Number(process.env.PORT ?? 8787);
 
-// OPMS alarm export (one row per alarm): station, track, chainage, speed, grade.
-// Feeds the location on each alarm and the monthly station trend.
-export const OPMS_ALARMS_CSV =
-  process.env.OPMS_ALARMS_CSV ?? path.join(REPO_ROOT, "datasets", "Labels_20261107-21.csv");
-
 // Directories under which media files may be served (path traversal guard).
 // Media lives under data/{Overlap,Neutral Section,Section Insulator,...} as well as raw/ and curated/.
 export const DEMO_OVERLAYS_DIR = path.join(REPO_ROOT, "ai", "models", "demos");

@@ -3,7 +3,6 @@ import fs_p from "node:fs/promises";
 import { ACTIVITY_LOG_JSONL, ARC_SEGMENTS_JSONL, COMMENTS_JSONL, EQUIPMENT_DETECTIONS_JSONL, EVENTS_JSONL, HUMAN_LABELS_JSONL, LABELS_DIR, SPARK_PREDICTIONS_JSONL, VLM_PREDICTIONS_JSONL, } from "./config.js";
 import { applyDemoV21Sample, demoSampleForEvent } from "./demoCatalog.js";
 import { mergeVlmSideResults, NOT_ANALYZED } from "./model.js";
-import { locationForEvent } from "./opmsAlarms.js";
 export const NOT_ANALYZED_EQUIPMENT = {
     event_id: "",
     status: "not_analyzed",
@@ -151,7 +150,6 @@ class Store {
         const prediction = this.predictions.get(rec.event_id);
         return {
             ...catalogRec,
-            location: locationForEvent(catalogRec),
             model_prediction: prediction?.sides
                 ? mergeVlmSideResults(prediction.sides, prediction.analyzed_at ?? new Date().toISOString())
                 : prediction ?? NOT_ANALYZED,
