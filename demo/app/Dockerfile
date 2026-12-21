@@ -1,64 +1,32 @@
 # syntax=docker/dockerfile:1
 #
-# OACS WebMMI: API + built UI in a single container (CPU only).
-# Build context is the REPO ROOT because the server also needs ai/scripts/
-# (catalog importer, model worker scripts). Use docker-compose.yml at the
-# repo root, or:
-#   docker build -f demo/app/Dockerfile -t oacs-webmmi .
+# OACS web client: the built React app, served by nginx, which also forwards /api/v1 and
+# /health to the backend so page and API share one origin (the session cookie needs that).
+# Build context is demo/app. The root docker-compose.yml builds and runs it with the backend:
 #
-# data/ and models/ are NOT baked into the image; they are mounted at
-# /repo/data and /repo/models at runtime (see docker-compose.yml).
-#
-# The container mirrors the repo layout under /repo so server/config.ts
-# resolves REPO_ROOT, data/ and ai/scripts/ exactly as it does on a host.
+#   docker compose up --build        # from the repo root; open http://localhost:8080
 
 ARG NODE_VERSION=22
 
+# ---- 1. Build the client ---------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS build
+WORKDIR /client
 # Retry npm downloads on slow or flaky connections instead of failing the build.
 ARG NPM_RETRY="--fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000"
-
-# ---- 1. Build the React client -------------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS client-build
-WORKDIR /repo/demo/app/client
-ARG NPM_RETRY
-COPY demo/app/client/package.json demo/app/client/package-lock.json ./
+COPY client/package.json client/package-lock.json ./
 RUN npm ci ${NPM_RETRY}
-COPY demo/app/client/ ./
+COPY client/ ./
+# Empty: the client calls relative /api/v1 URLs on this same origin (see BACKEND_ORIGIN in
+# src/api.ts).
+ENV VITE_OACS_API_URL=""
 RUN npm run build
 
-# ---- 2. Install server dependencies --------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS server-deps
-WORKDIR /repo/demo/app
-COPY demo/app/package.json demo/app/package-lock.json ./
-# Dev dependencies are kept: the server runs TypeScript directly via tsx.
-ARG NPM_RETRY
-RUN npm ci ${NPM_RETRY}
-
-# ---- 3. Runtime ------------------------------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS app
-
-# ffmpeg/ffprobe: transcode clips the browser cannot play (server/index.ts).
-# python3: catalog importer behind Admin -> "Rescan & rebuild catalog".
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg python3 \
- && rm -rf /var/lib/apt/lists/*
-
-ENV NODE_ENV=production \
-    PORT=8787
-
-WORKDIR /repo/demo/app
-COPY --from=server-deps /repo/demo/app/node_modules ./node_modules
-COPY demo/app/package.json demo/app/tsconfig.json ./
-COPY demo/app/server ./server
-COPY --from=client-build /repo/demo/app/client/dist ./client/dist
-COPY ai/scripts /repo/ai/scripts
-
-RUN mkdir -p /repo/data /repo/models \
- && chown -R node:node /repo/data /repo/models
-USER node
-
-EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-CMD ["./node_modules/.bin/tsx", "server/index.ts"]
+# ---- 2. Serve it -------------------------------------------------------------
+FROM nginx:1.27-alpine
+# Where nginx forwards API requests: the backend service in docker-compose.yml.
+ENV OACS_API_UPSTREAM=api:8000
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /client/dist /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1

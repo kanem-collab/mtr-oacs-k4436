@@ -13,17 +13,5 @@ export default defineConfig({
       interval: 400,
       ignored: ["**/node_modules/**", "**/.git/**", "**/data/**"],
     },
-    proxy: {
-      // Sign-in and the other backend routes go to the OACS FastAPI backend. Listed first:
-      // the more specific prefix must win over "/api".
-      "/api/v1": {
-        target: process.env.OACS_BACKEND_URL ?? "http://127.0.0.1:8000",
-        changeOrigin: true,
-      },
-      "/api": {
-        target: "http://localhost:8787",
-        changeOrigin: true,
-      },
-    },
   },
 });

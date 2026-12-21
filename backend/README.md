@@ -210,6 +210,32 @@ stored). The migration creates them empty.
 - **Not yet:** station and chainage (waiting on NANNAR's section format and MTR's mapping table),
   labels and verdicts, the OPMS connector.
 
+## Demo routes (from the old Node demo server)
+
+The web client's demo features (alarm queue events, verification, AI runs, batch staging,
+retraining, the holding area, uploads, exports) used to be an Express server in
+`demo/app/server/`. They now live here, in `api/demo/` and `services/demo/`, under `/api/v1`
+with the same request and response shapes, and behind sign-in like every other route.
+`GET /api/v1/media?path=` also accepts `?token=` equal to `OACS_MEDIA_TOKEN`, so Label Studio
+can fetch clips without a session.
+
+- **Data stays in files.** `services/demo/store.py` keeps the JSONL files under
+  `<OACS_DEMO_REPO_ROOT>/data/curated` in memory, writes them in the same format, and reloads a
+  file when it changes on disk. No database tables are involved. Run one API process (one
+  uvicorn worker): the store, AI workers and background jobs live in that process.
+- **AI workers and jobs** (VLM, OHL, spark, training) are child processes held on `app.state`,
+  started on first use and killed at shutdown. Their interpreters and weights are the
+  `OACS_ARC_VLM_*`, `OACS_OHL_*`, `OACS_SPARK_*` settings; without them the routes answer
+  "unavailable".
+- **Scheduled retraining** checks hourly when its schedule is enabled (Admin). It is off in the
+  `test` environment; `OACS_DEMO_RETRAIN_SCHEDULER` overrides.
+- **ffmpeg** must be on the PATH (the Docker image has it).
+- **CLI:** `oacs demo sync-queue | clear-queue | validate-detections`.
+
+Settings are in `.env.example` under the demo section. In Docker, the repo root's
+`docker-compose.yml` mounts the repository's `data/`, `models/`, `ai/` and `datasets/` into the
+API container (`docker-compose.demo-data.yml`).
+
 ## Conventions
 
 - **Configuration** comes only from environment variables (`OACS_` prefix); see `.env.example`.

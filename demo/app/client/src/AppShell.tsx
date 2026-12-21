@@ -3,11 +3,11 @@ import {
   LayoutOutlined,
   MoonOutlined,
   SunOutlined,
-  DashboardOutlined,
-  ExperimentOutlined,
+  AppstoreOutlined,
+  LineChartOutlined,
   LogoutOutlined,
   SettingOutlined,
-  UnorderedListOutlined,
+  AlertOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
@@ -29,9 +29,9 @@ import { kodiflyTokens } from "./theme";
 const menuRoute = {
   path: "/",
   routes: [
-    { path: "/dashboard", name: "Dashboard", icon: <DashboardOutlined /> },
-    { path: "/queue", name: "Alarm Queue", icon: <UnorderedListOutlined /> },
-    { path: "/performance", name: "Model Performance", icon: <ExperimentOutlined /> },
+    { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined /> },
+    { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined /> },
+    { path: "/performance", name: "Model Performance", icon: <LineChartOutlined /> },
     { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
   ],
 };
@@ -445,7 +445,9 @@ export function AppShell() {
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/queue" element={<AlarmQueue />} />
+          <Route path="/alarm-queue" element={<AlarmQueue />} />
+          {/* Old address, kept so existing links and bookmarks still work. */}
+          <Route path="/queue" element={<Navigate to="/alarm-queue" replace />} />
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />

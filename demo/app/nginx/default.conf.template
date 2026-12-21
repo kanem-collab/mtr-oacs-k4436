@@ -1,0 +1,55 @@
+# OACS web: the built client, and the backend API on the same origin.
+# ${OACS_API_UPSTREAM} is filled in when the container starts (nginx image templates).
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      close;
+}
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Demo uploads: multer's limit was 2 GiB per file. This caps the whole request.
+    client_max_body_size 2g;
+
+    # The backend: /api/v1 (the session cookie's path is /api) and its health checks.
+    location /api/v1/ {
+        proxy_pass http://${OACS_API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # WebSocket: /api/v1/ws.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        # Stream both ways: video and large exports go straight to the browser (Range requests
+        # pass through to the backend, which answers 206), and uploads go straight to the
+        # backend, which checks the session before reading them.
+        proxy_buffering off;
+        proxy_request_buffering off;
+        # AI runs on one event, rescans and first-time video re-encodes can take minutes.
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+
+    location /health/ {
+        proxy_pass http://${OACS_API_UPSTREAM};
+        proxy_set_header Host $host;
+    }
+
+    # Hashed build files never change.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # Client-side routes (/queue, /verification/...) all load the app.
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -537,8 +537,27 @@ export interface LiveMetrics {
   incorrect_reasons: Array<{ reason: string; count: number }>;
 }
 
-const BASE = "/api";
-const AUTH = "/api/v1/auth";
+/**
+ * The OACS FastAPI backend, which serves every API call.
+ *
+ * Development (`npm run dev`): the browser calls it directly at http://localhost:8000 (the
+ * default). It must be on the same site as the page (both `localhost`, not one `127.0.0.1`), or
+ * the browser will not send the SameSite=strict session cookie; and the page's origin must be
+ * in the backend's OACS_CORS_ORIGINS.
+ *
+ * Docker (nginx serves the page and forwards /api/v1 to the backend): the image is built with
+ * VITE_OACS_API_URL set to the empty string. `??` keeps "", so every URL is relative
+ * (`/api/v1/...`) and page and API share one origin.
+ */
+export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://localhost:8000").replace(
+  /\/$/,
+  "",
+);
+/** Routes served by the OACS backend, which owns the session (every API call now). */
+const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
+const AUTH = `${BACKEND}auth`;
+/** The demo routes, moved from the demo server to the backend (same paths under /api/v1). */
+const DEMO = `${BACKEND_ORIGIN}/api/v1`;
 
 /** A failed API call. `code` is the backend's error code when it sent one. */
 export class ApiError extends Error {
@@ -566,18 +585,16 @@ async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, null, `${res.status} ${res.statusText} ${text}`.trim());
 }
 
-/** Routes served by the OACS backend, which owns the session. The rest are the demo server's. */
-const BACKEND = "/api/v1/";
-
 /**
- * Every API call goes through here. The session cookie is httpOnly and sent by the browser.
+ * Every API call goes through here. The session cookie is httpOnly and sent by the browser;
+ * the backend is another origin, so its calls need credentials "include".
  * From the backend, a 401 means the session has ended (the shell returns to the sign-in page),
- * and any other answer means it saw activity, which pushes back its idle time-out. Calls to the
- * demo server do not touch the session.
+ * and any other answer means it saw activity, which pushes back its idle time-out.
  */
 async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(url, { ...init, credentials: "same-origin" });
-  if (url.startsWith(BACKEND) && !url.startsWith(AUTH)) {
+  const isBackend = url.startsWith(BACKEND);
+  const res = await fetch(url, { ...init, credentials: isBackend ? "include" : "same-origin" });
+  if (isBackend && !url.startsWith(AUTH)) {
     window.dispatchEvent(new Event(res.status === 401 ? "oacs-unauthorized" : "oacs-activity"));
   }
   if (!res.ok) throw await toApiError(res);
@@ -669,18 +686,18 @@ export function fetchEvents(q: EventQuery): Promise<EventsResponse> {
   params.set("pageSize", String(q.pageSize ?? 20));
   if (q.sortField) params.set("sortField", q.sortField);
   if (q.sortOrder) params.set("sortOrder", q.sortOrder);
-  return jsonFetch<EventsResponse>(`${BASE}/events?${params.toString()}`);
+  return jsonFetch<EventsResponse>(`${DEMO}/events?${params.toString()}`);
 }
 
 export const fetchEvent = (id: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}`);
+  jsonFetch<EventView>(`${DEMO}/events/${id}`);
 
-export const fetchStats = () => jsonFetch<Stats>(`${BASE}/stats`);
+export const fetchStats = () => jsonFetch<Stats>(`${DEMO}/stats`);
 
-export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${BASE}/model-performance/held-out`);
-export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${BASE}/model-performance/live`);
+export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${DEMO}/model-performance/held-out`);
+export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${DEMO}/model-performance/live`);
 export const fetchModelPerformance = () =>
-  jsonFetch<ModelPerformance>(`${BASE}/model-performance`);
+  jsonFetch<ModelPerformance>(`${DEMO}/model-performance`);
 
 export interface CorrectionKeyframe {
   frame: number;
@@ -732,16 +749,16 @@ export const openLabelStudioWindow = (
     label_studio_project_id?: number | null;
   },
 ) =>
-  jsonFetch<LabelWindowResult>(`${BASE}/events/${id}/label-studio-window`, {
+  jsonFetch<LabelWindowResult>(`${DEMO}/events/${id}/label-studio-window`, {
     method: "POST",
     body: JSON.stringify(body),
   });
 
 export const fetchCorrections = (id: string) =>
-  jsonFetch<{ label_studio_url: string; corrections: Correction[] }>(`${BASE}/events/${id}/corrections`);
+  jsonFetch<{ label_studio_url: string; corrections: Correction[] }>(`${DEMO}/events/${id}/corrections`);
 
 export const fetchLabelStudioProjects = () =>
-  jsonFetch<LabelStudioProjectsResponse>(`${BASE}/label-studio/projects`);
+  jsonFetch<LabelStudioProjectsResponse>(`${DEMO}/label-studio/projects`);
 
 export interface VerdictDetectionPayload {
   detection_id: string;
@@ -758,7 +775,7 @@ export const submitVerdict = (
   detection: VerdictDetectionPayload,
   opts?: { labelStudioProjectId?: number | null; totalAiDetections?: number },
 ) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/verdict`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/verdict`, {
     method: "POST",
     body: JSON.stringify({
       verdict,
@@ -790,76 +807,76 @@ export function incorrectVerdictSuccessMessage(updated: EventView): string {
 }
 
 export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/label`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/label`, {
     method: "PUT",
     body: JSON.stringify({ human_label, reviewer }),
   });
 
 export const saveSegments = (id: string, segments: ArcSegment[], reviewer: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/segments`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/segments`, {
     method: "PUT",
     body: JSON.stringify({ segments, reviewer }),
   });
 
 export const addComment = (id: string, text: string, author: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/comments`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/comments`, {
     method: "POST",
     body: JSON.stringify({ text, author }),
   });
 
 export const deleteEvent = (id: string) =>
-  jsonFetch<{ ok: boolean; event_id: string }>(`${BASE}/events/${id}`, {
+  jsonFetch<{ ok: boolean; event_id: string }>(`${DEMO}/events/${id}`, {
     method: "DELETE",
   });
 
 export const fetchIssues = () =>
-  jsonFetch<{ rows: Record<string, string>[] }>(`${BASE}/issues`);
+  jsonFetch<{ rows: Record<string, string>[] }>(`${DEMO}/issues`);
 
 export const fetchActivity = () =>
   jsonFetch<{ entries: { ts: string; actor: string; action: string; event_id?: string; detail?: string }[] }>(
-    `${BASE}/activity`,
+    `${DEMO}/activity`,
   );
 
 export const rescan = () =>
-  jsonFetch<{ ok: boolean; output: string; events: number }>(`${BASE}/admin/rescan`, {
+  jsonFetch<{ ok: boolean; output: string; events: number }>(`${DEMO}/admin/rescan`, {
     method: "POST",
   });
 
 export const runVlm = (reanalyze = false) =>
   jsonFetch<{ ok: boolean; started: boolean; total: number; message?: string }>(
-    `${BASE}/admin/run-vlm`,
+    `${DEMO}/admin/run-vlm`,
     { method: "POST", body: JSON.stringify({ reanalyze }) },
   );
 
 export const fetchVlmStatus = () =>
-  jsonFetch<VlmStatus>(`${BASE}/admin/vlm-status`);
+  jsonFetch<VlmStatus>(`${DEMO}/admin/vlm-status`);
 
 export const runEventVlm = (id: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/run-vlm`, { method: "POST" });
+  jsonFetch<EventView>(`${DEMO}/events/${id}/run-vlm`, { method: "POST" });
 
 /** Spark dual-head detection on one event; returns the updated event. */
 export const runEventSparkDetection = (id: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/run-spark-detection`, { method: "POST" });
+  jsonFetch<EventView>(`${DEMO}/events/${id}/run-spark-detection`, { method: "POST" });
 
 export const runEventEquipmentDetection = (id: string, confidenceThreshold?: number) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/run-equipment-detection`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/run-equipment-detection`, {
     method: "POST",
     body: JSON.stringify({ confidenceThreshold }),
   });
 
 export const runEquipmentDetection = (reanalyze = false, confidenceThreshold?: number) =>
   jsonFetch<{ ok: boolean; started: boolean; total: number; message?: string }>(
-    `${BASE}/admin/run-equipment-detection`,
+    `${DEMO}/admin/run-equipment-detection`,
     { method: "POST", body: JSON.stringify({ reanalyze, confidenceThreshold }) },
   );
 
 export const fetchEquipmentDetectionStatus = () =>
-  jsonFetch<EquipmentDetectionStatus>(`${BASE}/admin/equipment-detection-status`);
+  jsonFetch<EquipmentDetectionStatus>(`${DEMO}/admin/equipment-detection-status`);
 
 export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
   const form = new FormData();
   for (const file of files) form.append("media", file);
-  const res = await apiFetch(`${BASE}/uploads/demo-media`, {
+  const res = await apiFetch(`${DEMO}/uploads/demo-media`, {
     method: "POST",
     body: form,
   });
@@ -868,71 +885,71 @@ export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
 
 export const startBatchAiDetection = (opts: BatchAiDetectionOptions = {}) =>
   jsonFetch<{ ok: boolean; started: boolean; batch_id: string; total: number }>(
-    `${BASE}/admin/batch-ai-detection`,
+    `${DEMO}/admin/batch-ai-detection`,
     { method: "POST", body: JSON.stringify(opts) },
   );
 
 export const fetchBatchAiStatus = () =>
-  jsonFetch<BatchAiJobStatus>(`${BASE}/admin/batch-ai-detection-status`);
+  jsonFetch<BatchAiJobStatus>(`${DEMO}/admin/batch-ai-detection-status`);
 
 export const fetchAlarmQueueStaging = (batchId: string) =>
-  jsonFetch<AlarmQueueStagingBatch>(`${BASE}/admin/alarm-queue-staging/${batchId}`);
+  jsonFetch<AlarmQueueStagingBatch>(`${DEMO}/admin/alarm-queue-staging/${batchId}`);
 
 export const patchAlarmQueueStaging = (
   batchId: string,
   selections: Array<{ event_id: string; selected: boolean }>,
 ) =>
-  jsonFetch<AlarmQueueStagingBatch>(`${BASE}/admin/alarm-queue-staging/${batchId}`, {
+  jsonFetch<AlarmQueueStagingBatch>(`${DEMO}/admin/alarm-queue-staging/${batchId}`, {
     method: "PATCH",
     body: JSON.stringify({ selections }),
   });
 
 export const importAlarmQueueStaging = (batchId: string, mode: "merge" | "replace") =>
   jsonFetch<{ ok: boolean; imported_count: number; queue_size: number }>(
-    `${BASE}/admin/alarm-queue-staging/${batchId}/import`,
+    `${DEMO}/admin/alarm-queue-staging/${batchId}/import`,
     { method: "POST", body: JSON.stringify({ mode }) },
   );
 
 export const fetchRetrainStatus = () =>
-  jsonFetch<RetrainStatus>(`${BASE}/admin/retrain-status`);
+  jsonFetch<RetrainStatus>(`${DEMO}/admin/retrain-status`);
 
 export const updateRetrainSchedule = (schedule: Partial<RetrainSchedule>) =>
-  jsonFetch<RetrainStatus>(`${BASE}/admin/retrain-schedule`, {
+  jsonFetch<RetrainStatus>(`${DEMO}/admin/retrain-schedule`, {
     method: "PUT",
     body: JSON.stringify(schedule),
   });
 
-export const fetchHolding = () => jsonFetch<HoldingState>(`${BASE}/admin/holding`);
+export const fetchHolding = () => jsonFetch<HoldingState>(`${DEMO}/admin/holding`);
 
 export const scanHolding = () =>
-  jsonFetch<HoldingState & { added: number }>(`${BASE}/admin/holding/scan`, { method: "POST" });
+  jsonFetch<HoldingState & { added: number }>(`${DEMO}/admin/holding/scan`, { method: "POST" });
 
 export const setHoldingThreshold = (threshold: number) =>
-  jsonFetch<HoldingState>(`${BASE}/admin/holding/threshold`, {
+  jsonFetch<HoldingState>(`${DEMO}/admin/holding/threshold`, {
     method: "PUT",
     body: JSON.stringify({ threshold }),
   });
 
 export const releaseHoldingGroup = (group: string) =>
-  jsonFetch<HoldingState & { released: number }>(`${BASE}/admin/holding/release`, {
+  jsonFetch<HoldingState & { released: number }>(`${DEMO}/admin/holding/release`, {
     method: "POST",
     body: JSON.stringify({ group }),
   });
 
 export const discardHoldingItem = (eventId: string) =>
-  jsonFetch<HoldingState>(`${BASE}/admin/holding/${encodeURIComponent(eventId)}`, {
+  jsonFetch<HoldingState>(`${DEMO}/admin/holding/${encodeURIComponent(eventId)}`, {
     method: "DELETE",
   });
 
 export const runRetrainNow = (options?: { smoke?: boolean; classes?: string[] }) =>
-  jsonFetch<{ ok: boolean; started: boolean }>(`${BASE}/admin/retrain-now`, {
+  jsonFetch<{ ok: boolean; started: boolean }>(`${DEMO}/admin/retrain-now`, {
     method: "POST",
     body: JSON.stringify(options ?? {}),
   });
 
 export const importDemoMedia = (payload: UploadImportRequest) =>
   jsonFetch<{ ok: boolean; imported: number; event_ids: string[] }>(
-    `${BASE}/uploads/demo-media/import`,
+    `${DEMO}/uploads/demo-media/import`,
     { method: "POST", body: JSON.stringify(payload) },
   );
 
@@ -967,7 +984,114 @@ export async function fetchNextUnverified(current?: {
 }
 
 export const mediaUrl = (path: string | null) =>
-  path ? `${BASE}/media?path=${encodeURIComponent(path)}` : "";
+  path ? `${DEMO}/media?path=${encodeURIComponent(path)}` : "";
+
+/** One event's OHL equipment detections as a download (an <a href>, so the session cookie goes with it). */
+export const equipmentDetectionsExportUrl = (eventId: string) =>
+  `${DEMO}/events/${encodeURIComponent(eventId)}/equipment-detections/export`;
 
 export const exportUrl = (name: string, filter?: string) =>
-  `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
+  `${DEMO}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
+
+// ---- Alarms (OACS backend) -----------------------------------------------------------------
+
+const ALARMS = `${BACKEND}alarms`;
+
+/** An OPMS alarm as the backend lists it. Units of the numbers are not yet confirmed by NANNAR. */
+export interface AlarmSummary {
+  id: string;
+  source: string;
+  source_alarm_id: string;
+  line_code: string;
+  train_no: string;
+  occurred_at: string;
+  /** YYYY-MM-DD */
+  operating_day: string;
+  track: string | null;
+  fault_section: string | null;
+  distance_from_last_station: number | null;
+  speed: number | null;
+  fault_type: string | null;
+  fault_value: number | null;
+  fault_unit: string | null;
+  grade: string | null;
+  context_label: string | null;
+  verification_status: string;
+  media_complete: boolean;
+  thumbnail_url: string | null;
+}
+
+export interface AlarmMedia {
+  id: string;
+  kind: string;
+  camera: string;
+  spectrum: string;
+  variant: string;
+  content_type: string;
+  size_bytes: number;
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  /** Streams the file with the session cookie; usable directly as <img>/<video> src. */
+  url: string;
+}
+
+export interface AlarmDetail extends AlarmSummary {
+  fault_item: string | null;
+  opms_state: string | null;
+  media: AlarmMedia[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlarmPage {
+  items: AlarmSummary[];
+  /** Pass back as `cursor` for the next page; null on the last page. */
+  next_cursor: string | null;
+}
+
+export interface AlarmFilterOptions {
+  lines: Array<{ code: string; name: string; trains: string[] }>;
+  tracks: string[];
+  fault_types: string[];
+  fault_sections: string[];
+  grades: string[];
+  context_labels: string[];
+  verification_statuses: string[];
+  earliest: string | null;
+  latest: string | null;
+}
+
+export interface AlarmQuery {
+  line?: string[];
+  train?: string[];
+  /** Operating days, inclusive, YYYY-MM-DD. */
+  from?: string;
+  to?: string;
+  track?: string[];
+  fault_type?: string[];
+  fault_section?: string[];
+  grade?: string[];
+  context_label?: string[];
+  status?: string[];
+  media_complete?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export function fetchAlarms(q: AlarmQuery = {}): Promise<AlarmPage> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(q)) {
+    if (value === undefined || value === null || value === "") continue;
+    // Repeat a list filter to match any of its values (?line=tml&line=tcl).
+    if (Array.isArray(value)) value.forEach((v) => params.append(key, String(v)));
+    else params.set(key, String(value));
+  }
+  const qs = params.toString();
+  return jsonFetch<AlarmPage>(qs ? `${ALARMS}?${qs}` : ALARMS);
+}
+
+export const fetchAlarmFilters = () => jsonFetch<AlarmFilterOptions>(`${ALARMS}/filters`);
+
+export const fetchAlarm = (id: string) =>
+  jsonFetch<AlarmDetail>(`${ALARMS}/${encodeURIComponent(id)}`);

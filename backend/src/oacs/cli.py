@@ -2,6 +2,10 @@
 
     oacs create-user --username jdoe --display-name "Jane Doe" [--email ...]
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
+    oacs demo sync-queue | clear-queue | validate-detections
+
+The demo commands work on the demo files under OACS_DEMO_REPO_ROOT (default: the repository
+root, when run from backend/), as the web app does.
 
 The password is asked for twice at the terminal, or read from standard input with
 ``--password-stdin`` for scripts. It is never taken as an argument, where it would show in the
@@ -28,6 +32,9 @@ from oacs.services.alarms.seed import (
     seed_from_catalog,
 )
 from oacs.services.auth.users import create_user
+from oacs.services.demo import commands as demo_commands
+from oacs.services.demo.paths import DemoPaths
+from oacs.services.demo.store import DemoStore
 from oacs.settings import get_settings
 
 DEFAULT_CATALOG = Path("../data/curated/catalog/events.jsonl")
@@ -118,7 +125,33 @@ def _parser() -> argparse.ArgumentParser:
     seed.add_argument(
         "--seed", type=int, default=42, help="seed for the made-up values (default 42)"
     )
+    demo = commands.add_parser("demo", help="work on the demo alarm queue files")
+    demo_actions = demo.add_subparsers(dest="action", required=True)
+    demo_actions.add_parser(
+        "sync-queue",
+        help="put the five demo samples in the alarm queue (and only them), then list them",
+    )
+    demo_actions.add_parser("clear-queue", help="take every event out of the alarm queue")
+    demo_actions.add_parser(
+        "validate-detections",
+        help="reset the demo queue, then check each sample's detections and playback videos",
+    )
     return parser
+
+
+_DEMO_ACTIONS = {
+    "sync-queue": demo_commands.sync_queue,
+    "clear-queue": demo_commands.clear_queue,
+    "validate-detections": demo_commands.validate_detections,
+}
+
+
+def _run_demo(action: str) -> int:
+    store = DemoStore(DemoPaths.from_settings(get_settings()))
+    output, code = asyncio.run(_DEMO_ACTIONS[action](store))
+    for to_stderr, line in output:
+        print(line, file=sys.stderr if to_stderr else sys.stdout)
+    return code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -129,6 +162,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_create_user(args, password)))
         elif args.command == "seed-alarms":
             print(asyncio.run(_seed_alarms(args)))
+        elif args.command == "demo":
+            return _run_demo(args.action)
     except AppError as exc:
         print(f"error: {exc.message}", file=sys.stderr)
         return 1

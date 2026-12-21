@@ -847,7 +847,7 @@ export function AdminPage() {
                   >
                     Import to alarm queue
                   </Button>
-                  <Link to="/queue">
+                  <Link to="/alarm-queue">
                     <Button size="small" icon={<LinkOutlined />}>
                       Open alarm queue
                     </Button>

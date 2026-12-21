@@ -25,6 +25,11 @@ FROM python:3.13-slim AS runtime
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+# ffmpeg and ffprobe: the demo media routes re-encode clips the browser cannot play and cut
+# detection clips for Label Studio.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system oacs && useradd --system --gid oacs --no-create-home oacs
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
