@@ -105,7 +105,9 @@ def segments_for_event(segment_rows: list[dict], event_id: str) -> tuple[list[di
     return out, arc_duration_ms
 
 
-def build_spark_training_manifest(repo_root: Path, out_path: Path) -> int:
+def build_spark_training_manifest(
+    repo_root: Path, out_path: Path, classes: set[str] | None = None
+) -> int:
     """Write training manifest rows for verified labels and incorrect-queue events."""
     labels_path = repo_root / "data" / "curated" / "labels" / "human_labels.jsonl"
     segments_path = repo_root / "data" / "curated" / "labels" / "arc_segments.jsonl"
@@ -125,6 +127,8 @@ def build_spark_training_manifest(repo_root: Path, out_path: Path) -> int:
             continue
         if not row.get("human_label"):
             continue
+        if classes is not None and str(row["human_label"]) not in classes:
+            continue  # class not selected for this retrain run
         eid = str(row["event_id"])
         event_ids.add(eid)
         clip_labels[eid] = str(row["human_label"])
@@ -227,6 +231,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--smoke", action="store_true", help="Short trainer dry-run (1 epoch subset).")
     p.add_argument("--device", default="0")
     p.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    p.add_argument(
+        "--classes",
+        default="",
+        help="Comma-separated human_label classes to train on (default: all).",
+    )
     p.add_argument("--count-only", action="store_true", help="Only print training signal counts as JSON.")
     p.add_argument("--manifest-only", action="store_true", help="Build manifest and exit.")
     return p.parse_args()
@@ -246,7 +255,10 @@ def main() -> int:
             f"arc_positives={counts['arc_positives']} incorrect={counts['incorrect_flags']}"
         )
 
-        n = build_spark_training_manifest(REPO_ROOT, args.manifest)
+        selected = {c.strip() for c in args.classes.split(",") if c.strip()} or None
+        if selected:
+            log_progress(f"classes selected: {sorted(selected)}")
+        n = build_spark_training_manifest(REPO_ROOT, args.manifest, selected)
         log_progress(f"manifest rows={n} path={args.manifest.relative_to(REPO_ROOT)}")
         if args.manifest_only:
             log_done("manifest-only")
