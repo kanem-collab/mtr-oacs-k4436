@@ -12,7 +12,7 @@ from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from oacs.core.errors import AppError
+from oacs.core.errors import AppError, NotFoundError
 from oacs.models.alarms import Alarm, Line, Train
 
 DEFAULT_PAGE_SIZE = 50
@@ -162,3 +162,19 @@ async def filter_values(session: AsyncSession) -> FilterValues:
         earliest=earliest,
         latest=latest,
     )
+
+
+class AlarmNotFoundError(NotFoundError):
+    code = "alarm_not_found"
+
+
+async def get_alarm(session: AsyncSession, alarm_id: uuid.UUID) -> Alarm:
+    """One alarm with its files. Raises AlarmNotFoundError if there is none."""
+    alarm = (
+        await session.execute(
+            select(Alarm).where(Alarm.id == alarm_id).options(selectinload(Alarm.media))
+        )
+    ).scalar_one_or_none()
+    if alarm is None:
+        raise AlarmNotFoundError("Alarm not found")
+    return alarm

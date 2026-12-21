@@ -145,3 +145,36 @@ async def test_filters_with_no_alarms(db_client: AsyncClient, database_url: str)
     body = (await db_client.get("/api/v1/alarms/filters")).json()
     assert body["lines"] == [] and body["tracks"] == []
     assert body["earliest"] is None and body["latest"] is None
+
+
+# ---------------------------------------------------------------- GET /alarms/{id}
+
+
+async def test_detail(api: AsyncClient) -> None:
+    listed = (await api.get("/api/v1/alarms", params={"media_complete": "true"})).json()["items"][0]
+    response = await api.get(f"/api/v1/alarms/{listed['id']}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source_alarm_id"] == "1000"
+    assert body["fault_section"] == "Tuen Mun - Siu Hong"
+    assert {(m["kind"], m["camera"]) for m in body["media"]} == {
+        (k, c) for k in ("image", "video") for c in ("left", "right")
+    }
+    assert all(m["url"] == f"/api/v1/media/{m['id']}/content" for m in body["media"])
+    assert "raw_record" not in body
+    assert body["thumbnail_url"] in {m["url"] for m in body["media"]}
+
+
+async def test_detail_unknown_id(api: AsyncClient) -> None:
+    response = await api.get("/api/v1/alarms/00000000-0000-0000-0000-000000000000")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "alarm_not_found"
+
+
+async def test_detail_malformed_id(api: AsyncClient) -> None:
+    assert (await api.get("/api/v1/alarms/not-a-uuid")).status_code == 422
+
+
+async def test_detail_needs_a_session(db_client: AsyncClient) -> None:
+    response = await db_client.get("/api/v1/alarms/00000000-0000-0000-0000-000000000000")
+    assert response.status_code == 401
