@@ -149,7 +149,12 @@ export function Verification() {
             dark={v.dark}
             visibleSides={v.visibleSides}
             items={v.galleryItems}
-            onSelectAt={(id, ts) => v.selectDet(id, true, ts)}
+            sideTime={v.sideTime}
+            onSelectAt={(id, ts) => {
+              v.selectDet(id, true, ts);
+              // The video and timeline are at the top of the page, so bring them into view to show the jump.
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
           />
         </Col>
         <VerificationInspectorColumn
