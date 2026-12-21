@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" fill="none">
+  <!-- Overhead line, train and pantograph spark, animated: drawn for the OACS login page. -->
+  <style>
+    .scenery { animation: scroll 2.6s linear infinite; }
+    .skyline { animation: scrollFar 12s linear infinite; }
+    @keyframes scroll { to { transform: translateX(-250px); } }
+    @keyframes scrollFar { to { transform: translateX(-320px); } }
+    .train { animation: bob 0.9s ease-in-out infinite; }
+    @keyframes bob { 50% { transform: translateY(-1.2px); } }
+    .core { transform-origin: 300px 137px; animation: flicker 1.1s infinite; }
+    .halo { transform-origin: 300px 137px; animation: pulse 2.2s ease-in-out infinite; }
+    .rays { transform-origin: 300px 137px; animation: crackle 0.7s steps(1) infinite; }
+    @keyframes flicker {
+      0% { opacity: 1; transform: scale(1); } 12% { opacity: .55; transform: scale(.82); }
+      22% { opacity: 1; transform: scale(1.12); } 38% { opacity: .75; transform: scale(.94); }
+      52% { opacity: 1; transform: scale(1.22); } 68% { opacity: .6; transform: scale(.88); }
+      84% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes pulse { 50% { opacity: .55; transform: scale(1.18); } }
+    @keyframes crackle {
+      0% { transform: rotate(0deg) scale(1); opacity: 1; } 25% { transform: rotate(14deg) scale(.8); opacity: .7; }
+      50% { transform: rotate(-9deg) scale(1.15); opacity: 1; } 75% { transform: rotate(24deg) scale(.9); opacity: .5; }
+    }
+    .ember { fill: #FFE58F; }
+    @keyframes e0{0%{transform:translate(0,0);opacity:1}100%{transform:translate(-34px,-30px);opacity:0}}.e0{animation:e0 1.4s ease-out infinite;animation-delay:0.00s}@keyframes e1{0%{transform:translate(0,0);opacity:1}100%{transform:translate(30px,-34px);opacity:0}}.e1{animation:e1 1.4s ease-out infinite;animation-delay:0.23s}@keyframes e2{0%{transform:translate(0,0);opacity:1}100%{transform:translate(44px,-6px);opacity:0}}.e2{animation:e2 1.4s ease-out infinite;animation-delay:0.46s}@keyframes e3{0%{transform:translate(0,0);opacity:1}100%{transform:translate(-42px,-10px);opacity:0}}.e3{animation:e3 1.4s ease-out infinite;animation-delay:0.69s}@keyframes e4{0%{transform:translate(0,0);opacity:1}100%{transform:translate(18px,26px);opacity:0}}.e4{animation:e4 1.4s ease-out infinite;animation-delay:0.92s}@keyframes e5{0%{transform:translate(0,0);opacity:1}100%{transform:translate(-20px,30px);opacity:0}}.e5{animation:e5 1.4s ease-out infinite;animation-delay:1.15s}
+    .star { fill: #FFFFFF; animation: twinkle 3.4s ease-in-out infinite; }
+    @keyframes twinkle { 0%, 100% { opacity: .15; } 50% { opacity: .8; } }
+    .sweep { animation: sweep 5s ease-in-out infinite; }
+    @keyframes sweep { 0% { transform: translateX(-120px); } 60%, 100% { transform: translateX(560px); } }
+    .wheel { animation: spin 0.6s linear infinite; }
+    @keyframes spin { to { transform: rotate(-360deg); } }
+    .headlight { transform-origin: 556px 268px; animation: pulse 1.8s ease-in-out infinite; }
+    .streak { animation: streak 1.1s linear infinite; }
+    @keyframes streak { 0% { transform: translateX(0); opacity: 0; } 20% { opacity: .5; } 100% { transform: translateX(-140px); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <defs>
+    <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFF7D6"/>
+      <stop offset="0.25" stop-color="#FFC53D" stop-opacity="0.9"/>
+      <stop offset="0.6" stop-color="#FA8C16" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FA8C16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFD666" stop-opacity="0.22"/>
+      <stop offset="0.4" stop-color="#69B1FF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#69B1FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowFloor" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#69B1FF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#69B1FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lamp" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#BAE0FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1F4A93"/>
+      <stop offset="1" stop-color="#112A5C"/>
+    </linearGradient>
+    <linearGradient id="trainBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E4EEFF"/>
+      <stop offset="0.45" stop-color="#C3D4EE"/>
+      <stop offset="1" stop-color="#8CA3CB"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A4374"/>
+      <stop offset="1" stop-color="#14254A"/>
+    </linearGradient>
+    <linearGradient id="stripe" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1677FF"/>
+      <stop offset="0.7" stop-color="#4096FF"/>
+      <stop offset="1" stop-color="#91CAFF"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.14" stop-color="#FFFFFF"/>
+      <stop offset="0.86" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="edges"><rect width="640" height="340" fill="url(#fade)"/></mask>
+    <clipPath id="windows"><rect x="136" y="222" width="86" height="22" rx="5"/><rect x="258" y="222" width="116" height="22" rx="5"/><rect x="410" y="222" width="54" height="22" rx="5"/><path d="M472 216 H488 Q522 218 543 244 H472 Z"/></clipPath>
+    <g id="city">
+      <g fill="#FFFFFF" fill-opacity="0.06"><rect x="0" y="150" width="40" height="150" rx="2"/><rect x="46" y="182" width="28" height="118" rx="2"/><rect x="80" y="124" width="52" height="176" rx="2"/><rect x="140" y="168" width="34" height="132" rx="2"/><rect x="180" y="196" width="22" height="104" rx="2"/><rect x="208" y="140" width="46" height="160" rx="2"/><rect x="262" y="176" width="30" height="124" rx="2"/><rect x="296" y="160" width="24" height="140" rx="2"/></g>
+      <g fill="#FFD666" fill-opacity="0.35"><rect x="8" y="164" width="4" height="6"/><rect x="18" y="182" width="4" height="6"/><rect x="8" y="254" width="4" height="6"/><rect x="54" y="250" width="4" height="6"/><rect x="88" y="138" width="4" height="6"/><rect x="98" y="156" width="4" height="6"/><rect x="108" y="174" width="4" height="6"/><rect x="118" y="192" width="4" height="6"/><rect x="88" y="228" width="4" height="6"/><rect x="98" y="246" width="4" height="6"/><rect x="148" y="182" width="4" height="6"/><rect x="158" y="200" width="4" height="6"/><rect x="188" y="210" width="4" height="6"/><rect x="226" y="154" width="4" height="6"/><rect x="236" y="172" width="4" height="6"/><rect x="216" y="226" width="4" height="6"/><rect x="226" y="244" width="4" height="6"/><rect x="270" y="208" width="4" height="6"/><rect x="304" y="228" width="4" height="6"/></g>
+    </g>
+  </defs>
+
+  <g mask="url(#edges)">
+    <circle class="star" cx="40" cy="30" r="1.6" style="animation-delay:0s"/><circle class="star" cx="118" cy="52" r="1.1" style="animation-delay:1.2s"/><circle class="star" cx="190" cy="20" r="1.1" style="animation-delay:2.1s"/><circle class="star" cx="262" cy="44" r="1.6" style="animation-delay:0.6s"/><circle class="star" cx="380" cy="26" r="1.1" style="animation-delay:1.7s"/><circle class="star" cx="452" cy="54" r="1.1" style="animation-delay:0.3s"/><circle class="star" cx="520" cy="18" r="1.6" style="animation-delay:2.6s"/><circle class="star" cx="600" cy="40" r="1.1" style="animation-delay:1.1s"/><circle class="star" cx="330" cy="12" r="1.1" style="animation-delay:3.0s"/>
+
+    <!-- Distant skyline, slow parallax -->
+    <g class="skyline">
+      <use href="#city"/><use href="#city" x="320"/><use href="#city" x="640"/>
+    </g>
+
+    <!-- Masts, catenary and sleepers, scrolling past -->
+    <g class="scenery" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke-opacity="0.35" stroke-width="3"><path d="M-180 300 V60"/><path d="M70 300 V60"/><path d="M320 300 V60"/><path d="M570 300 V60"/><path d="M820 300 V60"/></g>
+      <g stroke-opacity="0.3" stroke-width="2"><path d="M-180 76 H-140"/><path d="M-180 120 L-140 136"/><path d="M70 76 H110"/><path d="M70 120 L110 136"/><path d="M320 76 H360"/><path d="M320 120 L360 136"/><path d="M570 76 H610"/><path d="M570 120 L610 136"/><path d="M820 76 H860"/><path d="M820 120 L860 136"/></g>
+      <path d="M-180 80 Q-55 116 70 80 Q195 116 320 80 Q445 116 570 80 Q695 116 820 80 Q945 116 1070 80" stroke-opacity="0.45" stroke-width="1.6"/>
+      <g stroke-opacity="0.25" stroke-width="1"><path d="M-140 90 V136"/><path d="M-95 96 V136"/><path d="M-55 98 V136"/><path d="M-15 96 V136"/><path d="M30 90 V136"/><path d="M110 90 V136"/><path d="M155 96 V136"/><path d="M195 98 V136"/><path d="M235 96 V136"/><path d="M280 90 V136"/><path d="M360 90 V136"/><path d="M405 96 V136"/><path d="M445 98 V136"/><path d="M485 96 V136"/><path d="M530 90 V136"/><path d="M610 90 V136"/><path d="M655 96 V136"/><path d="M695 98 V136"/><path d="M735 96 V136"/><path d="M780 90 V136"/><path d="M860 90 V136"/><path d="M905 96 V136"/><path d="M945 98 V136"/><path d="M985 96 V136"/><path d="M1030 90 V136"/></g>
+      <g stroke-opacity="0.18" stroke-width="2"><path d="M0 312 h26"/><path d="M50 312 h26"/><path d="M100 312 h26"/><path d="M150 312 h26"/><path d="M200 312 h26"/><path d="M250 312 h26"/><path d="M300 312 h26"/><path d="M350 312 h26"/><path d="M400 312 h26"/><path d="M450 312 h26"/><path d="M500 312 h26"/><path d="M550 312 h26"/><path d="M600 312 h26"/><path d="M650 312 h26"/><path d="M700 312 h26"/><path d="M750 312 h26"/><path d="M800 312 h26"/><path d="M850 312 h26"/></g>
+    </g>
+
+    <!-- Contact wire and rails stay put -->
+    <g stroke="#FFFFFF" stroke-linecap="round">
+      <path d="M-10 136 H660" stroke-opacity="0.7" stroke-width="2"/>
+      <path d="M-10 300 H660" stroke-opacity="0.45" stroke-width="2"/>
+      <path d="M-10 306 H660" stroke-opacity="0.2" stroke-width="1"/>
+    </g>
+  </g>
+
+  <ellipse cx="340" cy="304" rx="250" ry="10" fill="url(#glowFloor)"/>
+
+  <!-- Speed streaks behind the train -->
+  <g stroke="#BAE0FF" stroke-width="1.5" stroke-linecap="round">
+    <path class="streak" d="M100 226 h50" style="animation-delay:0s"/>
+    <path class="streak" d="M90 248 h70" style="animation-delay:.35s"/>
+    <path class="streak" d="M104 268 h44" style="animation-delay:.7s"/>
+  </g>
+
+  <!-- Train -->
+  <g class="train">
+    <!-- roof equipment -->
+    <g fill="#9DB2D8" stroke="#E6F0FF" stroke-opacity="0.6" stroke-width="1">
+      <rect x="150" y="197" width="56" height="10" rx="3"/>
+      <rect x="392" y="197" width="56" height="10" rx="3"/>
+      <rect x="272" y="200" width="36" height="7" rx="2"/>
+    </g>
+    <g fill="#6F88B8"><rect x="158" y="200" width="40" height="2" rx="1"/><rect x="400" y="200" width="40" height="2" rx="1"/></g>
+
+    <!-- body -->
+    <path d="M118 214 Q118 206 126 206 H462 C506 206 533 218 551 243 L563 261 Q569 273 562 280 Q558 284 548 284 H126 Q118 284 118 276 Z"
+          fill="url(#trainBody)" stroke="#EAF2FF" stroke-width="1.6"/>
+    <path d="M126 209.5 H462 C496 209.5 520 217 538 232" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="1.4" stroke-linecap="round"/>
+    <!-- skirt -->
+    <path d="M118 272 H566 Q568 278 562 281 Q558 284 548 284 H126 Q118 284 118 278 Z" fill="#4A6496"/>
+    <!-- livery stripe sweeping into the nose -->
+    <path d="M118 256 H486 C512 256 534 250 556 254 L560 262 C536 260 512 264 486 264 H118 Z" fill="url(#stripe)"/>
+    <path d="M118 266.5 H520" stroke="#69B1FF" stroke-opacity="0.6" stroke-width="1"/>
+    <!-- rear gangway end -->
+    <rect x="118" y="214" width="6" height="58" rx="2" fill="#8EA4CC"/>
+
+    <!-- window band and windshield -->
+    <g fill="url(#glass)" stroke="#3E5A8C" stroke-width="1"><rect x="136" y="222" width="86" height="22" rx="5"/><rect x="258" y="222" width="116" height="22" rx="5"/><rect x="410" y="222" width="54" height="22" rx="5"/></g>
+    <path d="M472 216 H488 Q522 218 543 244 H472 Z" fill="url(#glass)" stroke="#3E5A8C" stroke-width="1"/>
+    <path d="M478 220 L490 220 L480 240 L474 240 Z" fill="#FFFFFF" fill-opacity="0.18"/>
+    <g fill="#FFD666" fill-opacity="0.5">
+      <rect x="146" y="228" width="10" height="3" rx="1.5"/><rect x="186" y="228" width="10" height="3" rx="1.5"/>
+      <rect x="276" y="228" width="10" height="3" rx="1.5"/><rect x="334" y="228" width="10" height="3" rx="1.5"/>
+      <rect x="420" y="228" width="10" height="3" rx="1.5"/>
+    </g>
+    <g clip-path="url(#windows)">
+      <rect class="sweep" x="0" y="200" width="90" height="60" fill="url(#shine)" transform="skewX(-20)"/>
+    </g>
+
+    <!-- doors -->
+    <rect x="228" y="220" width="26" height="54" rx="3" fill="#B3C6E6" stroke="#5B76A8" stroke-width="1.2"/><path d="M241 220 V274" stroke="#5B76A8" stroke-width="1"/><rect x="231" y="225" width="7.5" height="16" rx="2" fill="#1B2E55"/><rect x="243.5" y="225" width="7.5" height="16" rx="2" fill="#1B2E55"/><rect x="380" y="220" width="26" height="54" rx="3" fill="#B3C6E6" stroke="#5B76A8" stroke-width="1.2"/><path d="M393 220 V274" stroke="#5B76A8" stroke-width="1"/><rect x="383" y="225" width="7.5" height="16" rx="2" fill="#1B2E55"/><rect x="395.5" y="225" width="7.5" height="16" rx="2" fill="#1B2E55"/>
+
+    <!-- bogies and wheels -->
+    <rect x="152" y="281" width="70" height="8" rx="3" fill="#24395F" stroke="#7F98C4" stroke-width="1"/><rect x="181.0" y="279" width="12" height="6" rx="2" fill="#3A5585"/><rect x="442" y="281" width="70" height="8" rx="3" fill="#24395F" stroke="#7F98C4" stroke-width="1"/><rect x="471.0" y="279" width="12" height="6" rx="2" fill="#3A5585"/>
+    <g class="wheel" style="transform-origin:170px 292px"><circle cx="170" cy="292" r="9" fill="#0B1B3A" stroke="#C9D8F0" stroke-width="2"/><circle cx="170" cy="292" r="5.5" fill="none" stroke="#7F98C4" stroke-width="1"/><path d="M164 292 H176 M170 286 V298" stroke="#7F98C4" stroke-width="1.2"/><circle cx="170" cy="292" r="1.8" fill="#C9D8F0"/></g><g class="wheel" style="transform-origin:204px 292px"><circle cx="204" cy="292" r="9" fill="#0B1B3A" stroke="#C9D8F0" stroke-width="2"/><circle cx="204" cy="292" r="5.5" fill="none" stroke="#7F98C4" stroke-width="1"/><path d="M198 292 H210 M204 286 V298" stroke="#7F98C4" stroke-width="1.2"/><circle cx="204" cy="292" r="1.8" fill="#C9D8F0"/></g><g class="wheel" style="transform-origin:460px 292px"><circle cx="460" cy="292" r="9" fill="#0B1B3A" stroke="#C9D8F0" stroke-width="2"/><circle cx="460" cy="292" r="5.5" fill="none" stroke="#7F98C4" stroke-width="1"/><path d="M454 292 H466 M460 286 V298" stroke="#7F98C4" stroke-width="1.2"/><circle cx="460" cy="292" r="1.8" fill="#C9D8F0"/></g><g class="wheel" style="transform-origin:494px 292px"><circle cx="494" cy="292" r="9" fill="#0B1B3A" stroke="#C9D8F0" stroke-width="2"/><circle cx="494" cy="292" r="5.5" fill="none" stroke="#7F98C4" stroke-width="1"/><path d="M488 292 H500 M494 286 V298" stroke="#7F98C4" stroke-width="1.2"/><circle cx="494" cy="292" r="1.8" fill="#C9D8F0"/></g>
+
+    <!-- lights -->
+    <circle class="headlight" cx="556" cy="268" r="16" fill="url(#lamp)"/>
+    <path d="M547 266 Q556 264 561 268 Q556 271 547 270 Z" fill="#FFFFFF"/>
+    <rect x="120" y="258" width="3" height="5" rx="1" fill="#FF7875"/>
+
+    <!-- Pantograph -->
+    <g stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M300 200 L280 192"/>
+      <path d="M280 192 L322 166 L296 140"/>
+      <path d="M270 139 H322"/>
+    </g>
+  </g>
+
+  <!-- Spark at the contact point -->
+  <circle class="halo" cx="300" cy="137" r="80" fill="url(#halo)"/>
+  <circle class="core" cx="300" cy="137" r="34" fill="url(#spark)"/>
+  <g class="rays" stroke="#FFD666" stroke-width="2" stroke-linecap="round">
+    <path d="M300 137 L284 112"/><path d="M300 137 L318 114"/>
+    <path d="M300 137 L328 132"/><path d="M300 137 L272 128"/>
+    <path d="M300 137 L312 156" stroke-opacity="0.7"/><path d="M300 137 L289 158" stroke-opacity="0.7"/>
+  </g>
+  <g class="ember"><circle class="e0" cx="300" cy="137" r="1.4"/><circle class="e1" cx="300" cy="137" r="1.8"/><circle class="e2" cx="300" cy="137" r="1.4"/><circle class="e3" cx="300" cy="137" r="1.8"/><circle class="e4" cx="300" cy="137" r="1.4"/><circle class="e5" cx="300" cy="137" r="1.8"/></g>
+  <circle cx="300" cy="137" r="5" fill="#FFFBE6"/>
+</svg>

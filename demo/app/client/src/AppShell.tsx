@@ -3,11 +3,11 @@ import {
   LayoutOutlined,
   MoonOutlined,
   SunOutlined,
-  DashboardOutlined,
-  ExperimentOutlined,
+  AppstoreOutlined,
+  LineChartOutlined,
   LogoutOutlined,
   SettingOutlined,
-  UnorderedListOutlined,
+  AlertOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
@@ -29,9 +29,9 @@ import { kodiflyTokens } from "./theme";
 const menuRoute = {
   path: "/",
   routes: [
-    { path: "/dashboard", name: "Dashboard", icon: <DashboardOutlined /> },
-    { path: "/alarm-queue", name: "Alarm Queue", icon: <UnorderedListOutlined /> },
-    { path: "/performance", name: "Model Performance", icon: <ExperimentOutlined /> },
+    { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined /> },
+    { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined /> },
+    { path: "/performance", name: "Model Performance", icon: <LineChartOutlined /> },
     { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
   ],
 };

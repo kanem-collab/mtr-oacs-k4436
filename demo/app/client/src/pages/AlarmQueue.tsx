@@ -2,9 +2,10 @@ import {
   CommentOutlined,
   ExperimentOutlined,
   ExportOutlined,
+  FilterOutlined,
   LeftOutlined,
-  ReloadOutlined,
   RightOutlined,
+  SettingOutlined,
   ThunderboltFilled,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
@@ -16,7 +17,9 @@ import {
   Card,
   Col,
   DatePicker,
+  Empty,
   InputNumber,
+  Popover,
   Progress,
   Row,
   Select,
@@ -25,6 +28,7 @@ import {
   Tag,
   Tooltip,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
@@ -107,6 +111,8 @@ export function AlarmQueue() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const labelStudio = useLabelStudioProjects();
+  const { token } = theme.useToken();
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
 
   const [filterOptions, setFilterOptions] = useState<AlarmFilterOptions | null>(null);
   const [filters, setFilters] = useState<Filters>({});
@@ -377,13 +383,24 @@ export function AlarmQueue() {
       title: "Alarm ID",
       key: "alarm_id",
       width: 100,
-      render: (_, r) => <Typography.Text strong>{r.alarm.source_alarm_id}</Typography.Text>,
+      render: (_, r) => (
+        <Typography.Text strong style={{ fontFamily: token.fontFamilyCode }}>
+          {r.alarm.source_alarm_id}
+        </Typography.Text>
+      ),
     },
     {
       title: "Time",
       key: "time",
-      width: 150,
-      render: (_, r) => dayjs(r.alarm.occurred_at).format("YYYY-MM-DD HH:mm"),
+      width: 130,
+      render: (_, r) => (
+        <Space direction="vertical" size={0}>
+          <Typography.Text>{dayjs(r.alarm.occurred_at).format("DD MMM YYYY")}</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {dayjs(r.alarm.occurred_at).format("HH:mm")}
+          </Typography.Text>
+        </Space>
+      ),
     },
     {
       title: "Line / train",
@@ -435,25 +452,9 @@ export function AlarmQueue() {
       },
     },
     {
-      title: "Confidence",
-      key: "confidence",
-      width: 100,
-      render: (_, r) => {
-        if (!r.event) return dash;
-        const spark = sparkDetectionFor(r.event);
-        if (spark.status === "not_analyzed") return dash;
-        if (!spark.summary.detected && spark.status === "analyzed") return dash;
-        const conf =
-          spark.summary.peak_tier_conf != null
-            ? spark.summary.peak_tier_conf
-            : spark.summary.max_spark_conf;
-        return <Typography.Text>{(conf * 100).toFixed(0)}%</Typography.Text>;
-      },
-    },
-    {
       title: "AI label",
       key: "ai_label",
-      width: 200,
+      width: 230,
       render: (_, r) => {
         if (!r.event) return dash;
         const spark = sparkDetectionFor(r.event);
@@ -466,9 +467,18 @@ export function AlarmQueue() {
           );
         }
         const tierTag = spark.summary.peak_tier ?? label;
+        const showConf = spark.status === "analyzed" && spark.summary.detected;
+        const conf = spark.summary.peak_tier_conf ?? spark.summary.max_spark_conf;
         return (
-          <Tooltip title={label}>
-            <Tag color={sparkTierColor(tierTag)}>{label}</Tag>
+          <Tooltip title={showConf ? `${label} · ${(conf * 100).toFixed(0)}% confidence` : label}>
+            <Space size={4}>
+              <Tag color={sparkTierColor(tierTag)} style={{ marginInlineEnd: 0 }}>{label}</Tag>
+              {showConf && (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {(conf * 100).toFixed(0)}%
+                </Typography.Text>
+              )}
+            </Space>
           </Tooltip>
         );
       },
@@ -497,35 +507,269 @@ export function AlarmQueue() {
 
   const selectedWithoutEvent = selectedRowKeys.length - selectedEventIds.length;
 
+  // The filters most people use stay in view; the rest sit behind "More filters".
+  const moreFilterKeys: (keyof Filters)[] = ["fault_section", "track", "grade", "context_label", "media_complete"];
+  const isSet = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null);
+  const moreFiltersActive = moreFilterKeys.filter((k) => isSet(filters[k])).length;
+  const anyFilterActive =
+    Object.values(filters).some(isSet) || Boolean(range?.[0] || range?.[1]);
+  const clearFilters = () => {
+    restart();
+    setFilters({});
+    setRange(null);
+  };
+
+  const settingsPanel = (
+    <Space direction="vertical" size={16} style={{ width: 300 }}>
+      <div>
+        <Typography.Text strong>Label Studio project</Typography.Text>
+        <div style={{ marginTop: 6 }}>
+          <LabelStudioProjectSelect
+            size="small"
+            showOpenLink={false}
+            value={labelStudio.projectId}
+            onChange={labelStudio.setProjectId}
+          />
+        </div>
+      </div>
+      <div>
+        <Typography.Text strong>OHL confidence threshold</Typography.Text>
+        <div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            OHL equipment found below this confidence is ignored.
+          </Typography.Text>
+        </div>
+        <Space size={8} style={{ marginTop: 6 }}>
+          <InputNumber
+            min={1}
+            max={99}
+            step={5}
+            value={Math.round(equipmentConfThreshold * 100)}
+            formatter={(value) => `${value}%`}
+            parser={(value) => Number(value?.replace("%", "") ?? 35)}
+            disabled={!!bulkRunning}
+            onChange={(value) => {
+              if (typeof value === "number" && Number.isFinite(value)) {
+                setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
+              }
+            }}
+            style={{ width: 90 }}
+          />
+          <Button
+            type="primary"
+            disabled={!equipmentConfDirty || !!bulkRunning}
+            onClick={saveEquipmentConfidence}
+          >
+            Save
+          </Button>
+        </Space>
+      </div>
+    </Space>
+  );
+
+  const multiSelect = (
+    key: "line" | "train" | "status" | "fault_type" | "fault_section" | "track" | "grade" | "context_label",
+    placeholder: string,
+    opts: { value: string; label: string }[],
+  ) => (
+    <Select
+      mode="multiple"
+      allowClear
+      style={{ width: "100%" }}
+      placeholder={placeholder}
+      options={opts}
+      value={filters[key] as string[] | undefined}
+      onChange={(v: string[]) => setFilter(key, v)}
+      maxTagCount="responsive"
+    />
+  );
+
+  const bulkLabel =
+    bulkProgress?.kind === "vlm"
+      ? "AI Validation (VLM)"
+      : bulkProgress?.kind === "spark"
+        ? "AI detection"
+        : "OHL equipment detection";
+
   return (
     <PageContainer
-      header={{
-        title: "Alarm Queue",
-        breadcrumb: { items: [{ title: "OACS" }, { title: "Alarm Queue" }] },
-      }}
-      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Click an alarm to review it."
+      header={{ title: "Alarm Queue" }}
+      breadcrumbRender={false}
       extra={[
-        <Space key="queue-actions" direction="vertical" align="end" size={6}>
-          <div style={{ width: 280 }}>
-            <LabelStudioProjectSelect
-              size="small"
-              showOpenLink={false}
-              value={labelStudio.projectId}
-              onChange={labelStudio.setProjectId}
-            />
-          </div>
+        <Button
+          key="label-studio"
+          type="text"
+          icon={<ExportOutlined />}
+          href="http://192.168.50.214:8081/projects/4/data"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Label Studio
+        </Button>,
+        <Popover key="settings" trigger="click" placement="bottomRight" title="Queue settings" content={settingsPanel}>
+          <Tooltip title="Queue settings">
+            <Button icon={<SettingOutlined />} />
+          </Tooltip>
+        </Popover>,
+      ]}
+    >
+      {/* AI Validation (VLM) status is hidden with its button: the VLM is not in the tender scope.
+      {vlm && (vlmRunning || vlm.finishedAt) && ( ... )}
+      */}
+
+      {error && (
+        <Alert type="error" showIcon message="Could not load alarms" description={error} style={{ marginBottom: 16 }} />
+      )}
+
+      <Card
+        styles={{ body: { padding: 0 } }}
+        style={{ borderRadius: 12, overflow: "hidden", boxShadow: token.boxShadowTertiary }}
+      >
+        {/* Filters on the left, the AI action on the right. */}
+        <div style={{ padding: "16px 16px 12px" }}>
+          <Row gutter={[12, 12]} align="middle" wrap>
+            <Col flex="auto">
+              <Row gutter={[8, 8]}>
+                <Col xs={12} md={8} lg={4}>
+                  {multiSelect(
+                    "line",
+                    "Line",
+                    (filterOptions?.lines ?? []).map((l) => ({ value: l.code, label: l.name })),
+                  )}
+                </Col>
+                <Col xs={12} md={8} lg={4}>
+                  {multiSelect("train", "Train", trainOptions)}
+                </Col>
+                <Col xs={24} md={8} lg={7}>
+                  <RangePicker
+                    style={{ width: "100%" }}
+                    value={range}
+                    minDate={filterOptions?.earliest ? dayjs(filterOptions.earliest) : undefined}
+                    maxDate={filterOptions?.latest ? dayjs(filterOptions.latest) : undefined}
+                    onChange={(v) => {
+                      restart();
+                      setRange(v);
+                    }}
+                  />
+                </Col>
+                <Col xs={12} md={8} lg={4}>
+                  {multiSelect("status", "Status", options(filterOptions?.verification_statuses ?? [], statusLabel))}
+                </Col>
+                <Col xs={12} md={8} lg={5}>
+                  {multiSelect("fault_type", "Fault type", options(filterOptions?.fault_types ?? []))}
+                </Col>
+              </Row>
+            </Col>
+            <Col flex="none">
+              <Space size={8}>
+                <Badge count={moreFiltersActive} size="small">
+                  <Button
+                    type={showMoreFilters ? "primary" : "default"}
+                    ghost={showMoreFilters}
+                    icon={<FilterOutlined />}
+                    onClick={() => setShowMoreFilters((s) => !s)}
+                  >
+                    More filters
+                  </Button>
+                </Badge>
+                {anyFilterActive && (
+                  <Button type="link" onClick={clearFilters} style={{ paddingInline: 4 }}>
+                    Clear all
+                  </Button>
+                )}
+              </Space>
+            </Col>
+          </Row>
+          {showMoreFilters && (
+            <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
+              <Col xs={12} md={8} lg={5}>
+                {multiSelect("fault_section", "Section", options(filterOptions?.fault_sections ?? []))}
+              </Col>
+              <Col xs={12} md={8} lg={4}>
+                {multiSelect("track", "Track", options(filterOptions?.tracks ?? []))}
+              </Col>
+              <Col xs={12} md={8} lg={4}>
+                {multiSelect("grade", "Grade", options(filterOptions?.grades ?? []))}
+              </Col>
+              <Col xs={12} md={8} lg={5}>
+                {multiSelect("context_label", "Context", options(filterOptions?.context_labels ?? []))}
+              </Col>
+              <Col xs={12} md={8} lg={6}>
+                <Select
+                  allowClear
+                  style={{ width: "100%" }}
+                  placeholder="Media completeness"
+                  options={[
+                    { label: "Complete", value: "true" },
+                    { label: "Incomplete", value: "false" },
+                  ]}
+                  value={filters.media_complete === undefined ? undefined : String(filters.media_complete)}
+                  onChange={(v?: string) =>
+                    setFilter("media_complete", v === undefined ? undefined : v === "true")
+                  }
+                />
+              </Col>
+            </Row>
+          )}
+        </div>
+
+        {/* Selection bar: what is ticked, and the AI action to run on it. */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+            minHeight: 48,
+            padding: "8px 16px",
+            background: selectedRowKeys.length ? token.colorPrimaryBg : token.colorFillQuaternary,
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            transition: "background 0.2s",
+          }}
+        >
+          {selectedRowKeys.length ? (
+            <Space size={8} wrap>
+              <Typography.Text strong>
+                {selectedRowKeys.length} alarm{selectedRowKeys.length === 1 ? "" : "s"} selected
+              </Typography.Text>
+              {selectedWithoutEvent > 0 && (
+                <Typography.Text type="secondary">
+                  ({selectedWithoutEvent} without footage will be skipped)
+                </Typography.Text>
+              )}
+              <Button type="link" size="small" onClick={() => setSelectedRowKeys([])} disabled={!!bulkRunning}>
+                Clear selection
+              </Button>
+            </Space>
+          ) : (
+            <Typography.Text type="secondary">
+              {loading ? "Loading alarms…" : `${rows.length} alarm${rows.length === 1 ? "" : "s"} on this page`}
+            </Typography.Text>
+          )}
           <Space wrap>
-            <Tooltip title="Run spark dual-head detection (primary alarm AI)">
+            <Tooltip
+              title={
+                selectedEventIds.length
+                  ? "Find sparks in the footage and set each alarm's AI label"
+                  : "Select alarms with the checkboxes first"
+              }
+            >
               <Button
+                type="primary"
                 icon={<ThunderboltFilled />}
                 disabled={!selectedEventIds.length || !!bulkRunning}
                 loading={bulkRunning === "spark"}
                 onClick={runSelectedSparkDetection}
               >
-                Run AI detection
+                {selectedEventIds.length
+                  ? `Run AI detection (${selectedEventIds.length})`
+                  : "Run AI detection"}
               </Button>
             </Tooltip>
-            <Tooltip title="Optional MiniCPM validator — does not set queue tier">
+            {/* AI Validation (VLM) is hidden: it is not in the tender scope.
+            <Tooltip title="Optional second opinion from the vision-language model; it does not change the AI label">
               <Button
                 icon={<ExperimentOutlined />}
                 disabled={!selectedEventIds.length || !!bulkRunning || vlmRunning}
@@ -535,70 +779,31 @@ export function AlarmQueue() {
                 AI Validation (VLM)
               </Button>
             </Tooltip>
+            */}
           </Space>
-          <Space size={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              OHL confidence
-            </Typography.Text>
-            <InputNumber
-              min={1}
-              max={99}
-              step={5}
-              value={Math.round(equipmentConfThreshold * 100)}
-              formatter={(value) => `${value}%`}
-              parser={(value) => Number(value?.replace("%", "") ?? 35)}
-              disabled={!!bulkRunning}
-              onChange={(value) => {
-                if (typeof value === "number" && Number.isFinite(value)) {
-                  setEquipmentConfThreshold(clampEquipmentConfThreshold(value / 100));
-                }
-              }}
-              style={{ width: 86 }}
-            />
-            <Button
-              disabled={!equipmentConfDirty || !!bulkRunning}
-              onClick={saveEquipmentConfidence}
-            >
-              Save
-            </Button>
-          </Space>
-          <Button
-            icon={<ExportOutlined />}
-            href="http://192.168.50.214:8081/projects/4/data"
-            target="_blank"
-            rel="noreferrer"
+        </div>
+
+        {/* Progress of an AI run on the selected alarms. */}
+        {bulkProgress && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              padding: "8px 16px",
+              borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            }}
           >
-            Label Studio
-          </Button>
-        </Space>,
-      ]}
-    >
-      {bulkProgress && (
-        <Card size="small" style={{ marginBottom: 16 }}>
-          <Space direction="vertical" style={{ width: "100%" }} size={4}>
-            <Space wrap>
-              {bulkProgress.kind === "vlm" ? (
-                <ExperimentOutlined style={{ color: "#1677ff" }} />
-              ) : bulkProgress.kind === "spark" ? (
-                <ThunderboltFilled style={{ color: "#fa541c" }} />
-              ) : (
-                <ThunderboltFilled style={{ color: "#fa8c16" }} />
-              )}
-              <Typography.Text strong>
-                {bulkProgress.kind === "vlm"
-                  ? "AI Validation (VLM)"
-                  : bulkProgress.kind === "spark"
-                    ? "AI detection (spark dual-head)"
-                    : "OHL equipment detection"}
-                {bulkRunning === bulkProgress.kind ? " running" : " complete"}
-              </Typography.Text>
-              <Typography.Text type="secondary">
-                {bulkProgress.processed}/{bulkProgress.total} alarms
-                {bulkProgress.currentId ? ` · current ${bulkProgress.currentId}` : ""}
-              </Typography.Text>
-              <Tag color="success">{bulkProgress.ok} updated</Tag>
-              {bulkProgress.failed > 0 && <Tag color="error">{bulkProgress.failed} failed</Tag>}
-            </Space>
+            <ThunderboltFilled style={{ color: token.colorWarning }} />
+            <Typography.Text strong>
+              {bulkLabel}
+              {bulkRunning === bulkProgress.kind ? " running" : " complete"}
+            </Typography.Text>
+            <Typography.Text type="secondary">
+              {bulkProgress.processed}/{bulkProgress.total}
+              {bulkProgress.currentId ? ` · now on ${bulkProgress.currentId}` : ""}
+            </Typography.Text>
             <Progress
               percent={bulkProgressPercent}
               status={
@@ -609,186 +814,13 @@ export function AlarmQueue() {
                     : "success"
               }
               size="small"
+              style={{ flex: 1, minWidth: 160, margin: 0 }}
             />
-          </Space>
-        </Card>
-      )}
+            <Tag color="success" style={{ marginInlineEnd: 0 }}>{bulkProgress.ok} updated</Tag>
+            {bulkProgress.failed > 0 && <Tag color="error">{bulkProgress.failed} failed</Tag>}
+          </div>
+        )}
 
-      {vlm && (vlmRunning || vlm.finishedAt) && (
-        <Card size="small" style={{ marginBottom: 16 }}>
-          <Space direction="vertical" style={{ width: "100%" }} size={4}>
-            <Space>
-              <ExperimentOutlined style={{ color: "#1677ff" }} />
-              <Typography.Text strong>
-                {vlmRunning ? "AI Validation (VLM) running" : "Last AI Validation (VLM)"}
-              </Typography.Text>
-              <Typography.Text type="secondary">
-                {vlm.processed}/{vlm.total} events
-                {vlm.lastEvent ? ` · latest ${vlm.lastEvent}` : ""}
-              </Typography.Text>
-              {vlmRunning && vlm.modelState === "loading" && (
-                <Tag color="processing">loading model…</Tag>
-              )}
-              {vlm.modelState === "ready" && <Tag color="success">AI engine ready</Tag>}
-            </Space>
-            <Progress
-              percent={vlm.total ? Math.round((vlm.processed / vlm.total) * 100) : 0}
-              status={vlm.error ? "exception" : vlmRunning ? "active" : "success"}
-              size="small"
-            />
-            {vlm.error && (
-              <Typography.Text type="danger" style={{ fontSize: 12 }}>
-                {vlm.error}
-              </Typography.Text>
-            )}
-          </Space>
-        </Card>
-      )}
-
-      <Card size="small" style={{ marginBottom: 16 }}>
-        <Row gutter={[12, 12]}>
-          <Col xs={12} md={8} lg={4}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Line"
-              options={(filterOptions?.lines ?? []).map((l) => ({ value: l.code, label: l.name }))}
-              value={filters.line}
-              onChange={(v) => setFilter("line", v)}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={12} md={8} lg={4}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Train"
-              options={trainOptions}
-              value={filters.train}
-              onChange={(v) => setFilter("train", v)}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={24} md={8} lg={6}>
-            <RangePicker
-              style={{ width: "100%" }}
-              value={range}
-              minDate={filterOptions?.earliest ? dayjs(filterOptions.earliest) : undefined}
-              maxDate={filterOptions?.latest ? dayjs(filterOptions.latest) : undefined}
-              onChange={(v) => {
-                restart();
-                setRange(v);
-              }}
-            />
-          </Col>
-          <Col xs={12} md={8} lg={5}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Status"
-              options={options(filterOptions?.verification_statuses ?? [], statusLabel)}
-              value={filters.status}
-              onChange={(v) => setFilter("status", v)}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={12} md={8} lg={5}>
-            <Select
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Media completeness"
-              options={[
-                { label: "Complete", value: "true" },
-                { label: "Incomplete", value: "false" },
-              ]}
-              value={filters.media_complete === undefined ? undefined : String(filters.media_complete)}
-              onChange={(v?: string) =>
-                setFilter("media_complete", v === undefined ? undefined : v === "true")
-              }
-            />
-          </Col>
-          <Col xs={12} md={8} lg={4}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Fault type"
-              options={options(filterOptions?.fault_types ?? [])}
-              value={filters.fault_type}
-              onChange={(v) => setFilter("fault_type", v)}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={12} md={8} lg={5}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Section"
-              options={options(filterOptions?.fault_sections ?? [])}
-              value={filters.fault_section}
-              onChange={(v) => setFilter("fault_section", v)}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={12} md={8} lg={3}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Track"
-              options={options(filterOptions?.tracks ?? [])}
-              value={filters.track}
-              onChange={(v) => setFilter("track", v)}
-            />
-          </Col>
-          <Col xs={12} md={8} lg={3}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Grade"
-              options={options(filterOptions?.grades ?? [])}
-              value={filters.grade}
-              onChange={(v) => setFilter("grade", v)}
-            />
-          </Col>
-          <Col xs={12} md={8} lg={5}>
-            <Select
-              mode="multiple"
-              allowClear
-              style={{ width: "100%" }}
-              placeholder="Context"
-              options={options(filterOptions?.context_labels ?? [])}
-              value={filters.context_label}
-              onChange={(v) => setFilter("context_label", v)}
-              maxTagCount="responsive"
-            />
-          </Col>
-          <Col xs={24} md={8} lg={4}>
-            <Button icon={<ReloadOutlined />} onClick={() => void load()}>
-              Refresh
-            </Button>
-          </Col>
-        </Row>
-      </Card>
-
-      {error && (
-        <Alert type="error" showIcon message="Could not load alarms" description={error} style={{ marginBottom: 16 }} />
-      )}
-      {selectedWithoutEvent > 0 && (
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message={`${selectedWithoutEvent} selected alarm(s) have no demo event, so the AI actions skip them.`}
-        />
-      )}
-
-      <Card size="small" styles={{ body: { padding: 0 } }}>
         <Table<QueueRow>
           rowKey={(r) => r.alarm.id}
           rowSelection={{
@@ -800,8 +832,18 @@ export function AlarmQueue() {
           dataSource={rows}
           loading={loading}
           size="middle"
-          scroll={{ x: 1350 }}
+          scroll={{ x: 1250 }}
           pagination={false}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={anyFilterActive ? "No alarms match these filters" : "No alarms yet"}
+              >
+                {anyFilterActive && <Button onClick={clearFilters}>Clear filters</Button>}
+              </Empty>
+            ),
+          }}
           onRow={(r) => ({
             // Open the alarm's review page; not from the selection checkbox, and only when the
             // demo server has an event for it.
@@ -810,33 +852,43 @@ export function AlarmQueue() {
               if ((e.target as HTMLElement).closest(".ant-table-selection-column")) return;
               navigate(`/verify/${r.alarm.source_alarm_id}`);
             },
-            style: { cursor: r.event ? "pointer" : "default" },
+            title: r.event ? undefined : "No footage for this alarm, so it cannot be reviewed",
+            style: { cursor: r.event ? "pointer" : "default", opacity: r.event ? 1 : 0.55 },
           })}
-          footer={() => (
-            <Space style={{ width: "100%", justifyContent: "space-between" }}>
-              <Typography.Text type="secondary">
-                Page {pageIndex + 1} · {rows.length} alarm{rows.length === 1 ? "" : "s"}
-              </Typography.Text>
-              <Space>
-                <Select
-                  size="small"
-                  value={pageSize}
-                  options={PAGE_SIZES.map((n) => ({ value: n, label: `${n} / page` }))}
-                  onChange={(n: number) => {
-                    restart();
-                    setPageSize(n);
-                  }}
-                />
-                <Button size="small" icon={<LeftOutlined />} disabled={pageIndex === 0 || loading} onClick={goPrevious}>
-                  Previous
-                </Button>
-                <Button size="small" disabled={!nextCursor || loading} onClick={goNext}>
-                  Next <RightOutlined />
-                </Button>
-              </Space>
-            </Space>
-          )}
         />
+
+        {/* Pager. */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+            padding: "10px 16px",
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <Typography.Text type="secondary">Page {pageIndex + 1}</Typography.Text>
+          <Space size={8}>
+            <Select
+              size="small"
+              variant="borderless"
+              value={pageSize}
+              options={PAGE_SIZES.map((n) => ({ value: n, label: `${n} per page` }))}
+              onChange={(n: number) => {
+                restart();
+                setPageSize(n);
+              }}
+            />
+            <Tooltip title="Previous page">
+              <Button size="small" icon={<LeftOutlined />} disabled={pageIndex === 0 || loading} onClick={goPrevious} />
+            </Tooltip>
+            <Tooltip title="Next page">
+              <Button size="small" icon={<RightOutlined />} disabled={!nextCursor || loading} onClick={goNext} />
+            </Tooltip>
+          </Space>
+        </div>
       </Card>
     </PageContainer>
   );
