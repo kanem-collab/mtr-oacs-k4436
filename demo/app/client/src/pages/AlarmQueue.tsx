@@ -32,6 +32,12 @@ import dayjs from "dayjs";
 import { useCallback, useEffect, useRef, useState, type Key, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  CHAINAGE_NOTE,
+  ChainageCell,
+  StationCell,
+  trackLabel,
+} from "../components/AlarmLocation";
+import {
   deleteEvent,
   fetchEvents,
   fetchVlmStatus,
@@ -432,6 +438,42 @@ export function AlarmQueue() {
       render: (d: string | null) => d ?? <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
+      title: "Station",
+      key: "station",
+      width: 190,
+      render: (_, r) => <StationCell loc={r.location} />,
+    },
+    {
+      title: (
+        <Tooltip title={CHAINAGE_NOTE}>
+          <span>Chainage (km)</span>
+        </Tooltip>
+      ),
+      key: "chainage",
+      width: 120,
+      render: (_, r) => <ChainageCell loc={r.location} />,
+    },
+    {
+      title: "Track",
+      key: "track",
+      width: 80,
+      render: (_, r) =>
+        trackLabel(r.location?.track_direction) ?? (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      title: "Speed",
+      key: "speed",
+      width: 95,
+      render: (_, r) =>
+        r.location?.speed_kmh != null ? (
+          `${r.location.speed_kmh} km/h`
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
       title: "Status",
       dataIndex: "verification_status",
       key: "verification_status",
@@ -829,6 +871,10 @@ export function AlarmQueue() {
         </Row>
       </Card>
 
+      <Typography.Paragraph type="secondary" style={{ margin: "0 0 8px" }}>
+        {CHAINAGE_NOTE}
+      </Typography.Paragraph>
+
       <Card size="small" styles={{ body: { padding: 0 } }}>
         <Table<EventView>
           rowKey="event_id"
@@ -841,7 +887,7 @@ export function AlarmQueue() {
           dataSource={data}
           loading={loading}
           size="middle"
-          scroll={{ x: 1080 }}
+          scroll={{ x: 1565 }}
           onChange={onTableChange}
           pagination={{
             current: page,
