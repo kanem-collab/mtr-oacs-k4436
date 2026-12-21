@@ -1,9 +1,8 @@
 import {
-  ArrowRightOutlined,
   LockOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Form, Grid, Input, Typography, theme } from "antd";
+import { Button, Form, Grid, Input, Typography, theme } from "antd";
 import { useState } from "react";
 import { ApiError, login, type Me } from "../api";
 
@@ -194,15 +193,6 @@ export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
             Sign in to review and verify overhead line alarms.
           </Typography.Text>
 
-          {error ? (
-            <Alert
-              type="error"
-              showIcon
-              message={error}
-              style={{ marginBottom: 20, borderRadius: 10 }}
-            />
-          ) : null}
-
           <Form
             layout="vertical"
             size="large"
@@ -263,8 +253,18 @@ export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
                 boxShadow: "0 6px 16px rgba(22, 119, 255, 0.25)",
               }}
             >
-              Sign in {submitting ? null : <ArrowRightOutlined />}
+              Sign in
             </Button>
+
+            {error ? (
+              <Typography.Text
+                type="danger"
+                role="alert"
+                style={{ display: "block", marginTop: 12, textAlign: "center" }}
+              >
+                {error}
+              </Typography.Text>
+            ) : null}
           </Form>
 
           <div
