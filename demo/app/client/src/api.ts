@@ -566,18 +566,19 @@ async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, null, `${res.status} ${res.statusText} ${text}`.trim());
 }
 
+/** Routes served by the OACS backend, which owns the session. The rest are the demo server's. */
+const BACKEND = "/api/v1/";
+
 /**
  * Every API call goes through here. The session cookie is httpOnly and sent by the browser.
- * A 401 means the session has ended: the shell returns to the sign-in page. Any other answer
- * means the server saw activity, which pushes back the idle time-out.
+ * From the backend, a 401 means the session has ended (the shell returns to the sign-in page),
+ * and any other answer means it saw activity, which pushes back its idle time-out. Calls to the
+ * demo server do not touch the session.
  */
 async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, { ...init, credentials: "same-origin" });
-  const isAuthCall = url.startsWith(AUTH);
-  if (res.status === 401 && !isAuthCall) {
-    window.dispatchEvent(new Event("oacs-unauthorized"));
-  } else if (res.status !== 401 && !isAuthCall) {
-    window.dispatchEvent(new Event("oacs-activity"));
+  if (url.startsWith(BACKEND) && !url.startsWith(AUTH)) {
+    window.dispatchEvent(new Event(res.status === 401 ? "oacs-unauthorized" : "oacs-activity"));
   }
   if (!res.ok) throw await toApiError(res);
   return res;

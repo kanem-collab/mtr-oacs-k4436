@@ -12,9 +12,8 @@ function signInError(err: unknown): string {
       case "account_locked":
       case "account_disabled":
         return err.message;
-      case "backend_unavailable":
-        return "The sign-in service is not reachable. Try again in a moment.";
     }
+    if (err.status >= 500) return "The sign-in service is not reachable. Try again in a moment.";
     if (err.status === 401) return "Incorrect username or password";
     if (err.status === 422) return "Enter a username and password.";
     if (err.status === 429) return "Too many attempts. Wait a moment and try again.";

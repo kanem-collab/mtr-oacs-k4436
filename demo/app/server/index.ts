@@ -4,7 +4,6 @@ import path from "node:path";
 import cors from "cors";
 import express from "express";
 import multer from "multer";
-import { mountAuth } from "./auth.js";
 import {
   DEMO_ALARM_QUEUE_EVENT_IDS,
   DEMO_UPLOADS_DIR,
@@ -74,8 +73,6 @@ void store.configureDemoV21AlarmQueue().then((r) => {
 
 const app = express();
 app.use(cors());
-// Before the body parser: in backend mode /api/v1 is streamed through to the backend as is.
-mountAuth(app);
 app.use(express.json({ limit: "2mb" }));
 
 void maybeRunScheduledRetrain(store.allViews());

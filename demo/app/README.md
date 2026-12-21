@@ -76,24 +76,17 @@ npm start                # Express serves the API + the built SPA on :8787
 
 ## Sign-in
 
-The MMI uses the OACS backend's session API (`POST /api/v1/auth/login`, `POST /api/v1/auth/logout`,
-`GET /api/v1/auth/me`). The session is an httpOnly `oacs_session` cookie scoped to `/api`; every
-other `/api` route here returns 401 without a live session.
+Sign-in is the OACS backend's (FastAPI) session API: `POST /api/v1/auth/login`,
+`POST /api/v1/auth/logout` and `GET /api/v1/auth/me`, with an httpOnly `oacs_session` cookie
+scoped to `/api`. This server takes no part in it: the Vite dev server sends `/api/v1/*` to the
+backend (`OACS_BACKEND_URL`, default `http://127.0.0.1:8000`) and the rest of `/api` here.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `OACS_BACKEND_URL` | unset | The FastAPI backend, e.g. `http://127.0.0.1:8000`. Set: `/api/v1/*` is passed through to it and it owns users and sessions (create users with `uv run oacs create-user`). Unset: local mode, below. |
-| `OACS_USER` / `OACS_PASSWORD` | `oacs` / `oacs` | Local mode only: the single account. |
-| `OACS_SESSION_IDLE_TIMEOUT_MINUTES` / `OACS_SESSION_MAX_AGE_MINUTES` | 30 / 60 | Local mode only; in backend mode the backend's settings apply. |
-| `OACS_SESSION_COOKIE_NAME` | `oacs_session` | Must match the backend's. |
-| `OACS_MEDIA_TOKEN` | unset | Lets scripts fetch `/api/media` with `Authorization: Bearer <token>` instead of a session. |
-
-In backend mode, run the backend's uvicorn with `--proxy-headers --forwarded-allow-ips 127.0.0.1` so
-the sign-in log records the browser's address rather than this server's. Outside localhost, serve
-the MMI over HTTPS: the backend marks the cookie `Secure` everywhere but local and test.
+Run the backend first and create a user with `uv run oacs create-user` (see `backend/README.md`).
 
 The MMI counts down to `session.ends_at`, warns two minutes before the end, and returns to the
-sign-in page when the session ends.
+sign-in page when the session ends. Only calls to the backend count as activity.
+
+The routes on this server are not protected by the session.
 
 ## Key API endpoints
 

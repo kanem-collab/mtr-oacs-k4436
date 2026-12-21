@@ -57,16 +57,6 @@ export const RETRAIN_LAST_JOB_JSON = path.join(RETRAINING_DIR, "last-job.json");
 export const RETRAIN_LAST_JOB_LOG = path.join(RETRAINING_DIR, "last-job.log");
 export const RETRAIN_SPARK_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "retrain_spark_demo.py");
 
-/** The OACS FastAPI backend, e.g. http://127.0.0.1:8000. Unset: sign in with the local account. */
-export const OACS_BACKEND_URL = process.env.OACS_BACKEND_URL ?? "";
-/** Must match the backend's OACS_SESSION_COOKIE_NAME. */
-export const SESSION_COOKIE_NAME = process.env.OACS_SESSION_COOKIE_NAME ?? "oacs_session";
-/** Local mode only; in backend mode the backend's settings apply. */
-export const SESSION_IDLE_MINUTES = Number(process.env.OACS_SESSION_IDLE_TIMEOUT_MINUTES ?? 30);
-export const SESSION_MAX_MINUTES = Number(process.env.OACS_SESSION_MAX_AGE_MINUTES ?? 60);
-/** Local mode only: the single account. */
-export const AUTH_USER = process.env.OACS_USER ?? "oacs";
-export const AUTH_PASSWORD = process.env.OACS_PASSWORD ?? "oacs";
 export const LABEL_STUDIO_URL =
   process.env.LABEL_STUDIO_URL ?? "http://127.0.0.1:8081";
 export const LABEL_STUDIO_TOKEN = process.env.LABEL_STUDIO_API_TOKEN ?? "";

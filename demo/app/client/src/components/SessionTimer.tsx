@@ -17,8 +17,9 @@ export function formatRemaining(ms: number) {
  * Counts down to the end of the session, as the backend asks: from `session.ends_at`, without
  * polling /auth/me (that would count as activity and the idle time-out would never fire).
  *
- * Every successful API call is activity on the server, so the client moves its own idle
- * deadline forward on each one ("oacs-activity"), capped at the session's maximum. Before the
+ * Every call to the backend is activity there, so the client moves its own idle deadline
+ * forward on each one ("oacs-activity"), capped at the session's maximum. Calls to the demo
+ * server are not, and do not. Before the
  * end it warns, and the user can stay signed in (one /auth/me call) or sign out.
  */
 export function useSessionCountdown(
