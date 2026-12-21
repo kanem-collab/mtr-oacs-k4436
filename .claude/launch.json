@@ -1,0 +1,32 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd frontend && PORT=8788 npm run start:watch"
+      ],
+      "port": 8788
+    },
+    {
+      "name": "backend",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && uv run uvicorn oacs.main:create_app --factory --reload --port 8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "trend",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/mac/Desktop/mtr-oacs-k4436-oacs198-trend/demo/app && PORT=5173 npm run start:watch"
+      ],
+      "port": 5173
+    }
+  ]
+}
