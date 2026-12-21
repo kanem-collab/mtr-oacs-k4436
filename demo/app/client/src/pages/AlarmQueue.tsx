@@ -7,12 +7,14 @@ import {
   EllipsisOutlined,
   EyeOutlined,
   EditOutlined,
+  TagOutlined,
   ExperimentOutlined,
   ExportOutlined,
   ReloadOutlined,
   RightOutlined,
   SettingOutlined,
   ThunderboltFilled,
+  VideoCameraOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
@@ -30,13 +32,13 @@ import {
   Popconfirm,
   Popover,
   Progress,
-  Radio,
   Row,
   Select,
   Space,
   Switch,
   Table,
   Tag,
+  theme,
   Tooltip,
   Typography,
 } from "antd";
@@ -88,6 +90,71 @@ const MARK_TAG: Record<QueueMark, { color: string; text: string }> = {
   mixed: { color: "warning", text: "Mixed" },
 };
 
+/** Undo toast: what was deleted on the left and an Undo button on the right, with a line along the bottom that runs out with the timer. */
+function UndoToastBody({
+  title,
+  detail,
+  seconds,
+  onUndo,
+}: {
+  title: string;
+  detail: string;
+  seconds: number;
+  onUndo: () => void;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: 14, background: token.colorBgElevated }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px 15px 12px" }}>
+        <div
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            background: "rgba(207, 19, 34, 0.09)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <DeleteOutlined style={{ fontSize: 16, color: "#cf1322" }} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 600, lineHeight: "19px", color: "#1f1f1f" }}>{title}</div>
+          {detail && (
+            <div
+              style={{
+                fontSize: 12.5,
+                lineHeight: "17px",
+                color: "#8c8c8c",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {detail}
+            </div>
+          )}
+        </div>
+        <Button onClick={onUndo} style={{ fontWeight: 600, borderRadius: 8 }}>
+          Undo
+        </Button>
+      </div>
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, background: "rgba(128,128,128,0.15)" }}>
+        <div
+          style={{
+            height: "100%",
+            background: "#1677ff",
+            transformOrigin: "left",
+            animation: `queue-undo-bar ${seconds}s linear forwards`,
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** A 22px-tall control (switch / pill button) with a caption underneath; every cell is the same width. */
 function CaptionedControl({ caption, children }: { caption: string; children: ReactNode }) {
   return (
@@ -125,8 +192,8 @@ function FilterField({ label, children }: { label: string; children: ReactNode }
 /** Left and right camera clips for one alarm, loaded only when the row is expanded. */
 function QueueVideos({ event }: { event: EventView }) {
   const sides = [
-    { label: "Left camera", src: event.left_mp4, poster: event.left_jpg },
-    { label: "Right camera", src: event.right_mp4, poster: event.right_jpg },
+    { label: "Left camera", src: event.assets?.left_mp4?.exists ? event.left_mp4 : null, poster: event.left_jpg },
+    { label: "Right camera", src: event.assets?.right_mp4?.exists ? event.right_mp4 : null, poster: event.right_jpg },
   ];
   return (
     <Row gutter={[16, 16]} style={{ padding: "4px 0" }}>
@@ -137,7 +204,15 @@ function QueueVideos({ event }: { event: EventView }) {
             title={s.label}
             styles={{ body: { padding: 8 } }}
           >
-            <div style={{ aspectRatio: "16 / 9", background: "#000", borderRadius: 6, overflow: "hidden" }}>
+            <div
+              style={{
+                aspectRatio: "16 / 9",
+                background: s.src ? "#000" : "rgba(128, 128, 128, 0.08)",
+                border: s.src ? undefined : "1px dashed rgba(128, 128, 128, 0.35)",
+                borderRadius: 6,
+                overflow: "hidden",
+              }}
+            >
               {s.src ? (
                 <video
                   src={mediaUrl(s.src)}
@@ -153,9 +228,13 @@ function QueueVideos({ event }: { event: EventView }) {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    color: "rgba(255,255,255,0.65)",
+                    flexDirection: "column",
+                    gap: 6,
+                    color: "rgba(128, 128, 128, 0.9)",
+                    fontSize: 13,
                   }}
                 >
+                  <VideoCameraOutlined style={{ fontSize: 22 }} />
                   No video for this side
                 </div>
               )}
@@ -168,10 +247,38 @@ function QueueVideos({ event }: { event: EventView }) {
 }
 
 /** What the reviewer wants done in Label Studio, matching the three things the ticket allows. */
-const INCORRECT_OPTIONS: { value: IncorrectReason; title: string; hint: string }[] = [
-  { value: "wrong_box", title: "Edit the box", hint: "Right spot, but the box needs moving or resizing." },
-  { value: "wrong_class", title: "Change the class", hint: "Keep the box and change (or clear) its class." },
-  { value: "false_positive", title: "Delete the box", hint: "Nothing is there. Remove the box and submit with no label." },
+const INCORRECT_OPTIONS: {
+  value: IncorrectReason;
+  title: string;
+  hint: string;
+  icon: ReactNode;
+  accent: string;
+  tint: string;
+}[] = [
+  {
+    value: "wrong_box",
+    title: "Edit the box",
+    hint: "Right spot, but the box needs moving or resizing.",
+    icon: <EditOutlined />,
+    accent: "#1677ff",
+    tint: "#e6f4ff",
+  },
+  {
+    value: "wrong_class",
+    title: "Change the class",
+    hint: "Keep the box and change (or clear) its class.",
+    icon: <TagOutlined />,
+    accent: "#fa8c16",
+    tint: "#fff7e6",
+  },
+  {
+    value: "false_positive",
+    title: "Delete the box",
+    hint: "Nothing is there. Remove the box and submit with no label.",
+    icon: <DeleteOutlined />,
+    accent: "#ff4d4f",
+    tint: "#fff1f0",
+  },
 ];
 
 interface BulkProgressState {
@@ -262,7 +369,21 @@ export function AlarmQueue() {
     }
     // Open the Label Studio tab now, while the click is still fresh; browsers block pop-ups opened after an await.
     const lsTab = verdict === "incorrect" ? window.open("about:blank", "_blank") : null;
-    if (lsTab) lsTab.opener = null;
+    if (lsTab) {
+      // The clip takes a while to prepare; show that instead of an empty tab.
+      try {
+        lsTab.document.title = "Opening Label Studio…";
+        lsTab.document.body.style.cssText =
+          "margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:system-ui,sans-serif;color:#555;background:#fafafa";
+        lsTab.document.body.innerHTML =
+          '<style>@keyframes s{to{transform:rotate(360deg)}}</style>' +
+          '<div style="width:34px;height:34px;border:3px solid #dde6f5;border-top-color:#1677ff;border-radius:50%;animation:s .9s linear infinite"></div>' +
+          '<div style="font-size:16px;font-weight:600;color:#222">Preparing the Label Studio task…</div>' +
+          '<div style="font-size:13px">This can take up to 30 seconds. This tab will open the task by itself.</div>';
+      } catch {
+        /* a blocked tab just stays blank */
+      }
+    }
     setMarkingId(ev.event_id);
     try {
       let current = ev;
@@ -289,7 +410,7 @@ export function AlarmQueue() {
       const projectId = first?.label_studio_project_id ?? labelStudio.projectId;
       if (first && base && projectId) {
         const url = `${base}/projects/${projectId}/data?task=${first.ls_task_id}`;
-        if (lsTab) lsTab.location.href = url;
+        if (lsTab) lsTab.location.replace(url);
         else window.open(url, "_blank", "noopener");
         message.success(
           tasks.length > 1
@@ -543,7 +664,7 @@ export function AlarmQueue() {
     }
   };
 
-  const UNDO_SECONDS = 5;
+  const UNDO_SECONDS = 7;
 
   /** Hide the alarms now, show an Undo toast, and only delete on the server once the toast runs out. */
   const scheduleDelete = (ids: string[]) => {
@@ -567,30 +688,47 @@ export function AlarmQueue() {
     }, UNDO_SECONDS * 1000);
     pendingDeletes.current.set(key, { ids, timer });
 
-    const label = ids.length === 1 ? `Alarm ${ids[0]} deleted` : `${ids.length} alarms deleted`;
+    const gone = ids.length === 1 ? data.find((r) => r.event_id === ids[0]) : undefined;
+    const title = ids.length === 1 ? `Alarm ${ids[0]} deleted` : `${ids.length} alarms deleted`;
+    // Plain-language summary of what was removed, so it is clear what Undo brings back.
+    const MARK_WORDS = { incorrect: "Marked incorrect", correct: "Marked correct" } as Record<string, string>;
+    const detail = gone
+      ? [
+          MARK_WORDS[queueMarkFor(gone).mark] ?? "Not reviewed",
+          gone.event_date ? dayjs(gone.event_date).format("D MMM YYYY") : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "Removed from the queue";
+
     notification.open({
       key,
-      placement: "top",
+      placement: "bottomRight",
       duration: UNDO_SECONDS,
-      showProgress: true,
+      showProgress: false,
       pauseOnHover: false,
       closable: false,
-      icon: <DeleteOutlined style={{ color: "#ff4d4f" }} />,
-      message: label,
-      description: `You can undo this for ${UNDO_SECONDS} seconds.`,
-      btn: (
-        <Button
-          size="small"
-          onClick={() => {
+      className: "queue-undo",
+      style: {
+        width: 340,
+        padding: 0,
+        borderRadius: 14,
+        background: "transparent",
+        border: "1px solid rgba(128, 128, 128, 0.22)",
+        boxShadow: "0 12px 32px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.06)",
+      },
+      message: (
+        <UndoToastBody
+          title={title}
+          detail={detail}
+          seconds={UNDO_SECONDS}
+          onUndo={() => {
             window.clearTimeout(timer);
             pendingDeletes.current.delete(key);
             unhide();
             notification.destroy(key);
-            message.success(ids.length === 1 ? "Alarm restored" : `${ids.length} alarms restored`);
           }}
-        >
-          Undo
-        </Button>
+        />
       ),
     });
   };
@@ -892,8 +1030,13 @@ export function AlarmQueue() {
             menu={{
               style: { minWidth: 200 },
               items: [
-                { key: "correct", label: "Mark correct", icon: <CheckOutlined />, disabled: markingId !== null },
-                { key: "incorrect", label: "Mark incorrect", icon: <CloseOutlined />, danger: true, disabled: markingId !== null },
+                // Offer only the mark that would change something: a Correct alarm can only be marked incorrect, and vice versa.
+                ...(queueMarkFor(r).mark !== "correct"
+                  ? [{ key: "correct", label: "Mark correct", icon: <CheckOutlined />, disabled: markingId !== null }]
+                  : []),
+                ...(queueMarkFor(r).mark !== "incorrect"
+                  ? [{ key: "incorrect", label: "Mark incorrect", icon: <CloseOutlined />, danger: true, disabled: markingId !== null }]
+                  : []),
                 { type: "divider" },
                 { key: "review", label: "Review detection", icon: <EyeOutlined /> },
                 { key: "delete", label: "Delete from queue", danger: true, icon: <DeleteOutlined /> },
@@ -1067,9 +1210,20 @@ export function AlarmQueue() {
     >
       <Modal
         open={!!incorrectFor}
-        title={incorrectFor ? `Mark alarm ${incorrectFor.event_id} incorrect` : ""}
-        okText="Mark incorrect and open Label Studio"
-        okButtonProps={{ danger: true, disabled: !incorrectReason, icon: <EditOutlined /> }}
+        title={
+          incorrectFor ? (
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 600 }}>Mark alarm {incorrectFor.event_id} incorrect</div>
+              <div style={{ fontSize: 13, fontWeight: 400, color: "rgba(0,0,0,0.55)", marginTop: 4 }}>
+                What needs fixing? Label Studio opens in a new tab with this clip.
+              </div>
+            </div>
+          ) : (
+            ""
+          )
+        }
+        okText="Mark incorrect"
+        okButtonProps={{ danger: true, disabled: !incorrectReason, icon: <ExportOutlined /> }}
         cancelText="Cancel"
         onOk={confirmIncorrect}
         onCancel={() => {
@@ -1077,33 +1231,78 @@ export function AlarmQueue() {
           setIncorrectReason(null);
         }}
         destroyOnHidden
-        width={520}
+        width={540}
+        styles={{ body: { paddingTop: 8 } }}
       >
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
-          Label Studio opens in a new tab so you can fix the detection, then submit. What needs doing?
-        </Typography.Paragraph>
-        <Radio.Group
-          value={incorrectReason}
-          onChange={(e) => setIncorrectReason(e.target.value)}
-          style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}
-        >
-          {INCORRECT_OPTIONS.map((o) => (
-            <Radio.Button
-              key={o.value}
-              value={o.value}
-              style={{
-                height: "auto",
-                lineHeight: 1.4,
-                padding: "12px 16px",
-                borderRadius: 10,
-                borderInlineStartWidth: 1,
-              }}
-            >
-              <div style={{ fontWeight: 600 }}>{o.title}</div>
-              <div style={{ fontSize: 12, opacity: 0.65, whiteSpace: "normal" }}>{o.hint}</div>
-            </Radio.Button>
-          ))}
-        </Radio.Group>
+        <div role="radiogroup" aria-label="What needs fixing" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {INCORRECT_OPTIONS.map((o) => {
+            const on = incorrectReason === o.value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setIncorrectReason(o.value)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 14,
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "14px 16px",
+                  borderRadius: 12,
+                  cursor: "pointer",
+                  background: on ? o.tint : "#fff",
+                  border: `1.5px solid ${on ? o.accent : "#e5e5e5"}`,
+                  boxShadow: on ? `0 0 0 3px ${o.accent}22` : "none",
+                  transition: "border-color 0.15s, background 0.15s, box-shadow 0.15s",
+                  font: "inherit",
+                }}
+              >
+                <span
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 17,
+                    background: on ? o.accent : o.tint,
+                    color: on ? "#fff" : o.accent,
+                    transition: "background 0.15s, color 0.15s",
+                  }}
+                >
+                  {o.icon}
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontWeight: 600, color: "rgba(0,0,0,0.88)" }}>{o.title}</span>
+                  <span style={{ display: "block", fontSize: 13, color: "rgba(0,0,0,0.55)", marginTop: 2 }}>{o.hint}</span>
+                </span>
+                <span
+                  aria-hidden
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: "50%",
+                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    border: `1.5px solid ${on ? o.accent : "#d0d0d0"}`,
+                    background: on ? o.accent : "#fff",
+                    color: "#fff",
+                    fontSize: 11,
+                  }}
+                >
+                  {on ? <CheckOutlined /> : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </Modal>
 
       {bulkProgress && (
@@ -1378,6 +1577,9 @@ export function AlarmQueue() {
       <Card size="small" style={{ marginBottom: 28 }} styles={{ body: { padding: 0, position: "relative" } }}>
         <style>{`
           @keyframes queue-bar { 0% { left: -40%; } 100% { left: 100%; } }
+          @keyframes queue-undo-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+          .queue-undo .ant-notification-notice-message { margin: 0 !important; padding: 0 !important; }
+          .queue-undo.ant-notification-notice { padding: 0 !important; }
           /* Centre sortable headings exactly over their centred cells; the sort arrows sit at the right edge. */
           .queue-table th.ant-table-column-has-sorters { position: relative; }
           .queue-table th.ant-table-column-has-sorters .ant-table-column-sorters { justify-content: center; }
