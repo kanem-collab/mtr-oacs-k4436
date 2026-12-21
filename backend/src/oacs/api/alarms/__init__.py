@@ -1,0 +1,17 @@
+"""Alarm routes: the queue, the filter values, and one alarm. Mounted behind the sign-in check.
+
+Each sub-router is included with the prefix, because the queue's own path is empty
+(``GET /alarms``) and FastAPI needs a prefix or a path on every route it includes.
+"""
+
+from enum import Enum
+
+from fastapi import APIRouter
+
+from oacs.api.alarms import queue
+
+PREFIX = "/alarms"
+TAGS: list[str | Enum] = ["alarms"]
+
+router = APIRouter(tags=TAGS)
+router.include_router(queue.router, prefix=PREFIX)
