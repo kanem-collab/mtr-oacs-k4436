@@ -136,3 +136,7 @@ export async function importLabelTask(
     return { taskId: null, error: out.slice(0, 500) };
   }
 }
+
+export function readCorrectionsForEvent(_eventId: string): unknown[] {
+  return [];
+}
