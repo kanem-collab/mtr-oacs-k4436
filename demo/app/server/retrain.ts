@@ -161,7 +161,7 @@ function localFilesVideoUrl(repoRel: string): string {
   return `/data/local-files/?d=${d}`;
 }
 
-function videoUrlForLabelStudio(repoRel: string): string {
+export function videoUrlForLabelStudio(repoRel: string): string {
   const abs = path.resolve(REPO_ROOT, repoRel);
   const dataRoot = path.resolve(REPO_ROOT, "data");
   if (abs === dataRoot || abs.startsWith(dataRoot + path.sep)) {
