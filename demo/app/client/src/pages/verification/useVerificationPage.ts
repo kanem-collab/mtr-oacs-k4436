@@ -565,7 +565,7 @@ export function useVerificationPage() {
       if (nextId) navigate(`/verify/${nextId}`);
       else {
         message.success("No more unverified events 🎉");
-        navigate("/queue");
+        navigate("/alarm-queue");
       }
     } catch {
       message.error("Could not load next event");

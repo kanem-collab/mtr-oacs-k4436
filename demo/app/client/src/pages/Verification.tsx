@@ -30,7 +30,7 @@ export function Verification() {
       <PageContainer header={{ title: "Verification" }}>
         <Empty description="No event selected. Open one from the Alarm Queue." />
         <div style={{ textAlign: "center" }}>
-          <Button type="primary" onClick={() => v.navigate("/queue")}>
+          <Button type="primary" onClick={() => v.navigate("/alarm-queue")}>
             Go to Alarm Queue
           </Button>
         </div>
@@ -45,7 +45,7 @@ export function Verification() {
       header={{
         title: (
           <Space>
-            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => v.navigate("/queue")} />
+            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => v.navigate("/alarm-queue")} />
             <span>Event {event.event_id}</span>
           </Space>
         ),

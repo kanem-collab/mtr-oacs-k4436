@@ -767,7 +767,7 @@ export function Verification() {
         navigate(`/verify/${nextId}`);
       } else {
         message.success("No more unverified events 🎉");
-        navigate("/queue");
+        navigate("/alarm-queue");
       }
     } catch {
       message.error("Could not load next event");
@@ -1392,7 +1392,7 @@ export function Verification() {
       <PageContainer header={{ title: "Verification" }}>
         <Empty description="No event selected. Open one from the Alarm Queue." />
         <div style={{ textAlign: "center" }}>
-          <Button type="primary" onClick={() => navigate("/queue")}>
+          <Button type="primary" onClick={() => navigate("/alarm-queue")}>
             Go to Alarm Queue
           </Button>
         </div>
@@ -1722,7 +1722,7 @@ export function Verification() {
       header={{
         title: (
           <Space>
-            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate("/queue")} />
+            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate("/alarm-queue")} />
             <span>Event {event.event_id}</span>
             {event.verification_status === "verified" ? (
               <Badge status="success" text={event.reviewer ? `Verified by ${event.reviewer}` : "Verified"} />

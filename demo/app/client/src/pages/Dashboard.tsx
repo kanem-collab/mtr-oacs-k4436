@@ -134,7 +134,7 @@ export function Dashboard() {
                 selected clips.
               </Typography.Text>
               <Space wrap>
-                <Button type="primary" onClick={() => navigate("/queue")}>
+                <Button type="primary" onClick={() => navigate("/alarm-queue")}>
                   Open alarm queue
                 </Button>
                 <Button icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>

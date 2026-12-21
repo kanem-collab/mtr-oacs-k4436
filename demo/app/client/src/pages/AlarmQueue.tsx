@@ -493,27 +493,6 @@ export function AlarmQueue() {
           dash
         ),
     },
-    {
-      title: "Actions",
-      key: "actions",
-      width: 150,
-      align: "center",
-      fixed: "right",
-      render: (_, r) => (
-        <Tooltip title={r.event ? null : "No demo event for this alarm, so nothing to review yet"}>
-          <Button
-            size="small"
-            disabled={!r.event}
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(`/verify/${r.alarm.source_alarm_id}`);
-            }}
-          >
-            Review detection
-          </Button>
-        </Tooltip>
-      ),
-    },
   ];
 
   const selectedWithoutEvent = selectedRowKeys.length - selectedEventIds.length;
@@ -524,7 +503,7 @@ export function AlarmQueue() {
         title: "Alarm Queue",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Alarm Queue" }] },
       }}
-      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Use Review detection to open an alarm."
+      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Click an alarm to review it."
       extra={[
         <Space key="queue-actions" direction="vertical" align="end" size={6}>
           <div style={{ width: 280 }}>
@@ -821,8 +800,18 @@ export function AlarmQueue() {
           dataSource={rows}
           loading={loading}
           size="middle"
-          scroll={{ x: 1500 }}
+          scroll={{ x: 1350 }}
           pagination={false}
+          onRow={(r) => ({
+            // Open the alarm's review page; not from the selection checkbox, and only when the
+            // demo server has an event for it.
+            onClick: (e) => {
+              if (!r.event) return;
+              if ((e.target as HTMLElement).closest(".ant-table-selection-column")) return;
+              navigate(`/verify/${r.alarm.source_alarm_id}`);
+            },
+            style: { cursor: r.event ? "pointer" : "default" },
+          })}
           footer={() => (
             <Space style={{ width: "100%", justifyContent: "space-between" }}>
               <Typography.Text type="secondary">
