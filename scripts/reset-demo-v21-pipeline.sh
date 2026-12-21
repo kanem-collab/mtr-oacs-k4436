@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Clear v2.1 demo queue artifacts, re-bake overlays, re-detect, re-configure alarm queue (5 clips).
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 PYTHON="${ROOT}/.venv-yolo/bin/python"

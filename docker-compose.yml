@@ -19,7 +19,7 @@ include:
 services:
   web:
     build:
-      context: demo/app
+      context: frontend
     image: oacs-web:local
     ports:
       - "${OACS_BIND:-127.0.0.1}:${OACS_PORT:-8080}:80"

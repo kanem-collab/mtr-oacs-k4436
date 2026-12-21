@@ -52,10 +52,10 @@ fi
 
 echo "[deploy] backend: uv sync + migrations ..."
 (cd "$ROOT/backend" && uv sync && uv run alembic upgrade head)
-npm --prefix "$ROOT/demo/app/client" install
+npm --prefix "$ROOT/frontend" install
 
 echo "[deploy] OACS: API http://localhost:8000, UI http://localhost:5173 (hot reload)"
 (cd "$ROOT/backend" && exec uv run uvicorn oacs.main:create_app --factory --reload) &
 BACKEND_PID=$!
 trap 'kill "$BACKEND_PID" 2>/dev/null' EXIT
-npm --prefix "$ROOT/demo/app/client" run dev
+npm --prefix "$ROOT/frontend" run dev

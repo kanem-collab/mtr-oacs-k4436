@@ -1,32 +1,33 @@
-# OACS Demo — Overhead Line Alarm Classification System
+# OACS WebMMI — web client
 
-A demo web application for reviewing OPMS alarm media, capturing human verification
+The web client of the Overhead Line Alarm Classification System (OACS), for reviewing OPMS alarm media, capturing human verification
 labels and **temporal arc annotations**, and presenting dashboards for false-alarm
 reduction and model performance. Built to match the Kodifly Platform design language
 (Ant Design Pro shell, brand `#1677FF`, Plus Jakarta Sans).
 
-See [`../../docs/prd.mdc`](../../docs/prd.mdc) for the full product requirements.
+See [`../docs/prd.mdc`](../docs/prd.mdc) for the full product requirements.
 
 ## Architecture
 
 ```
-demo/app/
-  client/            Vite + React + TypeScript + Ant Design (Pro) + Recharts
-    src/
-      AppShell.tsx   ProLayout side-nav shell + routing
-      theme.ts       Mirrored @kodifly/design-tokens theme config
-      api.ts         Typed API client (every call goes to the backend, /api/v1)
-      pages/         Dashboard, AlarmQueue, Verification, ModelPerformance, Admin
-      components/    ArcTimeline (editor), StatCard
+frontend/            Vite + React + TypeScript + Ant Design (Pro) + Recharts
+  src/
+    AppShell.tsx     ProLayout side-nav shell + routing
+    theme.ts         Mirrored @kodifly/design-tokens theme config
+    api.ts           Typed API client (every call goes to the backend, /api/v1)
+    pages/           Dashboard, AlarmQueue, Verification, ModelPerformance, Admin
+    components/      ArcTimeline (editor), StatCard
   nginx/             nginx config for the Docker image (serves the build, forwards /api/v1)
-  scripts/           reset-demo-v21-pipeline.sh (uses the backend CLI: oacs demo ...)
+  Dockerfile         the built client served by nginx (built by the root docker-compose.yml)
+scripts/             (repo root) deploy-local.sh, reset-demo-v21-pipeline.sh, wait-batch-import.sh
 backend/             (repo root) FastAPI: the API, including the demo routes under /api/v1
   src/oacs/api/demo/        events, review, AI runs, admin, training, uploads, exports, media
   src/oacs/services/demo/   the event store over the JSONL files, AI workers, retraining, uploads
 ```
 
-The demo API used to be an Express server in `demo/app/server/`; it now runs in the backend
-with the same request and response shapes, under `/api/v1` and behind sign-in.
+The client used to live in `demo/app/client/`, next to an Express demo server in
+`demo/app/server/`. That API now runs in the backend with the same request and response shapes,
+under `/api/v1` and behind sign-in.
 
 Data lives outside the app under the repo's `data/` tree:
 
@@ -42,21 +43,21 @@ via the API, never duplicated.
 
 - Node.js 18+ (tested on Node 22), for the client
 - The backend: Python 3.13, [uv](https://docs.astral.sh/uv/), PostgreSQL and Redis — see
-  [`../../backend/README.md`](../../backend/README.md)
+  [`../backend/README.md`](../backend/README.md)
 - `ffmpeg` / `ffprobe` on the backend's PATH (browser-safe re-encodes and detection clips)
 
 ## Setup
 
 ```bash
 # build / refresh the event catalog from the raw OPMS tree
-python3 ../../ai/scripts/build_event_catalog.py
+python3 ../ai/scripts/build_event_catalog.py
 
 # backend: dependencies, migrations, a user
-cd ../../backend && cp -n .env.example .env && uv sync && uv run alembic upgrade head
+cd ../backend && cp -n .env.example .env && uv sync && uv run alembic upgrade head
 uv run oacs create-user --username admin --display-name "OACS Admin"
 
 # client
-cd ../demo/app && npm --prefix client install
+cd ../frontend && npm install
 ```
 
 ## Run (development)
@@ -64,17 +65,18 @@ cd ../demo/app && npm --prefix client install
 ```bash
 # terminal 1, in backend/: the API on http://localhost:8000
 uv run uvicorn oacs.main:create_app --factory --reload
-# terminal 2, in demo/app/: the web UI on http://localhost:5173
+# terminal 2, in frontend/: the web UI on http://localhost:5173
 npm run dev
 ```
 
 > Note: the dev server uses polling-based file watching because the host caps
-> `fs.inotify.max_user_instances`. This is configured in `client/vite.config.ts`.
+> `fs.inotify.max_user_instances`. This is configured in `vite.config.ts`.
 
-## Run (Docker)
+## Run (both at once)
 
-From the repo root, `docker compose up --build -d` runs the backend stack and the built client
-behind nginx on http://localhost:8080. See [`../README.md`](../README.md#docker).
+Both at once, from the repo root: `bash scripts/deploy-local.sh` (optional ML venvs and the
+catalog, then the backend and this dev server with hot reload; `HOT_RELOAD=0` starts the Docker
+stack instead). See [Docker](#docker) below for the built client behind nginx.
 
 ## Sign-in
 
@@ -104,8 +106,8 @@ uv run oacs demo clear-queue           # take every event out of the alarm queue
 uv run oacs demo validate-detections   # reset the queue, then check each sample's detections
 ```
 
-`npm run demo:sync-queue`, `demo:clear-queue`, `demo:validate-detections` and
-`demo:reset-and-queue` in `demo/app/` run the same.
+`bash scripts/reset-demo-v21-pipeline.sh` (from the repo root) clears the five demo samples'
+detections, re-bakes their overlays, detects them again and syncs the queue.
 
 ## Key API endpoints
 
@@ -148,3 +150,36 @@ clearly separated from human labels throughout the UI. TP/FP/FN/TN are computed
 5. Dashboard and Model Performance update from the saved labels.
 
 Keyboard: `Space` play/pause · `i` / `[` mark in · `o` / `]` mark out.
+
+## Docker
+
+From the repo root:
+
+```bash
+docker compose up --build -d                  # build + start in the background
+docker compose run --rm migrate               # once, and after new migrations
+docker compose exec api oacs create-user --username admin --display-name "OACS Admin"
+open http://localhost:8080                    # nginx: the UI, with /api/v1 forwarded to the backend
+docker compose logs -f api web                # follow logs
+docker compose down                           # stop (add -v to delete the database)
+```
+
+- The backend (API, Celery worker and beat, PostgreSQL, Redis) comes from `backend/docker-compose.yml`; `backend/docker-compose.demo-data.yml` mounts `./data` read-write and `./models`, `./ai`, `./datasets` read-only into the API container. Nothing is baked into the images.
+- The app needs `data/curated/catalog/events.jsonl` to list any alarms; it starts with an empty queue without it.
+- Ports are published on `127.0.0.1` only. `OACS_BIND=0.0.0.0` shares the web port on the LAN; `OACS_PORT` changes it (default 8080); `OACS_API_PORT`, `OACS_DB_PORT`, `OACS_REDIS_PORT` change the backend's.
+- Sign-in is required. The stack runs with `OACS_ENVIRONMENT=local`, so the session cookie works over plain HTTP; any other environment marks it `Secure` and needs HTTPS in front of nginx (or `OACS_SESSION_COOKIE_SECURE=false`, for testing only).
+- CPU only: spark dual-head and OHL workers need the GPU / Python model environments, which are not in the images yet.
+
+## Spark dual-head & alarm queue (operator notes)
+
+- **Alarm queue** shows all catalog events except those with `metadata.in_alarm_queue === false` (set by **Replace** import). To reset it to the five demo samples: **Admin** or `cd backend && uv run oacs demo sync-queue`. Use **Admin → Batch AI detection**, then **Import to alarm queue** to stage scores and narrow the demo sample (staging under `data/curated/catalog/alarm_queue_staging/`; live `spark_predictions.jsonl` updates on import).
+- **Single-event spark** — Alarm Queue or Verification **Run spark detection** calls `POST /api/v1/events/:id/run-spark-detection` and writes annotated JPGs under `data/curated/spark_frames/<event_id>/`.
+- **VLM** is **AI Validation** only (secondary); it does not set queue tier labels or draw spark boxes.
+- Spark worker env: same Python venv as OHL (`OACS_OHL_DETECT_PYTHON`, `OACS_SPARK_DETECT_PYTHON`, `OACS_SPARK_DUALHEAD_WEIGHTS` in `backend/.env` — see `backend/.env.example`).
+
+### Label Studio (incorrect detections)
+
+- Create/update the **MTR_demo** project:  
+  `.venv-labelstudio/bin/python ai/scripts/setup_labelstudio_mtr_demo_project.py`
+- In the WebMMI, **Verification** and **Alarm Queue** include a project dropdown (default **MTR_demo**). Choice is remembered in the browser.
+- Default **Label Studio** login (local): **oacs@local** / **oacs-local** (auto-created by `deploy-local.sh`). Label Studio settings (`OACS_LABEL_STUDIO_*`) are in `backend/.env`.
