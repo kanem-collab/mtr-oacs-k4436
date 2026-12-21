@@ -5,9 +5,6 @@ import cors from "cors";
 import express from "express";
 import multer from "multer";
 import {
-  AUTH_PASSWORD,
-  AUTH_USER,
-  OACS_MEDIA_TOKEN,
   DEMO_ALARM_QUEUE_EVENT_IDS,
   DEMO_UPLOADS_DIR,
   IMPORTER_SCRIPT,
@@ -78,33 +75,10 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
-const sessions = new Map<string, string>();
-
 void maybeRunScheduledRetrain(store.allViews());
 setInterval(() => {
   void maybeRunScheduledRetrain(store.allViews());
 }, 60 * 60 * 1000);
-
-app.post("/api/login", (req, res) => {
-  const { username, password } = req.body ?? {};
-  if (username !== AUTH_USER || password !== AUTH_PASSWORD) {
-    return res.status(401).json({ error: "incorrect username or password" });
-  }
-  const token = `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
-  sessions.set(token, String(username));
-  res.json({ token, username: String(username) });
-});
-
-app.use("/api", (req, res, next) => {
-  if (req.path === "/login" || req.path === "/health") return next();
-  const header = req.header("authorization") ?? "";
-  const queryToken = typeof req.query.token === "string" ? req.query.token : "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : queryToken;
-  if (req.path === "/media" && OACS_MEDIA_TOKEN && token === OACS_MEDIA_TOKEN) return next();
-  const username = token ? sessions.get(token) : undefined;
-  if (!username) return res.status(401).json({ error: "login required" });
-  next();
-});
 
 const DEFAULT_REVIEWER = "demo-user";
 const uploadTmpDir = path.join(DEMO_UPLOADS_DIR, "_tmp");

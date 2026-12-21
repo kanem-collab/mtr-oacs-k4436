@@ -57,8 +57,6 @@ export const RETRAIN_LAST_JOB_JSON = path.join(RETRAINING_DIR, "last-job.json");
 export const RETRAIN_LAST_JOB_LOG = path.join(RETRAINING_DIR, "last-job.log");
 export const RETRAIN_SPARK_SCRIPT = path.join(REPO_ROOT, "ai", "scripts", "retrain_spark_demo.py");
 
-export const AUTH_USER = process.env.OACS_USER ?? "oacs";
-export const AUTH_PASSWORD = process.env.OACS_PASSWORD ?? "oacs";
 export const LABEL_STUDIO_URL =
   process.env.LABEL_STUDIO_URL ?? "http://127.0.0.1:8081";
 export const LABEL_STUDIO_TOKEN = process.env.LABEL_STUDIO_API_TOKEN ?? "";

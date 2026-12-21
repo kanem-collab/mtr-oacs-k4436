@@ -74,6 +74,20 @@ npm run build:client     # outputs client/dist
 npm start                # Express serves the API + the built SPA on :8787
 ```
 
+## Sign-in
+
+Sign-in is the OACS backend's (FastAPI) session API: `POST /api/v1/auth/login`,
+`POST /api/v1/auth/logout` and `GET /api/v1/auth/me`, with an httpOnly `oacs_session` cookie
+scoped to `/api`. This server takes no part in it: the Vite dev server sends `/api/v1/*` to the
+backend (`OACS_BACKEND_URL`, default `http://127.0.0.1:8000`) and the rest of `/api` here.
+
+Run the backend first and create a user with `uv run oacs create-user` (see `backend/README.md`).
+
+The MMI counts down to `session.ends_at`, warns two minutes before the end, and returns to the
+sign-in page when the session ends. Only calls to the backend count as activity.
+
+The routes on this server are not protected by the session.
+
 ## Key API endpoints
 
 | Method | Path | Purpose |

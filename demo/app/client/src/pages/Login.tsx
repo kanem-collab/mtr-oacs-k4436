@@ -1,17 +1,39 @@
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
-import { App, Button, Card, Form, Input, Typography } from "antd";
-import { login, setToken } from "../api";
+import { Alert, Button, Card, Form, Input, Typography } from "antd";
+import { useState } from "react";
+import { ApiError, login, type Me } from "../api";
 
-export function LoginPage({ onSuccess }: { onSuccess: (username: string) => void }) {
-  const { message } = App.useApp();
+function signInError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      // The backend's own wording: one message for unknown user and wrong password,
+      // the lockout message names the wait, the disabled message says who to contact.
+      case "invalid_credentials":
+      case "account_locked":
+      case "account_disabled":
+        return err.message;
+    }
+    if (err.status >= 500) return "The sign-in service is not reachable. Try again in a moment.";
+    if (err.status === 401) return "Incorrect username or password";
+    if (err.status === 422) return "Enter a username and password.";
+    if (err.status === 429) return "Too many attempts. Wait a moment and try again.";
+  }
+  return "Sign-in failed. Check your connection and try again.";
+}
+
+export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const submit = async (values: { username: string; password: string }) => {
+    setSubmitting(true);
+    setError(null);
     try {
-      const res = await login(values.username, values.password);
-      setToken(res.token);
-      onSuccess(res.username);
-    } catch {
-      message.error("That username or password is not recognised.");
+      onSuccess(await login(values.username, values.password));
+    } catch (err) {
+      setError(signInError(err));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -33,21 +55,18 @@ export function LoginPage({ onSuccess }: { onSuccess: (username: string) => void
           </Typography.Title>
           <Typography.Text type="secondary">Sign in to the alarm review portal</Typography.Text>
         </div>
+        {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} /> : null}
         <Form layout="vertical" onFinish={submit} requiredMark={false}>
           <Form.Item name="username" rules={[{ required: true, message: "Enter your username" }]}>
-            <Input prefix={<UserOutlined />} placeholder="Username" autoFocus />
+            <Input prefix={<UserOutlined />} placeholder="Username" autoComplete="username" autoFocus />
           </Form.Item>
           <Form.Item name="password" rules={[{ required: true, message: "Enter your password" }]}>
-            <Input.Password prefix={<LockOutlined />} placeholder="Password" />
+            <Input.Password prefix={<LockOutlined />} placeholder="Password" autoComplete="current-password" />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block>
+          <Button type="primary" htmlType="submit" block loading={submitting}>
             Sign in
           </Button>
         </Form>
-        <Typography.Paragraph type="secondary" style={{ margin: "16px 0 0", fontSize: 12 }}>
-          This local portal signs in as <Typography.Text code>oacs</Typography.Text> /{" "}
-          <Typography.Text code>oacs</Typography.Text>.
-        </Typography.Paragraph>
       </Card>
     </div>
   );
