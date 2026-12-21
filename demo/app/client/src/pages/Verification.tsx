@@ -205,6 +205,7 @@ export function Verification() {
           selected={v.selected}
           setSelectedId={v.setSelectedId}
           lsJobs={v.lsJobs}
+          detections={v.detections}
           taskUrl={v.taskUrl}
           setStaged={v.setStaged}
           setDetections={v.setDetections}
@@ -220,6 +221,7 @@ export function Verification() {
           revertIncorrect={v.revertIncorrect}
           restageSaved={v.restageSaved}
           deleteSaved={v.deleteSaved}
+          saveStagedBar={v.saveStagedBar}
           commentText={v.commentText}
           setCommentText={v.setCommentText}
           handleComment={v.handleComment}

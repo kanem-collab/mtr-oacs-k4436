@@ -8,8 +8,10 @@ import {
   fetchQueueNeighbors,
   runEventSparkDetection,
   runEventVlm,
+  saveSegments,
   submitVerdict,
   verdictSuccessMessage,
+  type ArcSegment,
   type EventView,
 } from "../../api";
 import { formatQueueAiLabel, modelArcText, sparkDetectionFor } from "../../constants";
@@ -684,6 +686,40 @@ export function useVerificationPage() {
     message.info("Bar removed from view only (not persisted).");
   };
 
+  /** Save a staged bar as a real segment on the alarm. The server replaces the whole list, so the existing ones are sent too. */
+  const saveStagedBar = async (d: Det) => {
+    if (!event) return;
+    setSaving(true);
+    try {
+      const startMs = Math.round(videoMsFromTimeline(d.side, d.start));
+      const endMs = Math.round(videoMsFromTimeline(d.side, d.end));
+      const start_ms = Math.min(startMs, endMs);
+      const end_ms = Math.max(startMs, endMs, start_ms + 40);
+      const seg: ArcSegment = {
+        event_id: event.event_id,
+        segment_id: `seg-${Date.now()}`,
+        view: uiToApi(d.side),
+        start_ms,
+        end_ms,
+        duration_ms: end_ms - start_ms,
+        reviewer: reviewer || "oacs",
+        reviewed_at: new Date().toISOString(),
+        // Segments have no class field, so the class the reviewer picked is kept as a note.
+        note: cls(d.classId).name,
+      };
+      const updated = await saveSegments(event.event_id, [...event.arc_segments, seg], reviewer || "oacs");
+      setEvent(updated);
+      setDetections(mapEventToDetections(updated, mediaStartOffsetRef.current));
+      setStaged((prev) => prev.filter((x) => x.id !== d.id));
+      setSelectedId(null);
+      message.success("Bar saved");
+    } catch {
+      message.error("Could not save that bar");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const runVlm = async () => {
     if (!event) return;
     setAnalyzing(true);
@@ -829,6 +865,7 @@ export function useVerificationPage() {
     revertIncorrect,
     restageSaved,
     deleteSaved,
+    saveStagedBar,
     runVlm,
     runSparkDetection,
     handleComment,
