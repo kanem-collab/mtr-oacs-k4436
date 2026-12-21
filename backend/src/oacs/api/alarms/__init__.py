@@ -8,10 +8,12 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.alarms import queue
+from oacs.api.alarms import filters, queue
 
 PREFIX = "/alarms"
 TAGS: list[str | Enum] = ["alarms"]
 
 router = APIRouter(tags=TAGS)
 router.include_router(queue.router, prefix=PREFIX)
+# Before the detail route, so "filters" is not read as an alarm ID.
+router.include_router(filters.router, prefix=PREFIX)

@@ -6,13 +6,14 @@ import json
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 
-from sqlalchemy import Select, select, tuple_
+from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from oacs.core.errors import AppError
-from oacs.models.alarms import Alarm
+from oacs.models.alarms import Alarm, Line, Train
 
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
@@ -118,3 +119,46 @@ async def list_alarms(
         return rows, None
     page = rows[:limit]
     return page, Cursor(page[-1].occurred_at, page[-1].id).encode()
+
+
+@dataclass(frozen=True)
+class FilterValues:
+    lines: list[tuple[str, str, list[str]]]  # (code, name, train numbers)
+    tracks: list[str]
+    fault_types: list[str]
+    fault_sections: list[str]
+    grades: list[str]
+    context_labels: list[str]
+    earliest: datetime | None
+    latest: datetime | None
+
+
+async def filter_values(session: AsyncSession) -> FilterValues:
+    """The values each filter can take: every line and train, and the distinct values in use."""
+
+    async def distinct(column: Any) -> list[str]:
+        query = select(column).where(column.is_not(None)).distinct().order_by(column)
+        return list((await session.execute(query)).scalars())
+
+    trains: dict[str, list[str]] = {}
+    for line_code, train_no in await session.execute(
+        select(Train.line_code, Train.opms_train_no).order_by(Train.opms_train_no)
+    ):
+        trains.setdefault(line_code, []).append(train_no)
+    lines = [
+        (code, name, trains.get(code, []))
+        for code, name in await session.execute(select(Line.code, Line.name).order_by(Line.code))
+    ]
+    earliest, latest = (
+        await session.execute(select(func.min(Alarm.occurred_at), func.max(Alarm.occurred_at)))
+    ).one()
+    return FilterValues(
+        lines=lines,
+        tracks=await distinct(Alarm.track),
+        fault_types=await distinct(Alarm.fault_type),
+        fault_sections=await distinct(Alarm.fault_section),
+        grades=await distinct(Alarm.grade),
+        context_labels=await distinct(Alarm.context_label),
+        earliest=earliest,
+        latest=latest,
+    )

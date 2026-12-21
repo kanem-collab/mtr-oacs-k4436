@@ -113,3 +113,35 @@ async def test_bad_requests(
     response = await api.get("/api/v1/alarms", params=params)
     assert response.status_code == status
     assert response.json()["error"]["code"] == code
+
+
+# ---------------------------------------------------------------- GET /alarms/filters
+
+
+async def test_filters_endpoint(api: AsyncClient) -> None:
+    response = await api.get("/api/v1/alarms/filters")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["lines"] == [
+        {"code": "tcl", "name": "Tung Chung Line", "trains": ["T16"]},
+        {"code": "tml", "name": "Tuen Ma Line", "trains": ["T27"]},
+    ]
+    assert body["tracks"] == ["DN", "UP"]
+    assert body["grades"] == ["1", "2"]
+    assert body["fault_types"] == ["Arcing", "Hard spot"]
+    assert body["fault_sections"] == ["Siu Hong - Tin Shui Wai", "Tuen Mun - Siu Hong"]
+    assert body["context_labels"] == ["Neutral Section", "Overlap"]
+    assert body["verification_statuses"][0] == "unverified"
+    assert body["earliest"].startswith("2026-12-01T02:00")
+    assert body["latest"].startswith("2026-12-01T07:00")
+
+
+async def test_filters_endpoint_needs_a_session(db_client: AsyncClient) -> None:
+    assert (await db_client.get("/api/v1/alarms/filters")).status_code == 401
+
+
+async def test_filters_with_no_alarms(db_client: AsyncClient, database_url: str) -> None:
+    await sign_in(db_client, database_url)
+    body = (await db_client.get("/api/v1/alarms/filters")).json()
+    assert body["lines"] == [] and body["tracks"] == []
+    assert body["earliest"] is None and body["latest"] is None
