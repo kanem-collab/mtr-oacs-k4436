@@ -46,6 +46,7 @@ import {
   writeRetrainSchedule,
 } from "./retrain.js";
 import { buildModelPerformance, buildStats } from "./analytics.js";
+import { getHeldOutMetrics, getLiveMetrics } from "./modelPerformanceTiers.js";
 import { equipment } from "./equipment.js";
 import { spark } from "./spark.js";
 import { generateExport, persistExport, type ExportName } from "./exports.js";
@@ -395,6 +396,14 @@ app.post("/api/events/:id/comments", async (req, res) => {
 
 app.get("/api/stats", (_req, res) => {
   res.json(buildStats(store.allViews()));
+});
+
+app.get("/api/model-performance/held-out", (_req, res) => {
+  res.json(getHeldOutMetrics());
+});
+
+app.get("/api/model-performance/live", (_req, res) => {
+  res.json(getLiveMetrics());
 });
 
 app.get("/api/model-performance", (_req, res) => {

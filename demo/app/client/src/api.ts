@@ -502,6 +502,41 @@ export interface ModelPerformance {
   has_ground_truth: boolean;
 }
 
+export type MetricGroup = "spark" | "no_spark" | "equipment";
+
+export interface ClassMetric {
+  group: MetricGroup;
+  name: string;
+  precision: number;
+  recall: number;
+  f1: number;
+  train_images: number;
+}
+
+export interface RightWrong {
+  group: MetricGroup;
+  right: number;
+  wrong: number;
+}
+
+export interface HeldOutMetrics {
+  is_sample: boolean;
+  preliminary: boolean;
+  model: string;
+  dataset_note: string;
+  overall: { spark_f1: number; spark_map50: number; ohl_f1: number; ohl_map50: number };
+  per_class: ClassMetric[];
+  right_wrong: RightWrong[];
+  target_images_per_class: number;
+}
+
+export interface LiveMetrics {
+  is_sample: boolean;
+  reviewed_detections: number;
+  right_wrong: RightWrong[];
+  incorrect_reasons: Array<{ reason: string; count: number }>;
+}
+
 const BASE = "/api";
 const TOKEN_KEY = "oacs.token";
 
@@ -578,6 +613,8 @@ export const fetchEvent = (id: string) =>
 
 export const fetchStats = () => jsonFetch<Stats>(`${BASE}/stats`);
 
+export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${BASE}/model-performance/held-out`);
+export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${BASE}/model-performance/live`);
 export const fetchModelPerformance = () =>
   jsonFetch<ModelPerformance>(`${BASE}/model-performance`);
 
