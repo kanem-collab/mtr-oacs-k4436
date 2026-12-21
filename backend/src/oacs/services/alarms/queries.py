@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from oacs.core.errors import AppError, NotFoundError
-from oacs.models.alarms import Alarm, Line, Train
+from oacs.models.alarms import Alarm, Line, MediaFile, Train
 
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
@@ -178,3 +178,14 @@ async def get_alarm(session: AsyncSession, alarm_id: uuid.UUID) -> Alarm:
     if alarm is None:
         raise AlarmNotFoundError("Alarm not found")
     return alarm
+
+
+class MediaFileNotFoundError(NotFoundError):
+    code = "media_not_found"
+
+
+async def get_media_file(session: AsyncSession, media_id: uuid.UUID) -> MediaFile:
+    media = await session.get(MediaFile, media_id)
+    if media is None:
+        raise MediaFileNotFoundError("Media file not found")
+    return media
