@@ -3,6 +3,8 @@
 Run with ``uvicorn oacs.main:create_app --factory`` so importing this module has no side effects.
 """
 
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -20,9 +22,12 @@ from oacs.core.realtime import ConnectionManager, PostgresEventListener
 from oacs.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from oacs.core.storage import create_storage
 from oacs.services.demo.ai_jobs import DemoAi
+from oacs.services.demo.holding import Holding
 from oacs.services.demo.media import BrowserSafeMedia
 from oacs.services.demo.paths import DemoPaths
+from oacs.services.demo.retrain_jobs import Retraining
 from oacs.services.demo.store import DemoStore
+from oacs.services.demo.uploads import Uploads
 from oacs.settings import Settings, get_settings
 
 
@@ -44,9 +49,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         listener = PostgresEventListener(settings.libpq_dsn, app.state.ws_manager)
         if settings.realtime_enabled:
             listener.start()
+        scheduler = (
+            asyncio.create_task(
+                app.state.demo_retraining.run_scheduler(app.state.demo_store.all_views)
+            )
+            if settings.retrain_scheduler_enabled
+            else None
+        )
         try:
             yield
         finally:
+            if scheduler is not None:
+                scheduler.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await scheduler
+            await app.state.demo_retraining.shutdown()
             await app.state.demo_ai.shutdown()
             await listener.stop()
             await app.state.redis.aclose()
@@ -69,6 +86,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.demo_media = BrowserSafeMedia(demo_paths)
     # AI workers and background jobs: started on first use, stopped at shutdown.
     app.state.demo_ai = DemoAi(demo_paths, app.state.demo_store)
+    app.state.demo_retraining = Retraining(demo_paths, app.state.demo_store)
+    app.state.demo_holding = Holding(demo_paths)
+    app.state.demo_uploads = Uploads(demo_paths)
 
     if settings.cors_origins:
         app.add_middleware(

@@ -10,7 +10,7 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.demo import admin, ai, events, exports, insights, media, review
+from oacs.api.demo import admin, ai, events, exports, insights, media, review, training, uploads
 
 TAGS: list[str | Enum] = ["demo"]
 
@@ -21,6 +21,8 @@ router.include_router(insights.router)
 router.include_router(exports.router)
 router.include_router(ai.router)
 router.include_router(admin.router)
+router.include_router(training.router)
+router.include_router(uploads.router)
 
 media_router = APIRouter(tags=TAGS)
 media_router.include_router(media.router)

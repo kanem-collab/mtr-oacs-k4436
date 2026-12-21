@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     spark_dualhead_weights: Path | None = (
         None  # <repo>/ai/models/spark-dualhead-yolo/v2.1/dualhead.pt
     )
+    # Check the retrain schedule at startup and hourly. None: on, except in the test environment.
+    demo_retrain_scheduler: bool | None = None
 
     # Housekeeping: ended sessions are deleted after this many days. The sign-in log
     # (auth_events) is kept for 180 days [PS §5.3.3], fixed in the database.
@@ -119,6 +121,12 @@ class Settings(BaseSettings):
     @property
     def login_lockout(self) -> timedelta:
         return timedelta(minutes=self.login_lockout_minutes)
+
+    @property
+    def retrain_scheduler_enabled(self) -> bool:
+        if self.demo_retrain_scheduler is not None:
+            return self.demo_retrain_scheduler
+        return self.environment is not Environment.TEST
 
     @property
     def cookie_secure(self) -> bool:

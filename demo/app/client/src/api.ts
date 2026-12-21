@@ -537,8 +537,6 @@ export interface LiveMetrics {
   incorrect_reasons: Array<{ reason: string; count: number }>;
 }
 
-const BASE = "/api";
-
 /**
  * The OACS FastAPI backend, which the browser calls directly (there is no dev proxy for it).
  * It must be on the same site as the page (both `localhost`, not one `127.0.0.1`), or the
@@ -549,10 +547,10 @@ export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://loca
   /\/$/,
   "",
 );
-/** Routes served by the OACS backend, which owns the session. The rest are the demo server's. */
+/** Routes served by the OACS backend, which owns the session (every API call now). */
 const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
 const AUTH = `${BACKEND}auth`;
-/** Demo routes already moved from the demo server to the backend (same paths under /api/v1). */
+/** The demo routes, moved from the demo server to the backend (same paths under /api/v1). */
 const DEMO = `${BACKEND_ORIGIN}/api/v1`;
 
 /** A failed API call. `code` is the backend's error code when it sent one. */
@@ -585,8 +583,7 @@ async function toApiError(res: Response): Promise<ApiError> {
  * Every API call goes through here. The session cookie is httpOnly and sent by the browser;
  * the backend is another origin, so its calls need credentials "include".
  * From the backend, a 401 means the session has ended (the shell returns to the sign-in page),
- * and any other answer means it saw activity, which pushes back its idle time-out. Calls to the
- * demo server do not touch the session.
+ * and any other answer means it saw activity, which pushes back its idle time-out.
  */
 async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
   const isBackend = url.startsWith(BACKEND);
@@ -873,7 +870,7 @@ export const fetchEquipmentDetectionStatus = () =>
 export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
   const form = new FormData();
   for (const file of files) form.append("media", file);
-  const res = await apiFetch(`${BASE}/uploads/demo-media`, {
+  const res = await apiFetch(`${DEMO}/uploads/demo-media`, {
     method: "POST",
     body: form,
   });
@@ -908,45 +905,45 @@ export const importAlarmQueueStaging = (batchId: string, mode: "merge" | "replac
   );
 
 export const fetchRetrainStatus = () =>
-  jsonFetch<RetrainStatus>(`${BASE}/admin/retrain-status`);
+  jsonFetch<RetrainStatus>(`${DEMO}/admin/retrain-status`);
 
 export const updateRetrainSchedule = (schedule: Partial<RetrainSchedule>) =>
-  jsonFetch<RetrainStatus>(`${BASE}/admin/retrain-schedule`, {
+  jsonFetch<RetrainStatus>(`${DEMO}/admin/retrain-schedule`, {
     method: "PUT",
     body: JSON.stringify(schedule),
   });
 
-export const fetchHolding = () => jsonFetch<HoldingState>(`${BASE}/admin/holding`);
+export const fetchHolding = () => jsonFetch<HoldingState>(`${DEMO}/admin/holding`);
 
 export const scanHolding = () =>
-  jsonFetch<HoldingState & { added: number }>(`${BASE}/admin/holding/scan`, { method: "POST" });
+  jsonFetch<HoldingState & { added: number }>(`${DEMO}/admin/holding/scan`, { method: "POST" });
 
 export const setHoldingThreshold = (threshold: number) =>
-  jsonFetch<HoldingState>(`${BASE}/admin/holding/threshold`, {
+  jsonFetch<HoldingState>(`${DEMO}/admin/holding/threshold`, {
     method: "PUT",
     body: JSON.stringify({ threshold }),
   });
 
 export const releaseHoldingGroup = (group: string) =>
-  jsonFetch<HoldingState & { released: number }>(`${BASE}/admin/holding/release`, {
+  jsonFetch<HoldingState & { released: number }>(`${DEMO}/admin/holding/release`, {
     method: "POST",
     body: JSON.stringify({ group }),
   });
 
 export const discardHoldingItem = (eventId: string) =>
-  jsonFetch<HoldingState>(`${BASE}/admin/holding/${encodeURIComponent(eventId)}`, {
+  jsonFetch<HoldingState>(`${DEMO}/admin/holding/${encodeURIComponent(eventId)}`, {
     method: "DELETE",
   });
 
 export const runRetrainNow = (options?: { smoke?: boolean; classes?: string[] }) =>
-  jsonFetch<{ ok: boolean; started: boolean }>(`${BASE}/admin/retrain-now`, {
+  jsonFetch<{ ok: boolean; started: boolean }>(`${DEMO}/admin/retrain-now`, {
     method: "POST",
     body: JSON.stringify(options ?? {}),
   });
 
 export const importDemoMedia = (payload: UploadImportRequest) =>
   jsonFetch<{ ok: boolean; imported: number; event_ids: string[] }>(
-    `${BASE}/uploads/demo-media/import`,
+    `${DEMO}/uploads/demo-media/import`,
     { method: "POST", body: JSON.stringify(payload) },
   );
 

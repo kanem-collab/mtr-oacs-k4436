@@ -112,7 +112,7 @@ class DemoPaths:
 
     @property
     def retrain_batch_jsonl(self) -> str:
-        return os.path.join(self.curated_dir, "retraining", "next-batch.jsonl")
+        return os.path.join(self.retraining_dir, "next-batch.jsonl")
 
     @property
     def model_performance_dir(self) -> str:
@@ -129,6 +129,18 @@ class DemoPaths:
     @property
     def alarm_queue_staging_dir(self) -> str:
         return os.path.join(self.catalog_dir, "alarm_queue_staging")
+
+    @property
+    def retraining_dir(self) -> str:
+        return os.path.join(self.curated_dir, "retraining")
+
+    @property
+    def retrain_script(self) -> str:
+        return self.repo("ai", "scripts", "retrain_spark_demo.py")
+
+    @property
+    def demo_uploads_dir(self) -> str:
+        return self.repo("data", "raw", "demo_uploads")
 
     @property
     def importer_script(self) -> str:
