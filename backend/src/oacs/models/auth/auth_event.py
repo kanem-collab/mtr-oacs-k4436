@@ -17,8 +17,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import INET, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from oacs.core.db import Base
-from oacs.models.auth._common import USER_AGENT_MAX, IPAddress, sql_in
+from oacs.core.db import Base, sql_in
+from oacs.models.auth._common import USER_AGENT_MAX, IPAddress
 
 EVENT_TYPES = (
     "login_succeeded",
