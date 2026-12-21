@@ -274,7 +274,71 @@ export interface LabelState {
   } | null;
 }
 
+export type TrackDirection = "up" | "down";
+
+export type AlarmGrade = "critical" | "serious" | "general" | "normal";
+
+/** One alarm row from the OPMS export (datasets/Labels_*.csv). */
+export interface OpmsAlarm {
+  fault_id: string;
+  /** "YYYY-MM-DD HH:mm:ss.SSS", local time as OPMS records it. */
+  datetime: string;
+  date: string;
+  month: string;
+  line: string | null;
+  car_id: string | null;
+  /** Faulty equipment (faultItem), e.g. PT1. */
+  fault_item: string | null;
+  /** Fault item (faultType) as OPMS names it, e.g. 燃弧时长 (arc duration). */
+  fault_type: string | null;
+  unit: string | null;
+  /** Arc duration (FaultValue, ms). */
+  arc_ms: number | null;
+  grade: AlarmGrade | null;
+  grade_raw: string | null;
+  track_raw: string | null;
+  track_direction: TrackDirection | null;
+  /** Station the alarm happened after, as OPMS names it (null if unknown). */
+  station: string | null;
+  next_station: string | null;
+  /** Section name when the fault section is not station-to-station (e.g. HTD_E1-E6). */
+  section: string | null;
+  chainage_km: number | null;
+  distance_from_station_km: number | null;
+  speed_kmh: number | null;
+}
+
+/** Where an alarm happened, shown in the queue and on the verification page. */
+export interface AlarmLocation {
+  /** "opms": matched to the OPMS export; "catalog": read from the catalog metadata. */
+  source: "opms" | "catalog";
+  fault_id: string | null;
+  /** OPMS line code (erl, tml2, tcl2...) and its name. */
+  line: string | null;
+  line_name: string | null;
+  /** Train number (carId). */
+  train: string | null;
+  fault_item: string | null;
+  fault_type: string | null;
+  fault_type_name: string | null;
+  fault_value: number | null;
+  unit: string | null;
+  station: string | null;
+  station_label: string | null;
+  next_station: string | null;
+  next_station_label: string | null;
+  section: string | null;
+  chainage_km: number | null;
+  distance_from_station_km: number | null;
+  track_direction: TrackDirection | null;
+  track_raw: string | null;
+  speed_kmh: number | null;
+  grade: AlarmGrade | null;
+  arc_ms: number | null;
+}
+
 export interface EventView extends CatalogRecord {
+  location: AlarmLocation | null;
   model_prediction: ModelPrediction;
   spark_detection: SparkDetectionResult;
   equipment_detection: EquipmentDetectionResult;

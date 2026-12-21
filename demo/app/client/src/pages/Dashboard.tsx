@@ -7,10 +7,11 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { Button, Card, Col, Row, Space, Typography } from "antd";
+import { Button, Card, Col, List, Progress, Row, Space, Typography } from "antd";
+import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { fetchStats, type Stats } from "../api";
+import { fetchStationTrend, fetchStats, type Stats, type StationTrend } from "../api";
 import { UploadDemoMediaModal } from "../components/UploadDemoMediaModal";
 import { StatCard } from "../components/StatCard";
 
@@ -18,6 +19,7 @@ export function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [trend, setTrend] = useState<StationTrend | null>(null);
   const navigate = useNavigate();
 
   const loadStats = () => {
@@ -29,6 +31,9 @@ export function Dashboard() {
 
   useEffect(() => {
     loadStats();
+    fetchStationTrend()
+      .then(setTrend)
+      .catch(() => setTrend(null));
   }, []);
 
   const verifiedPct = stats
@@ -119,6 +124,51 @@ export function Dashboard() {
             loading={loading}
             icon={<DatabaseOutlined />}
           />
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24}>
+          <Card
+            title={
+              trend
+                ? `Alarms by station — ${dayjs(`${trend.month}-01`).format("MMMM YYYY")}`
+                : "Alarms by station"
+            }
+            extra={
+              <Button type="link" onClick={() => navigate("/reports")}>
+                Open report
+              </Button>
+            }
+            loading={!trend}
+          >
+            {trend && (
+              <List
+                size="small"
+                split={false}
+                dataSource={trend.stations.slice(0, 5)}
+                locale={{ emptyText: "No alarms this month" }}
+                renderItem={(s) => (
+                  <List.Item style={{ paddingInline: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, width: "100%" }}>
+                      <Typography.Text style={{ width: 200, flexShrink: 0 }} ellipsis>
+                        {s.station_label}
+                      </Typography.Text>
+                      <Progress
+                        percent={s.share_pct}
+                        showInfo={false}
+                        size="small"
+                        style={{ flex: 1, margin: 0 }}
+                      />
+                      <Typography.Text strong style={{ width: 70, textAlign: "right" }}>
+                        {s.total.toLocaleString()}
+                      </Typography.Text>
+                    </div>
+                  </List.Item>
+                )}
+              />
+            )}
+          </Card>
         </Col>
       </Row>
 

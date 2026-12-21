@@ -1,12 +1,13 @@
 import {
-  EllipsisOutlined,
-  LayoutOutlined,
-  MoonOutlined,
-  SunOutlined,
+  BarChartOutlined,
   DashboardOutlined,
+  EllipsisOutlined,
   ExperimentOutlined,
+  LayoutOutlined,
   LogoutOutlined,
+  MoonOutlined,
   SettingOutlined,
+  SunOutlined,
   UnorderedListOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -22,6 +23,7 @@ import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
+import { ReportsPage } from "./pages/Reports";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
@@ -31,6 +33,7 @@ const menuRoute = {
   routes: [
     { path: "/dashboard", name: "Dashboard", icon: <DashboardOutlined /> },
     { path: "/queue", name: "Alarm Queue", icon: <UnorderedListOutlined /> },
+    { path: "/reports", name: "Reports", icon: <BarChartOutlined /> },
     { path: "/performance", name: "Model Performance", icon: <ExperimentOutlined /> },
     { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
   ],
@@ -449,6 +452,7 @@ export function AppShell() {
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
+          <Route path="/reports" element={<ReportsPage />} />
           <Route path="/performance" element={<ModelPerformancePage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
