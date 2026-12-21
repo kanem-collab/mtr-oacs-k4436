@@ -18,6 +18,7 @@ from oacs.core.errors import register_error_handlers
 from oacs.core.logging import configure_logging
 from oacs.core.realtime import ConnectionManager, PostgresEventListener
 from oacs.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
+from oacs.core.storage import create_storage
 from oacs.settings import Settings, get_settings
 
 
@@ -30,6 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_engine(settings)
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
+        app.state.storage = create_storage(settings.media_root)
 
         # Used by the readiness check; Celery keeps its own broker connection.
         app.state.redis = redis.from_url(settings.redis_url.get_secret_value())

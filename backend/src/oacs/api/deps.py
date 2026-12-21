@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.core.db import session_scope
+from oacs.core.storage import Storage
 from oacs.services.auth.client import ClientInfo
 from oacs.services.auth.sessions import AuthContext, authenticate_token
 from oacs.settings import Settings
@@ -27,6 +28,14 @@ def get_app_settings(request: Request) -> Settings:
 
 
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.storage
+    return storage
+
+
+MediaStorage = Annotated[Storage, Depends(get_storage)]
 
 
 def get_client(request: Request) -> ClientInfo:

@@ -3,6 +3,7 @@
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -53,6 +54,10 @@ class Settings(BaseSettings):
     # Lockout after repeated failed sign-ins [architecture §4.2].
     login_max_failed_attempts: int = Field(default=5, ge=1)
     login_lockout_minutes: int = Field(default=15, ge=1)
+
+    # Video and images. Keys in media_files are paths relative to this folder. Relative to the
+    # working directory: the default suits running from backend/ with the repo's data/ folder.
+    media_root: Path = Path("../data")
 
     # Housekeeping: ended sessions are deleted after this many days. The sign-in log
     # (auth_events) is kept for 180 days [PS §5.3.3], fixed in the database.
