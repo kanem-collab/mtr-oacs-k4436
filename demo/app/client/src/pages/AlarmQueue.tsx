@@ -1083,6 +1083,26 @@ export function AlarmQueue() {
       content="Watch both clips, then mark each alarm Correct or Incorrect. A flash away from the pantograph–wire contact point is a false alarm."
       extra={[
         <Space key="queue-actions" size={8} align="center" style={{ whiteSpace: "nowrap" }}>
+          {selectedRowKeys.length > 0 && (
+            <Popconfirm
+              title="Delete selected events?"
+              description={`Remove ${selectedRowKeys.length} selected event(s) and their saved labels/detections.`}
+              okText="Delete"
+              okButtonProps={{ danger: true }}
+              placement="bottomRight"
+              disabled={!!bulkRunning}
+              onConfirm={() => scheduleDelete(selectedEventIds)}
+            >
+              <Tooltip title={`Delete ${selectedRowKeys.length} selected`}>
+                <Button
+                  danger
+                  aria-label={`Delete ${selectedRowKeys.length} selected alarms`}
+                  icon={<DeleteOutlined />}
+                  disabled={!!bulkRunning}
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
           <LabelStudioProjectSelect
             inline
             size="middle"
@@ -1169,27 +1189,6 @@ export function AlarmQueue() {
                     Save
                   </Button>
                 </Space.Compact>
-
-                <Divider style={{ margin: "16px 0" }} />
-
-                <Popconfirm
-                  title="Delete selected events?"
-                  description={`Remove ${selectedRowKeys.length} selected event(s) and their saved labels/detections.`}
-                  okText="Delete"
-                  okButtonProps={{ danger: true }}
-                  disabled={!selectedRowKeys.length || !!bulkRunning}
-                  onConfirm={() => scheduleDelete(selectedEventIds)}
-                >
-                  <Button
-                    block
-                    danger
-                    icon={<DeleteOutlined />}
-                    disabled={!selectedRowKeys.length || !!bulkRunning}
-                    loading={bulkRunning === "delete"}
-                  >
-                    Delete selected
-                  </Button>
-                </Popconfirm>
               </div>
             }
           >
