@@ -75,6 +75,21 @@ class Settings(BaseSettings):
     # token instead of a session. Empty: GET /api/v1/media needs a session.
     label_studio_media_base: str = ""
     media_token: SecretStr = SecretStr("")
+    # The AI workers the demo routes run (defaults: the venvs and weights under the repo root,
+    # as the Node demo server used). The spark detector shares the OHL detector's Python unless
+    # set.
+    arc_vlm_python: Path | None = None  # <repo>/.venv-arc-vlm/bin/python
+    ohl_detect_python: Path | None = None  # <repo>/.venv-yolo/bin/python
+    spark_detect_python: Path | None = None
+    ohl_section_insulator_weights: Path | None = (
+        None  # <repo>/models/yolo-section-insulator/best.pt
+    )
+    ohl_neutral_section_weights: Path | None = (
+        None  # <repo>/models/yolo-neutral-section-crop/best.pt
+    )
+    spark_dualhead_weights: Path | None = (
+        None  # <repo>/ai/models/spark-dualhead-yolo/v2.1/dualhead.pt
+    )
 
     # Housekeeping: ended sessions are deleted after this many days. The sign-in log
     # (auth_events) is kept for 180 days [PS §5.3.3], fixed in the database.

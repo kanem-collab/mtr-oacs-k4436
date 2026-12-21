@@ -835,40 +835,40 @@ export const fetchActivity = () =>
   );
 
 export const rescan = () =>
-  jsonFetch<{ ok: boolean; output: string; events: number }>(`${BASE}/admin/rescan`, {
+  jsonFetch<{ ok: boolean; output: string; events: number }>(`${DEMO}/admin/rescan`, {
     method: "POST",
   });
 
 export const runVlm = (reanalyze = false) =>
   jsonFetch<{ ok: boolean; started: boolean; total: number; message?: string }>(
-    `${BASE}/admin/run-vlm`,
+    `${DEMO}/admin/run-vlm`,
     { method: "POST", body: JSON.stringify({ reanalyze }) },
   );
 
 export const fetchVlmStatus = () =>
-  jsonFetch<VlmStatus>(`${BASE}/admin/vlm-status`);
+  jsonFetch<VlmStatus>(`${DEMO}/admin/vlm-status`);
 
 export const runEventVlm = (id: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/run-vlm`, { method: "POST" });
+  jsonFetch<EventView>(`${DEMO}/events/${id}/run-vlm`, { method: "POST" });
 
 /** Spark dual-head detection on one event; returns the updated event. */
 export const runEventSparkDetection = (id: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/run-spark-detection`, { method: "POST" });
+  jsonFetch<EventView>(`${DEMO}/events/${id}/run-spark-detection`, { method: "POST" });
 
 export const runEventEquipmentDetection = (id: string, confidenceThreshold?: number) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/run-equipment-detection`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/run-equipment-detection`, {
     method: "POST",
     body: JSON.stringify({ confidenceThreshold }),
   });
 
 export const runEquipmentDetection = (reanalyze = false, confidenceThreshold?: number) =>
   jsonFetch<{ ok: boolean; started: boolean; total: number; message?: string }>(
-    `${BASE}/admin/run-equipment-detection`,
+    `${DEMO}/admin/run-equipment-detection`,
     { method: "POST", body: JSON.stringify({ reanalyze, confidenceThreshold }) },
   );
 
 export const fetchEquipmentDetectionStatus = () =>
-  jsonFetch<EquipmentDetectionStatus>(`${BASE}/admin/equipment-detection-status`);
+  jsonFetch<EquipmentDetectionStatus>(`${DEMO}/admin/equipment-detection-status`);
 
 export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
   const form = new FormData();
@@ -882,28 +882,28 @@ export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
 
 export const startBatchAiDetection = (opts: BatchAiDetectionOptions = {}) =>
   jsonFetch<{ ok: boolean; started: boolean; batch_id: string; total: number }>(
-    `${BASE}/admin/batch-ai-detection`,
+    `${DEMO}/admin/batch-ai-detection`,
     { method: "POST", body: JSON.stringify(opts) },
   );
 
 export const fetchBatchAiStatus = () =>
-  jsonFetch<BatchAiJobStatus>(`${BASE}/admin/batch-ai-detection-status`);
+  jsonFetch<BatchAiJobStatus>(`${DEMO}/admin/batch-ai-detection-status`);
 
 export const fetchAlarmQueueStaging = (batchId: string) =>
-  jsonFetch<AlarmQueueStagingBatch>(`${BASE}/admin/alarm-queue-staging/${batchId}`);
+  jsonFetch<AlarmQueueStagingBatch>(`${DEMO}/admin/alarm-queue-staging/${batchId}`);
 
 export const patchAlarmQueueStaging = (
   batchId: string,
   selections: Array<{ event_id: string; selected: boolean }>,
 ) =>
-  jsonFetch<AlarmQueueStagingBatch>(`${BASE}/admin/alarm-queue-staging/${batchId}`, {
+  jsonFetch<AlarmQueueStagingBatch>(`${DEMO}/admin/alarm-queue-staging/${batchId}`, {
     method: "PATCH",
     body: JSON.stringify({ selections }),
   });
 
 export const importAlarmQueueStaging = (batchId: string, mode: "merge" | "replace") =>
   jsonFetch<{ ok: boolean; imported_count: number; queue_size: number }>(
-    `${BASE}/admin/alarm-queue-staging/${batchId}/import`,
+    `${DEMO}/admin/alarm-queue-staging/${batchId}/import`,
     { method: "POST", body: JSON.stringify({ mode }) },
   );
 

@@ -23,11 +23,22 @@ class DemoPaths:
     label_studio_project_id: str
     label_studio_media_base: str
     media_token: str
+    arc_vlm_python: str
+    ohl_detect_python: str
+    spark_detect_python: str
+    ohl_section_insulator_weights: str
+    ohl_neutral_section_weights: str
+    spark_dualhead_weights: str
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "DemoPaths":
         root = _abs(settings.demo_repo_root)
         python = settings.label_studio_python
+
+        def path_or(value: Path | None, *default: str) -> str:
+            return _abs(value) if value else os.path.join(root, *default)
+
+        ohl_python = path_or(settings.ohl_detect_python, ".venv-yolo", "bin", "python")
         return cls(
             repo_root=root,
             label_studio_url=settings.label_studio_url,
@@ -38,6 +49,31 @@ class DemoPaths:
             label_studio_project_id=settings.label_studio_project_id,
             label_studio_media_base=settings.label_studio_media_base,
             media_token=settings.media_token.get_secret_value(),
+            arc_vlm_python=path_or(settings.arc_vlm_python, ".venv-arc-vlm", "bin", "python"),
+            ohl_detect_python=ohl_python,
+            spark_detect_python=_abs(settings.spark_detect_python)
+            if settings.spark_detect_python
+            else ohl_python,
+            ohl_section_insulator_weights=path_or(
+                settings.ohl_section_insulator_weights,
+                "models",
+                "yolo-section-insulator",
+                "best.pt",
+            ),
+            ohl_neutral_section_weights=path_or(
+                settings.ohl_neutral_section_weights,
+                "models",
+                "yolo-neutral-section-crop",
+                "best.pt",
+            ),
+            spark_dualhead_weights=path_or(
+                settings.spark_dualhead_weights,
+                "ai",
+                "models",
+                "spark-dualhead-yolo",
+                "v2.1",
+                "dualhead.pt",
+            ),
         )
 
     def repo(self, *parts: str) -> str:
@@ -89,6 +125,14 @@ class DemoPaths:
     @property
     def label_studio_import_script(self) -> str:
         return self.repo("ai", "scripts", "labelstudio_import_task.py")
+
+    @property
+    def alarm_queue_staging_dir(self) -> str:
+        return os.path.join(self.catalog_dir, "alarm_queue_staging")
+
+    @property
+    def importer_script(self) -> str:
+        return self.repo("ai", "scripts", "build_event_catalog.py")
 
     @property
     def serve_roots(self) -> tuple[str, ...]:

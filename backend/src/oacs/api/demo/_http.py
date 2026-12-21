@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from fastapi import Depends, Request, Response
 
 from oacs.services.demo import js
+from oacs.services.demo.ai_jobs import DemoAi
 from oacs.services.demo.media import BrowserSafeMedia
 from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.store import DemoStore
@@ -30,7 +31,13 @@ def get_demo_media(request: Request) -> BrowserSafeMedia:
     return media
 
 
+def get_demo_ai(request: Request) -> DemoAi:
+    ai: DemoAi = request.app.state.demo_ai
+    return ai
+
+
 Store = Annotated[DemoStore, Depends(get_demo_store)]
+Ai = Annotated[DemoAi, Depends(get_demo_ai)]
 Media = Annotated[BrowserSafeMedia, Depends(get_demo_media)]
 
 

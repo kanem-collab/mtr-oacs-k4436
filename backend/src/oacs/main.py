@@ -19,6 +19,7 @@ from oacs.core.logging import configure_logging
 from oacs.core.realtime import ConnectionManager, PostgresEventListener
 from oacs.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
 from oacs.core.storage import create_storage
+from oacs.services.demo.ai_jobs import DemoAi
 from oacs.services.demo.media import BrowserSafeMedia
 from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.store import DemoStore
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await app.state.demo_ai.shutdown()
             await listener.stop()
             await app.state.redis.aclose()
             await engine.dispose()
@@ -65,6 +67,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     demo_paths = DemoPaths.from_settings(settings)
     app.state.demo_store = DemoStore(demo_paths)
     app.state.demo_media = BrowserSafeMedia(demo_paths)
+    # AI workers and background jobs: started on first use, stopped at shutdown.
+    app.state.demo_ai = DemoAi(demo_paths, app.state.demo_store)
 
     if settings.cors_origins:
         app.add_middleware(

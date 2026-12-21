@@ -20,7 +20,7 @@ from typing import Any
 from oacs.services.demo import js
 from oacs.services.demo.js import UNDEFINED, coalesce, get, truthy
 from oacs.services.demo.paths import DemoPaths
-from oacs.services.demo.samples import apply_demo_sample, sample_for_event
+from oacs.services.demo.samples import DEMO_V21_SAMPLES, apply_demo_sample, sample_for_event
 from oacs.services.demo.v8sort import js_sort
 from oacs.services.demo.vlm import NOT_ANALYZED, merge_vlm_side_results
 
@@ -248,7 +248,7 @@ class DemoStore:
 
     # ------------------------------------------------------------------ views
 
-    def get_view(self, event_id: str) -> dict[str, Any] | None:
+    def get_view(self, event_id: Any) -> dict[str, Any] | None:
         self.refresh()
         rec = self.catalog.get(event_id)
         return None if rec is None else self._to_view(event_id, rec)
@@ -463,6 +463,135 @@ class DemoStore:
             self._log({"actor": actor, "action": "delete_event", "event_id": event_id})
             return True
 
+    # ------------------------------------------------------------------ AI results
+
+    async def upsert_prediction(self, event_id: str, pred: dict[str, Any]) -> dict[str, Any] | None:
+        """Store one event's VLM prediction (without its event_id) and answer the view."""
+        async with self.lock:
+            self.refresh()
+            if event_id not in self.catalog:
+                return None
+            self.predictions[event_id] = pred
+            self._persist_predictions()
+            return self._view_after_write(event_id)
+
+    async def upsert_spark_detection(
+        self, event_id: str, result: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        async with self.lock:
+            self.refresh()
+            if event_id not in self.catalog:
+                return None
+            self.spark[event_id] = {**result, "event_id": event_id}
+            self._persist_by_event(SPARK_PREDICTIONS, self.spark)
+            return self._view_after_write(event_id)
+
+    async def upsert_equipment_detection(
+        self, event_id: str, result: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        async with self.lock:
+            self.refresh()
+            if event_id not in self.catalog:
+                return None
+            self.equipment[event_id] = {**result, "event_id": event_id}
+            self._persist_by_event(EQUIPMENT_DETECTIONS, self.equipment)
+            return self._view_after_write(event_id)
+
+    def reload(self, *names: str) -> None:
+        """Read files again from disk: these label files, or every file when none is named."""
+        paths = [self.paths.label_file(n) for n in names] if names else list(self._loaders)
+        for path in paths:
+            self._loaders[path]()
+            self._seen[path] = _signature(path)
+
+    def reload_ai_results(self) -> None:
+        """store.loadSparkDetections() and loadEquipmentDetections()."""
+        self.reload(SPARK_PREDICTIONS, EQUIPMENT_DETECTIONS)
+
+    # ------------------------------------------------------------------ alarm queue
+
+    async def import_alarm_queue_staging(
+        self,
+        batch_id: str,
+        event_ids: list[Any],
+        mode: str,
+        staged: dict[str, dict[Any, Any]],
+    ) -> dict[str, Any]:
+        """Merge staged AI results for the chosen events into the live files, and flag those
+        events in the alarm queue (``replace``: and take every other event out of it)."""
+        async with self.lock:
+            self.refresh()
+            selected = set(event_ids)
+            for event_id, result in staged["spark"].items():
+                if event_id in selected:
+                    self.spark[event_id] = result
+            for event_id, result in staged["equipment"].items():
+                if event_id in selected:
+                    self.equipment[event_id] = result
+            for event_id, pred in staged["vlm"].items():
+                if event_id in selected:
+                    self.predictions[event_id] = pred
+            for rec in self.catalog.values():
+                if get(rec, "event_id") in selected:
+                    rec["metadata"] = {
+                        **_metadata(rec),
+                        "in_alarm_queue": True,
+                        "alarm_queue_batch_id": batch_id,
+                    }
+                elif mode == "replace":
+                    rec["metadata"] = {
+                        **_metadata(rec),
+                        "in_alarm_queue": False,
+                        "alarm_queue_batch_id": UNDEFINED,
+                    }
+            self._persist_catalog()
+            self._persist_by_event(SPARK_PREDICTIONS, self.spark)
+            self._persist_by_event(EQUIPMENT_DETECTIONS, self.equipment)
+            self._persist_predictions()
+            queue_size = sum(
+                1 for r in self.catalog.values() if get(_metadata(r), "in_alarm_queue") is True
+            )
+            return {"imported_count": len(selected), "queue_size": queue_size}
+
+    async def clear_alarm_queue(self) -> dict[str, Any]:
+        """Take every catalog row out of the alarm queue."""
+        async with self.lock:
+            self.refresh()
+            for rec in self.catalog.values():
+                metadata = {**_metadata(rec), "in_alarm_queue": False}
+                metadata.pop("alarm_queue_batch_id", None)
+                rec["metadata"] = metadata
+            self._persist_catalog()
+            return {"queue_size": 0, "cleared": len(self.catalog)}
+
+    async def configure_demo_v21_alarm_queue(self) -> dict[str, Any]:
+        """The demo queue: the five v2.1 samples in it, every other row out of it."""
+        async with self.lock:
+            self.refresh()
+            missing = [s.event_id for s in DEMO_V21_SAMPLES if s.event_id not in self.catalog]
+            for key, rec in list(self.catalog.items()):
+                nxt = dict(rec)
+                if sample_for_event(get(rec, "event_id")):
+                    nxt = apply_demo_sample(self.paths, nxt)
+                else:
+                    metadata = {**_metadata(nxt), "in_alarm_queue": False}
+                    for k in _DEMO_METADATA_KEYS:
+                        metadata.pop(k, None)
+                    nxt["metadata"] = metadata
+                self.catalog[key] = nxt
+            self._persist_catalog()
+            return {"queue_size": len(DEMO_V21_SAMPLES), "missing_event_ids": missing}
+
+    async def add_catalog_records(self, records: list[dict[str, Any]]) -> None:
+        async with self.lock:
+            self.refresh()
+            for rec in records:
+                self.catalog[_key(get(rec, "event_id"))] = rec
+            self.order = [
+                _key(get(r, "event_id")) for r in _sort_newest_first(list(self.catalog.values()))
+            ]
+            self._persist_catalog()
+
     async def log(self, entry: dict[str, Any]) -> None:
         """Append to the activity log: ``{"ts": ..., **entry}``."""
         async with self.lock:
@@ -523,3 +652,18 @@ def _int_if_whole(value: Any) -> Any:
     if isinstance(value, float) and value.is_integer() and abs(value) < 2**53:
         return int(value)
     return value
+
+
+_DEMO_METADATA_KEYS = (
+    "alarm_queue_batch_id",
+    "demo_model",
+    "demo_sample",
+    "demo_primary_view",
+    "playback_mp4",
+)
+
+
+def _metadata(rec: dict[str, Any]) -> dict[str, Any]:
+    """``{...rec.metadata}``: an object's own keys, nothing for null or undefined."""
+    metadata = rec.get("metadata")
+    return dict(metadata) if isinstance(metadata, dict) else {}
