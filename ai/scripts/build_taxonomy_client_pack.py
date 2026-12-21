@@ -35,7 +35,7 @@ REPO_CLIENT_DIR = REPO / "docs" / "ai" / "taxonomy"
 REPO_CLIENT_PDF = REPO_CLIENT_DIR / "oacs-ai-taxonomy-v0-client-report.pdf"
 REPO_CLIENT_MD = REPO_CLIENT_DIR / "oacs-ai-taxonomy-v0-client-report.md"
 PS_PDF = REPO / "docs" / "tender" / "particular_specification_for_q115388.pdf"
-EQUIPMENT_SHOWCASE_SRC = REPO / "image.png"
+EQUIPMENT_SHOWCASE_SRC = REPO / "docs" / "ai" / "taxonomy" / "images" / "source" / "equipment-showcase-source.png"
 EQUIPMENT_SHOWCASE_OUT = "equipment-detection-showcase.jpg"
 CLIENT_IMG_WIDTH = 720
 
@@ -51,33 +51,232 @@ DURATION_TITLES: list[tuple[int, str, str]] = [
     (9, "Long duration", "09-arc-long-duration"),
 ]
 
-EQUIPMENT_TYPE_BLOCKS: list[tuple[str, str]] = [
+# OACS v0 defaults (configurable in MMI per PS §3.3.19.5.5.5)
+ARC_SHORT_LONG_THRESHOLD_MS = 150
+ARC_SEGMENT_MERGE_GAP_MS = 250
+ARC_TIMELINE_SCORE_THRESHOLD = 0.45
+
+MTR_EMAIL_FIGURES = (
+    REPO / "docs/meetings/external/2026-12-15-catchup/mtr-email-figures"
+)
+MTR_ORCR_OVERLAP_EMAIL_SRC = (
+    MTR_EMAIL_FIGURES / "MTR-EMAIL-2b-ORCR-NS-id_493317-from-David-Kan-email.jpg"
+)
+MTR_OCS_NEUTRAL_EMAIL_SRC = (
+    MTR_EMAIL_FIGURES / "MTR-EMAIL-2a-OCS-NS-id_521236-from-David-Kan-email.jpg"
+)
+MTR_OCS_NEUTRAL_OPMS_SRC = (
+    MTR_EMAIL_FIGURES / "SOURCE-OPMS-521236_left_frame46.jpg"
+)
+MTR_OCS_NEUTRAL_IMG = "mtr-ocs-neutral-section-e521236.jpg"
+# Second sample frame from e493317.mp4 (was f15, f35, f55, f75, f95 — keep f35 only)
+MTR_ORCR_PHASE_BREAK_FRAME = 35
+MTR_ORCR_PHASE_BREAK_IMG = "mtr-orcr-phase-break-e493317-f035.jpg"
+
+# §2.5 appearance examples (OPMS OSD speed on frame; curated from SI training exports)
+# §2.6 overlap — OCS + ORCR examples (Label Studio export + MTR email id_493317)
+OVERLAP_EXAMPLES: list[tuple[Path, str, str]] = [
     (
-        "Section insulator",
-        "**Definition.** Insulated break in the contact wire that separates two electrified sections "
-        "while the pantograph remains in contact across it.\n\n"
-        "**Assignment criteria.**\n"
-        "- Record when section insulator hardware appears on the clip, or landmark or mapping table "
-        "places the train at a section insulator during the arc.\n"
-        "- Equipment detection may run throughout the clip, not only on the peak frame.",
-    ),
-    (
-        "Overlap",
-        "**Definition.** Overhead-line section where two contact-wire runs run parallel and the "
-        "pantograph transfers between them.\n\n"
-        "**Assignment criteria.**\n"
-        "- Record when the clip context classifier labels the clip as overlap, or landmark or "
-        "mapping table indicates an overlap during the arc.",
-    ),
-    (
-        "Neutral section / phase break",
-        "**Definition.** Short unpowered gap between overhead-line sections fed from different "
-        "electrical zones.\n\n"
-        "**Assignment criteria.**\n"
-        "- Record when detection, landmark, or mapping table indicates a neutral section or phase "
-        "break during the arc.",
+        REPO / "data/training/overlap/images/train/478453_f00144.jpg",
+        "overlap-ocs-standard-e478453.jpg",
+        "OCS standard overlap — Label Studio verified frame, OPMS clip **e478453** (~51 km/h): "
+        "**four catenary wires** (two contact + two messenger) crossing at the junction.",
     ),
 ]
+# ORCR composite copied in sync_overlap_example_images()
+OVERLAP_ORCR_IMG = "overlap-orcr-e493317.jpg"
+
+SECTION_INSULATOR_EXAMPLES: list[tuple[Path, str, str]] = [
+    (
+        REPO / "data/training/section_insulator/images/train/487521_f00079.jpg",
+        "section-insulator-low-speed-e487521.jpg",
+        "Low speed (~46 km/h, OPMS clip 487521): gate-like insulator and wire break readable.",
+    ),
+    (
+        REPO / "data/training/section_insulator/images/train/483322_f00049.jpg",
+        "section-insulator-high-speed-e483322.jpg",
+        "Higher speed (~64 km/h, OPMS clip 483322): motion blur — twin horizontal strokes, one assembly.",
+    ),
+]
+
+
+def equipment_system_context_lines() -> list[str]:
+    """OCS vs ORCR context for overlap and neutral (§2.6–2.7); not used for section insulator (§2.5)."""
+    return [
+        "Classes **6–7** use the same names on catenary and rigid-rail lines; use the mapping table "
+        "**system** column when the view is ambiguous.\n",
+        "- **Overhead Catenary System (OCS)** — tensioned contact wire.\n",
+        "- **Overhead Rigid Conductor Rail (ORCR)** — solid rigid aluminium profile (grooved contact "
+        "surface); no catenary wire mesh or crisscross.",
+        "",
+    ]
+
+
+def identified_class_body(class_num: int) -> list[str]:
+    """Markdown body (no heading) for identified class 1–10."""
+    fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[class_num - 1]
+    img_name = identified_dest_name(fname, eid)
+
+    if class_num in SPARK_TIER_DEFINITIONS:
+        lines = [SPARK_TIER_DEFINITIONS[class_num], ""]
+        if class_num == 1:
+            lines = [
+                "Assign **exactly one** of classes **1–4** per alarm. Tiers 1–3 are ordered by **relative "
+                "size and brightness on the same clip** (RoI severity on the arc region after detection at "
+                f"score ≥ {ARC_TIMELINE_SCORE_THRESHOLD:g}); tier 4 is flame-like discharge.",
+                "",
+                *lines,
+            ]
+        lines += [
+            f"![{IDENTIFIED_META[class_num - 1][1]}](images/{img_name})",
+            "",
+            identified_image_description(class_num),
+            "",
+        ]
+        return lines
+
+    if class_num == 5:
+        block = [
+            "Class **5** records **one** section insulator on the **contact wire** the pantograph touches. "
+            "MTR does **not** require a separate class per traction system (catenary vs rigid rail).",
+            "",
+            "**Definition.** A section insulator is an **insulated junction** on the contact wire where two "
+            "electrically separated wire lengths meet. The pantograph stays on the wire as it crosses. In "
+            "OPMS roof-camera views the assembly often looks like a **short bridge across the wire**: two "
+            "parallel horizontal connectors or bars (a “gate”) over the contact line.",
+            "",
+            "**How it looks in OPMS footage.**",
+            "- **Low speed / sharp frames:** the insulator body and connectors are readable; the wire break "
+            "and hardware edges are distinct.",
+            "- **High speed / motion blur:** the same assembly smears into **two blurred horizontal strokes** "
+            "(twin lines) on the wire. Label **class 5** when the clip shows **one** insulator location, even "
+            "if detail is lost to blur.",
+            "",
+            "**Assignment criteria.**",
+            "- Record class 5 when **one** section-insulator assembly appears during the arc, or the mapping "
+            "table places the train at a **single** section insulator.",
+            "- **Two** insulator assemblies **in sequence** along the clip are class **7** (neutral section / "
+            "phase break rules), not class 5.",
+            "- Arc at insulator hardware: record class 5 for equipment; classes 1–4 for spark severity.",
+            "",
+        ]
+        for _src, out_name, caption in SECTION_INSULATOR_EXAMPLES:
+            block += [
+                f"![Section insulator example](images/{out_name})",
+                "",
+                f"**Fig:** {caption}",
+                "",
+            ]
+        return block
+
+    if class_num == 6:
+        block = [
+            *equipment_system_context_lines(),
+            "**Definition.** Zone where the pantograph transfers from one fed contact-wire run to the next on "
+            "the same route.",
+            "",
+            "**OCS — standard overlap.** On catenary, the junction shows **four wires** (outgoing and incoming "
+            "contact and messenger pairs) crossing or diverging — **not** a single side-by-side pair and "
+            "**not** ORCR rigid segments.",
+            "",
+            "**ORCR — overlap.** **Solid staggered aluminium segments** under the collector (no catenary "
+            "crisscross); often **two rigid elements** visible; position along the clip steps **left then "
+            "right once** — not the **left–right–left–right–left** sequence of class **7**.",
+            "",
+            "**Assignment criteria.**",
+            "- Record when mapping or review places the train in an overlap on OCS or ORCR.",
+            "- On ORCR, do **not** use class 6 when the pattern over the clip is **left–right–left–right–left** "
+            "(class **7** phase break).",
+            "",
+        ]
+        for _src, out_name, caption in OVERLAP_EXAMPLES:
+            block += [
+                f"![OCS overlap](images/{out_name})",
+                "",
+                f"**Fig:** {caption}",
+                "",
+            ]
+        block += [
+            f"![ORCR overlap](images/{OVERLAP_ORCR_IMG})",
+            "",
+            "**Fig:** ORCR overlap — MTR bi-weekly email sample **id_493317** (IR still + staggered rigid-"
+            "segment schematic). Not a section insulator and not the catenary four-wire junction.",
+            "",
+        ]
+        return block
+
+    if class_num == 7:
+        lines = [
+            "**Definition.** Unpowered or phase-change zone on the contact wire. Class 7 covers **OCS neutral "
+            "section** and **ORCR phase break**; rules differ by system.",
+            "",
+            "**OCS — neutral section.** MTR defines this as **two consecutive section insulators (SIs)** — "
+            "two **long insulator bodies next to each other** on the contact wire, not a single gate-like "
+            "SI (class **5**).",
+            "",
+            "**Assignment criteria (OCS).**",
+            "- Record class **7** when two SIs appear **in sequence** along the clip, or mapping places "
+            "the train in an OCS neutral section.",
+            "- One SI alone → class **5**, even if a detector fires “neutral section” on a single frame.",
+            "",
+            f"![OCS neutral section](images/{MTR_OCS_NEUTRAL_IMG})",
+            "",
+            "**Fig:** OCS neutral section — MTR bi-weekly email **id_521236** (reference diagram + OPMS "
+            "sample with **two SIs** highlighted).",
+            "",
+            "**ORCR — phase break.** Phase or neutral transition on **Overhead Rigid Conductor Rail (ORCR)**. "
+            "ORCR is a **rigid, solid aluminium conductor profile** — a continuous structural rail with the "
+            "contact surface in a **grooved underside** — **not** a tensioned catenary with messenger, "
+            "auxiliary, or **crisscrossing** wires. OPMS views show **staggered rigid segments**, "
+            "insulators, and guidewheels. The temporal cue is contact/busbar position alternating "
+            "**left–right–left–right–left** along the clip — use **multiple frames**, not the class **6** "
+            "overlap still (id_493317 email crop).",
+            "",
+            "**Assignment criteria (ORCR).**",
+            "- Record when positions alternate **left–right–left–right–left** along the clip, or mapping "
+            "indicates phase break on ORCR.",
+            "- Pattern **left–right** only → class **6** (overlap), not class 7.",
+            "",
+            f"![ORCR phase break sample](images/{MTR_ORCR_PHASE_BREAK_IMG})",
+            "",
+            "**Fig:** OPMS clip **e493317** — second sampled roof-camera frame (ORCR line; review with "
+            "multi-frame L–R–L–R–L rule above).",
+            "",
+        ]
+        return lines
+
+    if class_num in (8, 9):
+        lines = []
+        if class_num == 8:
+            lines += [
+                "Assign **at most one** of classes **8** and **9** per alarm. Measure duration on the **full "
+                "clip** with the arc timeline model (arc score ≥ "
+                f"{ARC_TIMELINE_SCORE_THRESHOLD:g}; merge gaps ≤ {ARC_SEGMENT_MERGE_GAP_MS} ms). "
+                f"Short vs long uses a **{ARC_SHORT_LONG_THRESHOLD_MS} ms** threshold. Pantograph Monitoring "
+                "System duration on the overlay is used when the reviewer accepts it.",
+                "",
+            ]
+        lines += [
+            OTHER_IDENTIFIED_DEFINITIONS[class_num],
+            "",
+            f"![{IDENTIFIED_META[class_num - 1][1]}](images/{img_name})",
+            "",
+            identified_image_description(class_num),
+            "",
+        ]
+        return lines
+
+    if class_num == 10:
+        return [
+            OTHER_IDENTIFIED_DEFINITIONS[10],
+            "",
+            f"![Arc, other](images/{img_name})",
+            "",
+            identified_image_description(10),
+            "",
+        ]
+
+    return []
 
 
 CATALOG = REPO / "data/curated/catalog/events.jsonl"
@@ -105,8 +304,14 @@ IDENTIFIED_PEAKS: list[tuple[str, str, str, str, int]] = [
     ("03-excessive-spark.jpg", "501813", "right", "Large cyan bloom — left cam IR only on this clip", 0),
     ("04-yellow-flame.jpg", "IRSC-P10", "irsc", "IRSC 2025 p.10 still — warm flare (not in TCL OPMS sample)", 0),
     ("05-section-insulator.jpg", "522031", "left", "Section Insulator sample — arc at collector with insulator hardware in view", 0),
-    ("06-overlap.jpg", "501481", "right", "Overlap folder sample — arc at collector", 0),
-    ("07-phase-break.jpg", "501388", "left", "Neutral Section folder sample — arc at collector", 0),
+    (
+        "06-overlap.jpg",
+        "478453",
+        "right",
+        "Label Studio overlap — four-wire OCS junction (not e501481 parallel pair)",
+        0,
+    ),
+    ("07-phase-break.jpg", "521236", "left", "OCS neutral section — MTR id_521236 (not single SI)", 0),
     ("08-arc-short-duration.jpg", "501388", "left", "Human-verified arc segment 60 ms (example for class 8)", 0),
     ("09-arc-long-duration.jpg", "501364", "right", "Human-verified arc segment 234 ms (example for class 9)", 0),
     ("10-arc-other.jpg", "501540", "left", "Visible contact discharge (peak frame) — class 10 if 1–9 rejected", 0),
@@ -124,9 +329,15 @@ PEAK_MS_BY_OUTFILE: dict[str, int] = {
 PEAK_MS_OVERRIDE: dict[tuple[str, str], int] = {
     ("501813", "right"): 1969,
     ("501388", "left"): 3031,
-    ("501481", "right"): 1513,
     ("501364", "right"): 1762,
     ("522031", "left"): 2941,
+    ("521236", "left"): 2173,
+}
+
+# Verified LS export frames (no arc catalogue / peak ffmpeg)
+IDENTIFIED_LABELLED_FRAME: dict[str, Path] = {
+    "06-overlap.jpg": OVERLAP_EXAMPLES[0][0],
+    "07-phase-break.jpg": MTR_OCS_NEUTRAL_OPMS_SRC,
 }
 
 # Legacy flat names (pre event-id suffix) — removed on rebuild so previews cannot show stale file cache
@@ -161,11 +372,11 @@ IDENTIFIED_IMAGE_DESC: dict[int, str] = {
     2: "Moderate spark at the collector, IRSC tier reference still.",
     3: "Large bright discharge at the collector on the right roof camera.",
     4: "Warm yellow-orange flare at the collector, IRSC tier reference still.",
-    5: "Arc at the collector with section-insulator hardware visible overhead.",
-    6: "Arc at the collector near an overlap (OHL equipment per Appendix D).",
-    7: "Arc at the collector near neutral section or phase-break equipment.",
-    8: "Brief arc at the collector, short-duration discharge example.",
-    9: "Sustained arc at the collector, long-duration discharge example.",
+    5: "Single section insulator on the contact wire (class 5; clip e522031).",
+    6: "OCS standard overlap — four-wire junction (Label Studio clip e478453).",
+    7: "Neutral section or phase break on the contact wire (class 7; events 521236 / 493317).",
+    8: f"Brief arc at the collector ({ARC_SHORT_LONG_THRESHOLD_MS} ms threshold; example segment 60 ms, clip e501388).",
+    9: f"Sustained arc at the collector ({ARC_SHORT_LONG_THRESHOLD_MS} ms threshold; example segment 234 ms, clip e501364).",
     10: "Contact discharge not covered by spark type, equipment, or duration classes above.",
 }
 
@@ -327,6 +538,14 @@ def build_identified(events: dict, segments: dict) -> list[str]:
     warnings: list[str] = []
     for fname, eid, view, note, seg_idx in IDENTIFIED_PEAKS:
         dest = OUT_DIR / identified_dest_name(fname, eid)
+        labelled = IDENTIFIED_LABELLED_FRAME.get(fname)
+        if labelled is not None:
+            if not labelled.is_file():
+                warnings.append(f"Missing labelled frame {labelled}")
+            else:
+                shutil.copy2(labelled, dest)
+                normalize_client_image(dest)
+            continue
         if view == "irsc":
             src = IRSC_STILL_BY_OUTFILE.get(fname, YELLOW_FLAME_IRSC)
             if not src.is_file():
@@ -456,17 +675,20 @@ SPARK_TIER_DEFINITIONS: dict[int, str] = {
 
 OTHER_IDENTIFIED_DEFINITIONS: dict[int, str] = {
     8: (
-        "**Definition.** Verified arc duration on the clip below the long-duration threshold.\n\n"
+        f"**Definition.** Verified arc duration **strictly below {ARC_SHORT_LONG_THRESHOLD_MS} ms** on the clip.\n\n"
         "**Assignment criteria.**\n"
-        "- Plasma visible with start and end timing from human segment or arc-duration overlay when trusted.\n"
-        "- Duration strictly below the long-duration threshold.\n"
-        "- Duration is taken from the full clip, not from the peak frame still."
+        "- Start and end from the **arc timeline model** on the full clip (per-frame arc score ≥ "
+        f"{ARC_TIMELINE_SCORE_THRESHOLD:g}, consecutive runs merged across gaps ≤ "
+        f"{ARC_SEGMENT_MERGE_GAP_MS} ms).\n"
+        "- If a human segment or Pantograph Monitoring System arc duration is accepted in verification, "
+        f"use that duration for the band; otherwise use the arc timeline.\n"
+        "- Multiple flashes at the same location with gaps ≤ "
+        f"{ARC_SEGMENT_MERGE_GAP_MS} ms count as **one** arc segment."
     ),
     9: (
-        "**Definition.** Verified arc duration on the clip at or above the long-duration threshold.\n\n"
+        f"**Definition.** Verified arc duration **at or above {ARC_SHORT_LONG_THRESHOLD_MS} ms** on the clip.\n\n"
         "**Assignment criteria.**\n"
-        "- Plasma visible with start and end timing from human segment or arc-duration overlay when trusted.\n"
-        "- Duration at or above the long-duration threshold.\n"
+        "- Same timing sources and merge rules as class 8.\n"
         "- Duration is taken from the full clip, not from the peak frame still."
     ),
     10: (
@@ -475,22 +697,10 @@ OTHER_IDENTIFIED_DEFINITIONS: dict[int, str] = {
         "- Plasma visible, not a false-positive.\n"
         "- Spark tiers 1 through 4, equipment 5 through 7, and duration 8 and 9 each applied where relevant and "
         "excluded.\n"
+        "- **Do not** use class 10 for arcs at a **section insulator** when class 5 equipment context applies.\n"
         "- Residual class only when spark type, equipment, and duration rules in this section do not apply; "
         "never used when there is no arc on the clip."
     ),
-}
-
-IDENTIFIED_LAYER_BY_CLASS: dict[int, str] = {
-    1: "Spark type",
-    2: "Spark type",
-    3: "Spark type",
-    4: "Spark type",
-    5: "Overhead-line equipment",
-    6: "Overhead-line equipment",
-    7: "Overhead-line equipment",
-    8: "Arc duration",
-    9: "Arc duration",
-    10: "Class 10 — arc, other",
 }
 
 IDENTIFIED_META: list[tuple[int, str, str]] = [
@@ -539,11 +749,11 @@ FP_DEFINITIONS: dict[int, str] = {
         "- Not assigned to identified classes 1 through 10."
     ),
     5: (
-        "**Definition.** Alarm with no plasma where the trigger matches a small isolated bright point, for example "
-        "a distant light.\n\n"
+        "**Definition.** Alarm with no plasma where the trigger matches a small isolated bright point.\n\n"
         "**Assignment criteria.**\n"
-        "- No verified arc on the clip.\n"
+        "- No verified arc at the pantograph–contact-wire contact point.\n"
         "- Visual cause matching Appendix H star or point-source pattern.\n"
+        "- A **moving wayside spotlight** is usually **Lighting** or **Glare / reflection**, not star.\n"
         "- Not assigned to identified classes 1 through 10."
     ),
     6: (
@@ -600,6 +810,74 @@ FP_META: list[tuple[int, str, str, str]] = [
 PEAK_EVENTS = {row[1]: row for row in IDENTIFIED_PEAKS}
 
 
+def sync_mtr_reference_frames() -> None:
+    """MTR bi-weekly samples id_521236 (OCS neutral) and id_493317 (ORCR phase break)."""
+    test = REPO / "data" / "test_data"
+    orcr = test / "493317.mp4"
+    ocs_out = OUT_DIR / MTR_OCS_NEUTRAL_IMG
+    if MTR_OCS_NEUTRAL_EMAIL_SRC.is_file():
+        shutil.copy2(MTR_OCS_NEUTRAL_EMAIL_SRC, ocs_out)
+        normalize_client_image(ocs_out)
+    for stale in (
+        "mtr-orcr-phase-break-e493317-f015.jpg",
+        "mtr-orcr-phase-break-e493317-f055.jpg",
+        "mtr-orcr-phase-break-e493317-f075.jpg",
+        "mtr-orcr-phase-break-e493317-f095.jpg",
+    ):
+        (OUT_DIR / stale).unlink(missing_ok=True)
+    if orcr.is_file():
+        dest = OUT_DIR / MTR_ORCR_PHASE_BREAK_IMG
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(orcr),
+                "-vf",
+                f"select=eq(n\\,{MTR_ORCR_PHASE_BREAK_FRAME})",
+                "-vframes",
+                "1",
+                str(dest),
+            ],
+            check=False,
+            capture_output=True,
+        )
+        if dest.is_file():
+            normalize_client_image(dest)
+
+
+def sync_section_insulator_example_images() -> list[str]:
+    """Copy labelled SI training frames for §2.5 low- vs high-speed appearance."""
+    warnings: list[str] = []
+    for src, out_name, _caption in SECTION_INSULATOR_EXAMPLES:
+        dest = OUT_DIR / out_name
+        if not src.is_file():
+            warnings.append(f"Missing section insulator example {src}")
+            continue
+        shutil.copy2(src, dest)
+        normalize_client_image(dest)
+    return warnings
+
+
+def sync_overlap_example_images() -> list[str]:
+    """OCS (Label Studio) + ORCR (MTR email) overlap stills for §2.6."""
+    warnings: list[str] = []
+    for src, out_name, _caption in OVERLAP_EXAMPLES:
+        dest = OUT_DIR / out_name
+        if not src.is_file():
+            warnings.append(f"Missing OCS overlap example {src}")
+            continue
+        shutil.copy2(src, dest)
+        normalize_client_image(dest)
+    dest = OUT_DIR / OVERLAP_ORCR_IMG
+    if not MTR_ORCR_OVERLAP_EMAIL_SRC.is_file():
+        warnings.append(f"Missing ORCR overlap email figure {MTR_ORCR_OVERLAP_EMAIL_SRC}")
+    else:
+        shutil.copy2(MTR_ORCR_OVERLAP_EMAIL_SRC, dest)
+        normalize_client_image(dest)
+    return warnings
+
+
 def sync_equipment_showcase_image() -> None:
     if not EQUIPMENT_SHOWCASE_SRC.is_file():
         return
@@ -639,16 +917,9 @@ def write_pm_client_report_md() -> None:
         "|---|---|",
         "| 1 | Introduction |",
         "| 2 | Alarms with a confirmed arc or spark |",
-        "| 2.1 | Ten spark and equipment classes |",
-        "| 2.2 | Overhead line equipment categories — section insulator, overlap, neutral section |",
-        "| 2.3 | Spark type |",
     ]
-    for num, title in SPARK_TIER_TITLES:
-        lines.append(f"| 2.3.{num} | {title} |")
-    lines.append("| 2.4 | Arc duration |")
-    for i, (_num, title, _stem) in enumerate(DURATION_TITLES, start=1):
-        lines.append(f"| 2.4.{i} | {title} |")
-    lines.append("| 2.4.3 | Arc, other |")
+    for num, title, _body in IDENTIFIED_META:
+        lines.append(f"| 2.{num} | {title} |")
     lines.append("| 3 | False alarms (no arc on the clip) |")
     for num, title, _img, _just in FP_META:
         lines.append(f"| 3.{num} | {title} |")
@@ -658,124 +929,44 @@ def write_pm_client_report_md() -> None:
         "",
         "This document defines AI model classes for pantograph arcing alarm video from the "
         "OHL-Pantograph Monitoring System (OPMS) under the Overhead Line Alarm Classification System "
-        "(OACS). **Section 2** is for clips where an arc or spark is visible. **Section 3** is for clips "
-        "where no arc or spark is visible on the video.",
+        "(OACS). **Section 2** lists ten **identified** classes (2.1–2.10) for clips where an arc or spark "
+        "is visible. **Section 3** lists ten **false-alarm** classes (3.1–3.10) where no arc or spark "
+        "appears at the collector.",
+        "",
+        "One alarm record layers fields from section 2: **one** spark type (2.1–2.4), **optional** "
+        "equipment (2.5–2.7 when context applies), **one** duration band (2.8 or 2.9), and **2.10** only if "
+        "1–9 do not fit after review.",
         "",
         ":::page-break:::",
         "",
         "## 2. Alarms with a confirmed arc or spark",
         "",
-        "This section outlines the ten spark and equipment classes, how those classes layer onto a single "
-        "alarm record, and the detection definition for each class.",
+        "Each subsection below is one identified class. Class numbers match the contract list (1–10) and "
+        "section numbers (2.1–2.10).",
         "",
-        "### 2.1 Ten spark and equipment classes",
-        "",
-        "| Class | Name | Recorded as |",
-        "|---|---|---|",
     ]
     for num, title, _body in IDENTIFIED_META:
-        layer = IDENTIFIED_LAYER_BY_CLASS[num]
-        lines.append(f"| {num} | {title} | {layer} |")
-    lines += [
-        "",
-        "Each alarm record combines these fields: one spark type (classes 1–4), one duration band "
-        "(classes 8–9), and equipment categories **section insulator**, **overlap**, and **neutral "
-        "section** (classes 5–7) when the equipment detector, clip context classifier, landmarks, or "
-        "the mapping table apply. Class 10 applies only when classes 1–9 do not fit after review.",
-        "",
-        ":::page-break:::",
-        "",
-        "### 2.2 Overhead line equipment categories — section insulator, overlap, neutral section",
-        "",
-        "Classes **5–7**. The equipment detector labels **section insulator** and **neutral "
-        "section** boxes on the alarm video; the clip context classifier labels **overlap**. "
-        "Landmarks and the mapping table may also apply. More than one category may appear on a clip.",
-        "",
-    ]
-    if (OUT_DIR / EQUIPMENT_SHOWCASE_OUT).is_file():
-        lines += [
-            f"![Overhead-line equipment detection](images/{EQUIPMENT_SHOWCASE_OUT})",
-            "",
-            "**Fig:** Equipment detector output on an alarm frame showing **section insulator** and "
-            "**neutral section** bounding boxes on the overhead line.",
-            "",
-        ]
-    for title, body in EQUIPMENT_TYPE_BLOCKS:
-        lines += [f"#### {title}", "", body, ""]
-    lines += [
-        ":::page-break:::",
-        "",
-        "### 2.3 Spark type",
-        "",
-        "Classes **1–4**. One spark type per alarm.",
-        "",
-    ]
-    for num, title in SPARK_TIER_TITLES:
-        fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[num - 1]
-        img_name = identified_dest_name(fname, eid)
+        wrap = False
         if num > 1:
-            lines += [":::page-break:::", ""]
+            wrap = num in (9, 10)
+            if wrap:
+                lines += [":::page-break:::", "", ":::figure-page:::", ""]
+            else:
+                lines += [":::page-break:::", ""]
         lines += [
-            f"#### 2.3.{num} {title}",
+            f"### 2.{num} {title}",
             "",
-            SPARK_TIER_DEFINITIONS[num],
-            "",
-            f"![{title}](images/{img_name})",
-            "",
-            identified_image_description(num),
-            "",
+            *identified_class_body(num),
         ]
-    lines += [
-        ":::page-break:::",
-        "",
-        "### 2.4 Arc duration",
-        "",
-        "Classes **8–9**. Record arc start, end, and duration in milliseconds on the full clip. Classify "
-        "**short** or **long** using the agreed duration threshold.",
-        "",
-    ]
-    for i, (num, title, _stem) in enumerate(DURATION_TITLES):
-        fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[num - 1]
-        img_name = identified_dest_name(fname, eid)
-        if i > 0:
-            lines += [":::page-break:::", "", ":::figure-page:::", ""]
-        lines += [
-            f"#### 2.4.{i + 1} {title}",
-            "",
-            OTHER_IDENTIFIED_DEFINITIONS[num],
-            "",
-            f"![{title}](images/{img_name})",
-            "",
-            identified_image_description(num),
-            "",
-        ]
-        if i > 0:
+        if wrap:
             lines += [":::end-figure-page:::", ""]
-    num = 10
-    title = IDENTIFIED_META[9][1]
-    fname, eid, _view, _note, _seg_idx = IDENTIFIED_PEAKS[num - 1]
-    img_name = identified_dest_name(fname, eid)
     lines += [
-        ":::page-break:::",
-        "",
-        ":::figure-page:::",
-        "",
-        f"#### 2.4.3 {title}",
-        "",
-        OTHER_IDENTIFIED_DEFINITIONS[num],
-        "",
-        f"![{title}](images/{img_name})",
-        "",
-        identified_image_description(num),
-        "",
-        ":::end-figure-page:::",
-        "",
         ":::page-break:::",
         "",
         "## 3. False alarms (no arc on the clip)",
         "",
-        "This section outlines the ten false-alarm classes and the detection definition for each class, "
-        "for clips where no arc or spark appears at the pantograph collector.",
+        "Each subsection is one false-alarm class (3.1–3.10) for OPMS alarms with no plasma at the "
+        "pantograph–contact-wire contact point.",
         "",
     ]
     for num, title, img, _just in FP_META:
@@ -830,6 +1021,8 @@ def main() -> None:
         if is_identified_pack_image(img.name):
             continue
         normalize_client_image(img)
+    sync_mtr_reference_frames()
+    w += sync_section_insulator_example_images() + sync_overlap_example_images()
     sync_equipment_showcase_image()
     sync_product_ai_images()
     write_pm_client_report_md()
