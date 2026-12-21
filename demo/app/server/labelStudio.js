@@ -94,3 +94,8 @@ export async function importLabelTask(projectId, data) {
         return { taskId: null, error: out.slice(0, 500) };
     }
 }
+
+// Stub for missing function
+export function readCorrectionsForEvent(eventId) {
+  return [];
+}
