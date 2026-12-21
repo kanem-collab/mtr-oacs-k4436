@@ -5,7 +5,7 @@ import {
   addComment,
   fetchEvent,
   fetchEvents,
-  fetchNextUnverified,
+  fetchQueueNeighbors,
   runEventSparkDetection,
   runEventVlm,
   submitVerdict,
@@ -559,27 +559,33 @@ export function useVerificationPage() {
     message.info(`Staged ${cls(pickedClass).name} (${d.side}) — ${Math.round(d.end - d.start)} ms.`);
   };
 
-  const goNext = useCallback(async () => {
-    if (!event) return;
-    setAdvancing(true);
-    try {
-      const nextId = await fetchNextUnverified({
-        event_id: event.event_id,
-        sort_key: event.sort_key,
+  // The alarms either side of this one in the queue. Previous or Next is disabled where there isn't one.
+  const [neighbors, setNeighbors] = useState<{ prev: string | null; next: string | null }>({ prev: null, next: null });
+  useEffect(() => {
+    if (!event?.event_id) return;
+    let cancelled = false;
+    fetchQueueNeighbors({ event_id: event.event_id })
+      .then((n) => {
+        if (!cancelled) setNeighbors(n);
+      })
+      .catch(() => {
+        if (!cancelled) setNeighbors({ prev: null, next: null });
       });
-      if (nextId) navigate(`/verify/${nextId}`);
-      else {
-        message.success("No more unverified events 🎉");
-        navigate("/queue");
-      }
-    } catch {
-      message.error("Could not load next event");
-    } finally {
-      setAdvancing(false);
-    }
-  }, [event, navigate, message]);
+    return () => {
+      cancelled = true;
+    };
+  }, [event?.event_id]);
 
-  const tryNext = () => {
+  const goNext = useCallback(async () => {
+    if (neighbors.next) navigate(`/verify/${neighbors.next}`);
+  }, [neighbors.next, navigate]);
+
+  const goPrevious = useCallback(async () => {
+    if (neighbors.prev) navigate(`/verify/${neighbors.prev}`);
+  }, [neighbors.prev, navigate]);
+
+  // Leaving the alarm drops any bars that were never saved, so ask first.
+  const confirmLeaving = (go: () => Promise<void>) => {
     if (staged.length) {
       modal.confirm({
         title: "Discard staged bars?",
@@ -588,13 +594,16 @@ export function useVerificationPage() {
         cancelText: "Cancel",
         onOk: () => {
           setStaged([]);
-          void goNext();
+          void go();
         },
       });
       return;
     }
-    void goNext();
+    void go();
   };
+
+  const tryNext = () => confirmLeaving(goNext);
+  const tryPrevious = () => confirmLeaving(goPrevious);
 
   const verdictPayloadForDet = (d: Det) => {
     const api = uiToApi(d.side);
@@ -812,6 +821,9 @@ export function useVerificationPage() {
     selectDet,
     stageBar,
     tryNext,
+    tryPrevious,
+    hasPrevious: !!neighbors.prev,
+    hasNext: !!neighbors.next,
     setAllCorrect,
     setVerdict,
     revertIncorrect,

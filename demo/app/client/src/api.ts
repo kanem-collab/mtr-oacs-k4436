@@ -796,6 +796,19 @@ export async function fetchNextUnverified(current?: {
   return res.items.find((i) => i.event_id !== current?.event_id)?.event_id ?? null;
 }
 
+/**
+ * The alarms either side of this one, in the same order as the Alarm Queue (newest first).
+ * Both are null at the ends of the queue, which is how the page knows to disable Previous or Next.
+ */
+export async function fetchQueueNeighbors(current: {
+  event_id: string;
+}): Promise<{ prev: string | null; next: string | null }> {
+  const res = await fetchEvents({ pageSize: 200, sortField: "sort_key", sortOrder: "descend" });
+  const i = res.items.findIndex((x) => x.event_id === current.event_id);
+  if (i < 0) return { prev: null, next: null };
+  return { prev: res.items[i - 1]?.event_id ?? null, next: res.items[i + 1]?.event_id ?? null };
+}
+
 export const mediaUrl = (path: string | null) =>
   path ? withAuth(`${BASE}/media?path=${encodeURIComponent(path)}`) : "";
 
