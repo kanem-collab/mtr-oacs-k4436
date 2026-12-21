@@ -1,8 +1,7 @@
 import {
+  CloseOutlined,
   CommentOutlined,
-  ExperimentOutlined,
-  ExportOutlined,
-  FilterOutlined,
+  FileImageOutlined,
   LeftOutlined,
   RightOutlined,
   SettingOutlined,
@@ -10,43 +9,35 @@ import {
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
-  Alert,
   App,
-  Badge,
   Button,
-  Card,
-  Col,
-  DatePicker,
-  Empty,
+  ConfigProvider,
   InputNumber,
   Popover,
   Progress,
-  Row,
   Select,
+  Skeleton,
   Space,
   Table,
-  Tag,
   Tooltip,
   Typography,
   theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
-import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ApiError,
+  BACKEND_ORIGIN,
   fetchAlarmFilters,
   fetchAlarms,
   fetchEvent,
-  fetchVlmStatus,
   runEventSparkDetection,
-  runEventVlm,
   type AlarmFilterOptions,
   type AlarmQuery,
   type AlarmSummary,
   type EventView,
-  type VlmStatus,
 } from "../api";
 import { formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import {
@@ -54,10 +45,13 @@ import {
   getSavedEquipmentConfThreshold,
   saveEquipmentConfThreshold,
 } from "../settings";
+import { LabelStudioMark } from "../components/LabelStudioMark";
 import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
-
-const { RangePicker } = DatePicker;
+import { FilterBar, type FilterField } from "./alarmQueue/FilterBar";
+import { EmptyState } from "./alarmQueue/EmptyState";
+import { useThemeMode } from "../main";
+import "./alarmQueue.css";
 
 const PAGE_SIZES = [10, 20, 50, 100];
 
@@ -73,20 +67,24 @@ interface QueueRow {
 
 /** Backend filters set on the page; `from`/`to` come from the date range, paging from the pager. */
 type Filters = Omit<AlarmQuery, "from" | "to" | "limit" | "cursor">;
+type ListFilter = "line" | "train" | "fault_type" | "fault_section" | "track" | "grade" | "context_label";
 
-const STATUS_BADGES: Record<string, { status: "default" | "processing" | "success" | "warning"; text: string }> = {
-  unverified: { status: "default", text: "Unverified" },
-  in_review: { status: "processing", text: "In review" },
-  verified: { status: "success", text: "Verified" },
-  follow_up: { status: "warning", text: "Follow-up" },
-  closed: { status: "default", text: "Closed" },
+/** Each verification status: its name and the colour of its dot. */
+const STATUS_STYLES: Record<string, { text: string; dot: string }> = {
+  unverified: { text: "Unverified", dot: "#bfbfbf" },
+  in_review: { text: "In review", dot: "#1677ff" },
+  verified: { text: "Verified", dot: "#52c41a" },
+  follow_up: { text: "Follow-up", dot: "#fa8c16" },
+  closed: { text: "Closed", dot: "#8c8c8c" },
 };
 
-const statusLabel = (s: string) => STATUS_BADGES[s]?.text ?? s;
+/** The AI tier's antd colour name as a hex colour, for its dot. */
+const TIER_HEX: Record<string, string> = { red: "#f5222d", orange: "#fa8c16", gold: "#fadb14" };
+
+const statusLabel = (s: string) => STATUS_STYLES[s]?.text ?? s;
 const options = (values: string[], label: (v: string) => string = (v) => v) =>
   values.map((v) => ({ value: v, label: label(v) }));
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const dash = <Typography.Text type="secondary">—</Typography.Text>;
 
 /** The demo event for an alarm, or null when the demo server has none. */
 async function eventForAlarm(alarm: AlarmSummary): Promise<EventView | null> {
@@ -98,8 +96,45 @@ async function eventForAlarm(alarm: AlarmSummary): Promise<EventView | null> {
   }
 }
 
+/** The alarm's camera still, or a placeholder; hovering it shows the still larger. */
+function Thumb({ url }: { url: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const src = url && !failed ? `${BACKEND_ORIGIN}${url}` : null;
+  const box = (
+    <div className="aq-thumb">
+      {src ? (
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+      ) : (
+        <FileImageOutlined style={{ fontSize: 13, opacity: 0.35 }} />
+      )}
+    </div>
+  );
+  if (!src) return box;
+  return (
+    <Popover
+      placement="right"
+      arrow={false}
+      mouseEnterDelay={0.4}
+      styles={{ body: { padding: 4 } }}
+      content={<img src={src} alt="" className="aq-preview" />}
+    >
+      {box}
+    </Popover>
+  );
+}
+
+/** A small coloured dot followed by text: how status and AI results are shown. */
+function Dot({ color, children }: { color: string; children: ReactNode }) {
+  return (
+    <span className="aq-dot-text">
+      <span className="aq-dot" style={{ background: color }} />
+      {children}
+    </span>
+  );
+}
+
 interface BulkProgressState {
-  kind: "vlm" | "equipment" | "spark";
+  kind: "equipment" | "spark";
   total: number;
   processed: number;
   ok: number;
@@ -112,14 +147,16 @@ export function AlarmQueue() {
   const { message } = App.useApp();
   const labelStudio = useLabelStudioProjects();
   const { token } = theme.useToken();
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const { dark } = useThemeMode();
 
   const [filterOptions, setFilterOptions] = useState<AlarmFilterOptions | null>(null);
   const [filters, setFilters] = useState<Filters>({});
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
 
   const [rows, setRows] = useState<QueueRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  // True until the first page arrives, so the empty state never shows before the loader.
+  const [loading, setLoading] = useState(true);
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(20);
   // The backend pages by cursor: cursors[i] opens page i + 1 (undefined for the first page).
@@ -129,17 +166,11 @@ export function AlarmQueue() {
   // Ignores answers to a request that a newer one has replaced.
   const requestSeq = useRef(0);
 
-  const [vlm, setVlm] = useState<VlmStatus | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
-  const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "spark" | null>(null);
+  const [bulkRunning, setBulkRunning] = useState<"equipment" | "spark" | null>(null);
   const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null);
-  const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(
-    getSavedEquipmentConfThreshold,
-  );
-  const [savedEquipmentConfThreshold, setSavedEquipmentConfThreshold] = useState(
-    getSavedEquipmentConfThreshold,
-  );
-  const pollRef = useRef<number | null>(null);
+  const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(getSavedEquipmentConfThreshold);
+  const [savedEquipmentConfThreshold, setSavedEquipmentConfThreshold] = useState(getSavedEquipmentConfThreshold);
 
   const query = useMemo<AlarmQuery>(
     () => ({
@@ -164,7 +195,10 @@ export function AlarmQueue() {
     } catch (err) {
       if (seq === requestSeq.current) setError(errorText(err));
     } finally {
-      if (seq === requestSeq.current) setLoading(false);
+      if (seq === requestSeq.current) {
+        setLoading(false);
+        setLoadedOnce(true);
+      }
     }
   }, [query, cursors, pageIndex]);
 
@@ -192,52 +226,21 @@ export function AlarmQueue() {
   };
   const goPrevious = () => setPageIndex((i) => Math.max(0, i - 1));
 
-  const stopPolling = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
-
-  const pollVlm = useCallback(() => {
-    stopPolling();
-    pollRef.current = window.setInterval(async () => {
-      try {
-        const status = await fetchVlmStatus();
-        setVlm(status);
-        if (!status.running) {
-          stopPolling();
-          void load();
-          if (status.error) message.error(`AI Validation (VLM) failed: ${status.error}`);
-          else message.success(`AI Validation (VLM) complete (${status.processed} events)`);
-        }
-      } catch {
-        /* keep polling */
-      }
-    }, 1500);
-  }, [load, message, stopPolling]);
-
-  // Resume polling if an analysis is already running (e.g. after a refresh).
-  useEffect(() => {
-    fetchVlmStatus()
-      .then((status) => {
-        setVlm(status);
-        if (status.running) pollVlm();
-      })
-      .catch(() => {});
-    return stopPolling;
-  }, [pollVlm, stopPolling]);
-
-  const vlmRunning = vlm?.running ?? false;
   // The AI runs on demo events, so only selected alarms that have one can be sent.
   const selectedEventIds = rows
     .filter((r) => r.event && selectedRowKeys.includes(r.alarm.id))
     .map((r) => r.event!.event_id);
+  const equipmentConfDirty =
+    Math.round(equipmentConfThreshold * 100) !== Math.round(savedEquipmentConfThreshold * 100);
+  const saveEquipmentConfidence = () => {
+    const saved = saveEquipmentConfThreshold(equipmentConfThreshold);
+    setEquipmentConfThreshold(saved);
+    setSavedEquipmentConfThreshold(saved);
+    message.success(`Saved OHL confidence at ${Math.round(saved * 100)}%`);
+  };
   const bulkProgressPercent = bulkProgress?.total
     ? Math.round((bulkProgress.processed / bulkProgress.total) * 100)
     : 0;
-  const equipmentConfDirty =
-    Math.round(equipmentConfThreshold * 100) !== Math.round(savedEquipmentConfThreshold * 100);
 
   const replaceEvent = (updated: EventView) => {
     setRows((current) =>
@@ -293,78 +296,6 @@ export function AlarmQueue() {
         : message.success(`AI detection finished for ${ok} selected alarm(s)`),
     );
 
-  const runSelectedVlm = () =>
-    runOnSelected("vlm", runEventVlm, (ok, failed) =>
-      failed
-        ? message.warning(`AI Validation (VLM) finished: ${ok} updated, ${failed} failed`)
-        : message.success(`AI Validation (VLM) finished for ${ok} selected alarm(s)`),
-    );
-
-  const saveEquipmentConfidence = () => {
-    const saved = saveEquipmentConfThreshold(equipmentConfThreshold);
-    setEquipmentConfThreshold(saved);
-    setSavedEquipmentConfThreshold(saved);
-    message.success(`Saved OHL confidence at ${Math.round(saved * 100)}%`);
-  };
-
-  const renderOhlStatus = (event: EventView) => {
-    const detection = event.equipment_detection;
-    if (detection.status === "not_analyzed") {
-      return <Tag>Not run</Tag>;
-    }
-
-    if (detection.status === "error") {
-      return (
-        <Tooltip title={detection.error ?? "OHL detection failed"}>
-          <Tag color="error">Error</Tag>
-        </Tooltip>
-      );
-    }
-
-    const maxConfidence =
-      Math.max(
-        detection.summary.max_confidence,
-        detection.summary.max_neutral_confidence ?? 0,
-      ) * 100;
-    const threshold =
-      detection.confidence_threshold == null
-        ? null
-        : Math.round(detection.confidence_threshold * 100);
-    const tooltip = [
-      `${detection.summary.segment_count} segment(s)`,
-      `${detection.summary.box_count + (detection.summary.neutral_box_count ?? 0)} box(es)`,
-      `max ${maxConfidence.toFixed(0)}%`,
-      threshold == null ? null : `threshold ${threshold}%`,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-
-    const classNames = [
-      ...new Set(
-        [detection.sides.left, detection.sides.right].flatMap((side) =>
-          (side?.segments ?? []).map((seg) => seg.class_name).filter(Boolean),
-        ),
-      ),
-    ];
-    const label = classNames.length
-      ? classNames.join(" · ")
-      : detection.summary.detected
-        ? "Detected"
-        : "No OHL";
-
-    return (
-      <Tooltip title={tooltip}>
-        <Space size={4}>
-          <Tag color={detection.summary.detected ? "green" : "default"}>{label}</Tag>
-          {detection.summary.segment_count > 0 && (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {detection.summary.segment_count}
-            </Typography.Text>
-          )}
-        </Space>
-      </Tooltip>
-    );
-  };
 
   const lineName = useCallback(
     (code: string) => filterOptions?.lines.find((l) => l.code === code)?.name ?? code,
@@ -378,146 +309,253 @@ export function AlarmQueue() {
     return options([...new Set(chosen.flatMap((l) => l.trains))].sort());
   }, [filterOptions, filters.line]);
 
+
+
+  /** The OHL equipment found near the spark, as plain text. */
+  const ohlText = (event: EventView) => {
+    const d = event.equipment_detection;
+    if (d.status === "not_analyzed") return <span className="aq-muted">Not run</span>;
+    if (d.status === "error") {
+      return (
+        <Tooltip title={d.error ?? "OHL detection failed"}>
+          <span style={{ color: token.colorError }}>Failed</span>
+        </Tooltip>
+      );
+    }
+    const names = [
+      ...new Set(
+        [d.sides.left, d.sides.right].flatMap((side) =>
+          (side?.segments ?? []).map((seg) => seg.class_name).filter(Boolean),
+        ),
+      ),
+    ];
+    const max = Math.max(d.summary.max_confidence, d.summary.max_neutral_confidence ?? 0) * 100;
+    const tip = [
+      `${d.summary.segment_count} segment(s)`,
+      `${d.summary.box_count + (d.summary.neutral_box_count ?? 0)} box(es)`,
+      `max ${max.toFixed(0)}%`,
+      d.confidence_threshold == null ? null : `threshold ${Math.round(d.confidence_threshold * 100)}%`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <Tooltip title={tip}>
+        {names.length ? (
+          <span className="aq-ellipsis">{names.join(", ")}</span>
+        ) : d.summary.detected ? (
+          <span>Detected</span>
+        ) : (
+          <span className="aq-muted">None</span>
+        )}
+      </Tooltip>
+    );
+  };
+
+  /** The AI's confidence in its result, or null when it found no spark or has not run. */
+  const sparkConf = (r: QueueRow): number | null => {
+    if (!r.event) return null;
+    const spark = sparkDetectionFor(r.event);
+    if (spark.status !== "analyzed" || !spark.summary.detected) return null;
+    return spark.summary.peak_tier_conf ?? spark.summary.max_spark_conf;
+  };
+
+  // Sorting is within the page shown: the backend pages by time, newest first.
+  const sortHint = { title: "Sorts the alarms on this page" };
+  const byNullable = (a: number | null, b: number | null) =>
+    (a ?? Number.NEGATIVE_INFINITY) - (b ?? Number.NEGATIVE_INFINITY);
+
   const columns: ColumnsType<QueueRow> = [
     {
-      title: "Alarm ID",
-      key: "alarm_id",
-      width: 100,
-      render: (_, r) => (
-        <Typography.Text strong style={{ fontFamily: token.fontFamilyCode }}>
-          {r.alarm.source_alarm_id}
-        </Typography.Text>
-      ),
+      title: "Alarm",
+      key: "alarm",
+      width: 230,
+      fixed: "left",
+      sorter: (a, b) => dayjs(a.alarm.occurred_at).valueOf() - dayjs(b.alarm.occurred_at).valueOf(),
+      showSorterTooltip: sortHint,
+      render: (_, r) => {
+        const at = dayjs(r.alarm.occurred_at);
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Thumb url={r.alarm.thumbnail_url} />
+            <div style={{ minWidth: 0 }}>
+              <div className="aq-id">{r.alarm.source_alarm_id}</div>
+              <Tooltip title={at.format("dddd D MMMM YYYY, HH:mm:ss")} placement="bottomLeft">
+                <div className="aq-sub">{at.format("D MMM, HH:mm")}</div>
+              </Tooltip>
+            </div>
+          </div>
+        );
+      },
     },
     {
-      title: "Time",
-      key: "time",
-      width: 130,
-      render: (_, r) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text>{dayjs(r.alarm.occurred_at).format("DD MMM YYYY")}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {dayjs(r.alarm.occurred_at).format("HH:mm")}
-          </Typography.Text>
-        </Space>
-      ),
-    },
-    {
-      title: "Line / train",
+      title: "Line",
       key: "line",
-      width: 150,
+      width: 170,
       render: (_, r) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text>{lineName(r.alarm.line_code)}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {r.alarm.train_no}
+        <div>
+          <div>{lineName(r.alarm.line_code)}</div>
+          <div className="aq-sub">
+            Train {r.alarm.train_no}
             {r.alarm.track ? ` · ${r.alarm.track}` : ""}
-          </Typography.Text>
-        </Space>
+          </div>
+        </div>
       ),
     },
     {
       title: "Section",
       key: "section",
-      width: 190,
-      render: (_, r) => r.alarm.fault_section ?? dash,
+      width: 180,
+      render: (_, r) =>
+        r.alarm.fault_section ? (
+          <Tooltip title={r.alarm.fault_section} placement="topLeft">
+            <span className="aq-ellipsis aq-muted-strong">{r.alarm.fault_section}</span>
+          </Tooltip>
+        ) : (
+          <span className="aq-muted">—</span>
+        ),
     },
     {
       title: "Fault",
       key: "fault",
-      width: 150,
+      width: 160,
+      sorter: (a, b) => byNullable(a.alarm.fault_value, b.alarm.fault_value),
+      showSorterTooltip: sortHint,
       render: (_, r) =>
         r.alarm.fault_type ? (
-          <Space direction="vertical" size={0}>
-            <Typography.Text>{r.alarm.fault_type}</Typography.Text>
-            {r.alarm.fault_value !== null && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {r.alarm.fault_value}
-                {r.alarm.fault_unit ? ` ${r.alarm.fault_unit}` : ""}
-                {r.alarm.grade ? ` · grade ${r.alarm.grade}` : ""}
-              </Typography.Text>
-            )}
-          </Space>
+          <div>
+            <div>{r.alarm.fault_type}</div>
+            <div className="aq-sub aq-num">
+              {[
+                r.alarm.fault_value !== null
+                  ? `${r.alarm.fault_value}${r.alarm.fault_unit ? ` ${r.alarm.fault_unit}` : ""}`
+                  : null,
+                r.alarm.grade ? `Grade ${r.alarm.grade}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+          </div>
         ) : (
-          dash
+          <span className="aq-muted">—</span>
         ),
     },
     {
-      title: "Status",
-      key: "status",
-      width: 110,
-      render: (_, r) => {
-        const badge = STATUS_BADGES[r.alarm.verification_status];
-        return badge ? <Badge status={badge.status} text={badge.text} /> : r.alarm.verification_status;
-      },
-    },
-    {
-      title: "AI label",
-      key: "ai_label",
+      title: "AI result",
+      key: "ai",
       width: 230,
+      sorter: (a, b) => byNullable(sparkConf(a), sparkConf(b)),
+      showSorterTooltip: sortHint,
       render: (_, r) => {
-        if (!r.event) return dash;
+        if (!r.event) return <span className="aq-muted">No footage</span>;
         const spark = sparkDetectionFor(r.event);
         const label = formatQueueAiLabel(r.event);
+        if (spark.status === "not_analyzed") return <span className="aq-muted">Not run</span>;
         if (spark.status === "error") {
           return (
             <Tooltip title={spark.error ?? "Spark detection failed"}>
-              <Tag color="error">{label}</Tag>
+              <Dot color={token.colorError}>Failed</Dot>
             </Tooltip>
           );
         }
-        const tierTag = spark.summary.peak_tier ?? label;
-        const showConf = spark.status === "analyzed" && spark.summary.detected;
-        const conf = spark.summary.peak_tier_conf ?? spark.summary.max_spark_conf;
+        const conf = sparkConf(r);
+        const hex = conf !== null ? TIER_HEX[sparkTierColor(spark.summary.peak_tier)] ?? "#bfbfbf" : "#d9d9d9";
         return (
-          <Tooltip title={showConf ? `${label} · ${(conf * 100).toFixed(0)}% confidence` : label}>
-            <Space size={4}>
-              <Tag color={sparkTierColor(tierTag)} style={{ marginInlineEnd: 0 }}>{label}</Tag>
-              {showConf && (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {(conf * 100).toFixed(0)}%
-                </Typography.Text>
-              )}
-            </Space>
-          </Tooltip>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <Tooltip title={label} placement="topLeft">
+              <span style={{ minWidth: 0 }}>
+                <Dot color={hex}>
+                  <span className="aq-ellipsis">{label}</span>
+                </Dot>
+              </span>
+            </Tooltip>
+            {conf !== null && <span className="aq-sub aq-num" style={{ marginInlineStart: "auto" }}>{Math.round(conf * 100)}%</span>}
+          </div>
         );
       },
     },
     {
-      title: "OHL label",
+      title: "OHL",
       key: "ohl",
-      width: 170,
-      render: (_, r) => (r.event ? renderOhlStatus(r.event) : dash),
+      width: 160,
+      render: (_, r) => (r.event ? ohlText(r.event) : <span className="aq-muted">—</span>),
     },
     {
-      title: "Notes",
-      key: "comments",
-      width: 70,
-      align: "center",
+      title: "Status",
+      key: "status",
+      width: 120,
+      render: (_, r) => {
+        const st = STATUS_STYLES[r.alarm.verification_status];
+        return <Dot color={st?.dot ?? "#bfbfbf"}>{statusLabel(r.alarm.verification_status)}</Dot>;
+      },
+    },
+    {
+      title: "",
+      key: "notes",
+      width: 56,
+      align: "right",
       render: (_, r) =>
         r.event && r.event.comments.length > 0 ? (
-          <Badge count={r.event.comments.length} size="small">
-            <CommentOutlined />
-          </Badge>
-        ) : (
-          dash
-        ),
+          <Tooltip title={`${r.event.comments.length} note${r.event.comments.length === 1 ? "" : "s"}`}>
+            <span className="aq-sub aq-num" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+              <CommentOutlined />
+              {r.event.comments.length}
+            </span>
+          </Tooltip>
+        ) : null,
     },
   ];
 
   const selectedWithoutEvent = selectedRowKeys.length - selectedEventIds.length;
 
-  // The filters most people use stay in view; the rest sit behind "More filters".
-  const moreFilterKeys: (keyof Filters)[] = ["fault_section", "track", "grade", "context_label", "media_complete"];
   const isSet = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null);
-  const moreFiltersActive = moreFilterKeys.filter((k) => isSet(filters[k])).length;
-  const anyFilterActive =
-    Object.values(filters).some(isSet) || Boolean(range?.[0] || range?.[1]);
+  const anyFilterActive = Object.values(filters).some(isSet) || Boolean(range?.[0] || range?.[1]);
   const clearFilters = () => {
     restart();
     setFilters({});
     setRange(null);
   };
+
+  const listField = (key: ListFilter, label: string, opts: { value: string; label: string }[]): FilterField => ({
+    key,
+    label,
+    kind: "multi",
+    options: opts,
+    value: filters[key] ?? [],
+  });
+  const filterFields: FilterField[] = [
+    listField(
+      "line",
+      "Line",
+      (filterOptions?.lines ?? []).map((l) => ({ value: l.code, label: l.name })),
+    ),
+    listField("train", "Train", trainOptions),
+    {
+      key: "date",
+      label: "Date",
+      kind: "date",
+      value: range,
+      min: filterOptions?.earliest ? dayjs(filterOptions.earliest) : undefined,
+      max: filterOptions?.latest ? dayjs(filterOptions.latest) : undefined,
+    },
+    listField("fault_type", "Fault type", options(filterOptions?.fault_types ?? [])),
+    listField("fault_section", "Section", options(filterOptions?.fault_sections ?? [])),
+    listField("track", "Track", options(filterOptions?.tracks ?? [])),
+    listField("grade", "Grade", options(filterOptions?.grades ?? [])),
+    listField("context_label", "Context", options(filterOptions?.context_labels ?? [])),
+    {
+      key: "media_complete",
+      label: "Media",
+      kind: "single",
+      options: [
+        { value: "true", label: "Complete" },
+        { value: "false", label: "Incomplete" },
+      ],
+      value: filters.media_complete === undefined ? undefined : String(filters.media_complete),
+    },
+  ];
+
+  const statusTab = filters.status?.length === 1 ? filters.status[0] : "all";
+  const statusTabs = ["all", ...(filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES))];
 
   const settingsPanel = (
     <Space direction="vertical" size={16} style={{ width: 300 }}>
@@ -555,11 +593,7 @@ export function AlarmQueue() {
             }}
             style={{ width: 90 }}
           />
-          <Button
-            type="primary"
-            disabled={!equipmentConfDirty || !!bulkRunning}
-            onClick={saveEquipmentConfidence}
-          >
+          <Button type="primary" disabled={!equipmentConfDirty || !!bulkRunning} onClick={saveEquipmentConfidence}>
             Save
           </Button>
         </Space>
@@ -567,329 +601,255 @@ export function AlarmQueue() {
     </Space>
   );
 
-  const multiSelect = (
-    key: "line" | "train" | "status" | "fault_type" | "fault_section" | "track" | "grade" | "context_label",
-    placeholder: string,
-    opts: { value: string; label: string }[],
-  ) => (
-    <Select
-      mode="multiple"
-      allowClear
-      style={{ width: "100%" }}
-      placeholder={placeholder}
-      options={opts}
-      value={filters[key] as string[] | undefined}
-      onChange={(v: string[]) => setFilter(key, v)}
-      maxTagCount="responsive"
-    />
-  );
-
-  const bulkLabel =
-    bulkProgress?.kind === "vlm"
-      ? "AI Validation (VLM)"
-      : bulkProgress?.kind === "spark"
-        ? "AI detection"
-        : "OHL equipment detection";
+  // Opens the project chosen in Settings, else Label Studio's home page.
+  const labelStudioHref =
+    labelStudio.openUrl ?? (labelStudio.catalog?.label_studio_url || "http://192.168.50.214:8081");
+  const labelStudioProject = labelStudio.selectedProject?.title ?? null;
 
   return (
-    <PageContainer
-      header={{ title: "Alarm Queue" }}
-      breadcrumbRender={false}
-      extra={[
-        <Button
-          key="label-studio"
-          type="text"
-          icon={<ExportOutlined />}
-          href="http://192.168.50.214:8081/projects/4/data"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Label Studio
-        </Button>,
-        <Popover key="settings" trigger="click" placement="bottomRight" title="Queue settings" content={settingsPanel}>
-          <Tooltip title="Queue settings">
-            <Button icon={<SettingOutlined />} />
-          </Tooltip>
-        </Popover>,
-      ]}
-    >
-      {/* AI Validation (VLM) status is hidden with its button: the VLM is not in the tender scope.
-      {vlm && (vlmRunning || vlm.finishedAt) && ( ... )}
-      */}
-
-      {error && (
-        <Alert type="error" showIcon message="Could not load alarms" description={error} style={{ marginBottom: 16 }} />
-      )}
-
-      <Card
-        styles={{ body: { padding: 0 } }}
-        style={{ borderRadius: 12, overflow: "hidden", boxShadow: token.boxShadowTertiary }}
-      >
-        {/* Filters on the left, the AI action on the right. */}
-        <div style={{ padding: "16px 16px 12px" }}>
-          <Row gutter={[12, 12]} align="middle" wrap>
-            <Col flex="auto">
-              <Row gutter={[8, 8]}>
-                <Col xs={12} md={8} lg={4}>
-                  {multiSelect(
-                    "line",
-                    "Line",
-                    (filterOptions?.lines ?? []).map((l) => ({ value: l.code, label: l.name })),
-                  )}
-                </Col>
-                <Col xs={12} md={8} lg={4}>
-                  {multiSelect("train", "Train", trainOptions)}
-                </Col>
-                <Col xs={24} md={8} lg={7}>
-                  <RangePicker
-                    style={{ width: "100%" }}
-                    value={range}
-                    minDate={filterOptions?.earliest ? dayjs(filterOptions.earliest) : undefined}
-                    maxDate={filterOptions?.latest ? dayjs(filterOptions.latest) : undefined}
-                    onChange={(v) => {
-                      restart();
-                      setRange(v);
-                    }}
-                  />
-                </Col>
-                <Col xs={12} md={8} lg={4}>
-                  {multiSelect("status", "Status", options(filterOptions?.verification_statuses ?? [], statusLabel))}
-                </Col>
-                <Col xs={12} md={8} lg={5}>
-                  {multiSelect("fault_type", "Fault type", options(filterOptions?.fault_types ?? []))}
-                </Col>
-              </Row>
-            </Col>
-            <Col flex="none">
-              <Space size={8}>
-                <Badge count={moreFiltersActive} size="small">
-                  <Button
-                    type={showMoreFilters ? "primary" : "default"}
-                    ghost={showMoreFilters}
-                    icon={<FilterOutlined />}
-                    onClick={() => setShowMoreFilters((s) => !s)}
-                  >
-                    More filters
-                  </Button>
-                </Badge>
-                {anyFilterActive && (
-                  <Button type="link" onClick={clearFilters} style={{ paddingInline: 4 }}>
-                    Clear all
-                  </Button>
-                )}
-              </Space>
-            </Col>
-          </Row>
-          {showMoreFilters && (
-            <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
-              <Col xs={12} md={8} lg={5}>
-                {multiSelect("fault_section", "Section", options(filterOptions?.fault_sections ?? []))}
-              </Col>
-              <Col xs={12} md={8} lg={4}>
-                {multiSelect("track", "Track", options(filterOptions?.tracks ?? []))}
-              </Col>
-              <Col xs={12} md={8} lg={4}>
-                {multiSelect("grade", "Grade", options(filterOptions?.grades ?? []))}
-              </Col>
-              <Col xs={12} md={8} lg={5}>
-                {multiSelect("context_label", "Context", options(filterOptions?.context_labels ?? []))}
-              </Col>
-              <Col xs={12} md={8} lg={6}>
-                <Select
-                  allowClear
-                  style={{ width: "100%" }}
-                  placeholder="Media completeness"
-                  options={[
-                    { label: "Complete", value: "true" },
-                    { label: "Incomplete", value: "false" },
-                  ]}
-                  value={filters.media_complete === undefined ? undefined : String(filters.media_complete)}
-                  onChange={(v?: string) =>
-                    setFilter("media_complete", v === undefined ? undefined : v === "true")
-                  }
-                />
-              </Col>
-            </Row>
-          )}
+    <PageContainer pageHeaderRender={false}>
+      {/* Page title and a line of text, with the page's tools at the right. */}
+      <div className="aq-head">
+        <div style={{ minWidth: 0 }}>
+          <h1 className="aq-title" style={{ color: token.colorText }}>
+            Alarm Queue
+          </h1>
+          <p className="aq-lede" style={{ color: token.colorTextSecondary }}>
+            OPMS arcing alarms, triaged by the AI. A flash away from the pantograph–contact-wire
+            contact point is a false alarm. Click an alarm to review it.
+          </p>
         </div>
-
-        {/* Selection bar: what is ticked, and the AI action to run on it. */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: "wrap",
-            minHeight: 48,
-            padding: "8px 16px",
-            background: selectedRowKeys.length ? token.colorPrimaryBg : token.colorFillQuaternary,
-            borderTop: `1px solid ${token.colorBorderSecondary}`,
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
-            transition: "background 0.2s",
-          }}
-        >
-          {selectedRowKeys.length ? (
-            <Space size={8} wrap>
-              <Typography.Text strong>
-                {selectedRowKeys.length} alarm{selectedRowKeys.length === 1 ? "" : "s"} selected
-              </Typography.Text>
-              {selectedWithoutEvent > 0 && (
-                <Typography.Text type="secondary">
-                  ({selectedWithoutEvent} without footage will be skipped)
-                </Typography.Text>
-              )}
-              <Button type="link" size="small" onClick={() => setSelectedRowKeys([])} disabled={!!bulkRunning}>
-                Clear selection
-              </Button>
-            </Space>
-          ) : (
-            <Typography.Text type="secondary">
-              {loading ? "Loading alarms…" : `${rows.length} alarm${rows.length === 1 ? "" : "s"} on this page`}
-            </Typography.Text>
-          )}
-          <Space wrap>
-            <Tooltip
-              title={
-                selectedEventIds.length
-                  ? "Find sparks in the footage and set each alarm's AI label"
-                  : "Select alarms with the checkboxes first"
-              }
-            >
-              <Button
-                type="primary"
-                icon={<ThunderboltFilled />}
-                disabled={!selectedEventIds.length || !!bulkRunning}
-                loading={bulkRunning === "spark"}
-                onClick={runSelectedSparkDetection}
-              >
-                {selectedEventIds.length
-                  ? `Run AI detection (${selectedEventIds.length})`
-                  : "Run AI detection"}
-              </Button>
-            </Tooltip>
-            {/* AI Validation (VLM) is hidden: it is not in the tender scope.
-            <Tooltip title="Optional second opinion from the vision-language model; it does not change the AI label">
-              <Button
-                icon={<ExperimentOutlined />}
-                disabled={!selectedEventIds.length || !!bulkRunning || vlmRunning}
-                loading={bulkRunning === "vlm"}
-                onClick={runSelectedVlm}
-              >
-                AI Validation (VLM)
-              </Button>
-            </Tooltip>
-            */}
-          </Space>
-        </div>
-
-        {/* Progress of an AI run on the selected alarms. */}
-        {bulkProgress && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-              padding: "8px 16px",
-              borderBottom: `1px solid ${token.colorBorderSecondary}`,
-            }}
+        <Space size={8} wrap>
+          <Popover trigger="click" placement="bottomRight" arrow={false} title="Queue settings" content={settingsPanel}>
+            <Button icon={<SettingOutlined />}>Settings</Button>
+          </Popover>
+          <Tooltip
+            title={
+              labelStudioProject
+                ? `Open ${labelStudioProject} in Label Studio. Change the project in Settings.`
+                : "Open Label Studio. Choose a project in Settings."
+            }
           >
-            <ThunderboltFilled style={{ color: token.colorWarning }} />
-            <Typography.Text strong>
-              {bulkLabel}
+            <Button
+              href={labelStudioHref}
+              target="_blank"
+              rel="noreferrer"
+              icon={<LabelStudioMark size={14} />}
+              style={{ maxWidth: 260 }}
+            >
+              <span className="aq-ellipsis">
+                Label Studio
+                {labelStudioProject && (
+                  <span style={{ color: token.colorTextTertiary }}> · {labelStudioProject}</span>
+                )}
+              </span>
+            </Button>
+          </Tooltip>
+        </Space>
+      </div>
+
+      <div className={`aq-surface${dark ? " aq-dark" : ""}`} style={{ background: token.colorBgContainer, borderColor: token.colorBorderSecondary }}>
+        {/* Status tabs. */}
+        <div className="aq-tabs-row" style={{ borderColor: token.colorSplit }}>
+          <div className="aq-tabs" role="tablist">
+            {statusTabs.map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="tab"
+                aria-selected={statusTab === s}
+                className={`aq-tab${statusTab === s ? " aq-tab-on" : ""}`}
+                onClick={() => setFilter("status", s === "all" ? undefined : [s])}
+              >
+                {s === "all" ? "All alarms" : statusLabel(s)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <FilterBar
+          fields={filterFields}
+          onMulti={(key, v) => setFilter(key as ListFilter, v)}
+          onSingle={(key, v) => setFilter("media_complete", v === undefined ? undefined : v === "true")}
+          onDate={(_, v) => {
+            restart();
+            setRange(v);
+          }}
+          onClearAll={clearFilters}
+        />
+
+        {bulkProgress && (
+          <div className="aq-progress-row" style={{ borderColor: token.colorSplit }}>
+            <ThunderboltFilled style={{ color: token.colorPrimary }} />
+            <span>
+              {bulkProgress.kind === "spark" ? "AI detection" : "OHL detection"}
               {bulkRunning === bulkProgress.kind ? " running" : " complete"}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              {bulkProgress.processed}/{bulkProgress.total}
-              {bulkProgress.currentId ? ` · now on ${bulkProgress.currentId}` : ""}
-            </Typography.Text>
+            </span>
+            <span className="aq-sub aq-num">
+              {bulkProgress.processed} of {bulkProgress.total}
+              {bulkProgress.failed > 0 ? ` · ${bulkProgress.failed} failed` : ""}
+              {bulkProgress.currentId ? ` · ${bulkProgress.currentId}` : ""}
+            </span>
             <Progress
               percent={bulkProgressPercent}
-              status={
-                bulkProgress.failed > 0
-                  ? "exception"
-                  : bulkRunning === bulkProgress.kind
-                    ? "active"
-                    : "success"
-              }
+              showInfo={false}
               size="small"
-              style={{ flex: 1, minWidth: 160, margin: 0 }}
+              status={bulkProgress.failed > 0 ? "exception" : "active"}
+              style={{ flex: 1, margin: 0, maxWidth: 320 }}
             />
-            <Tag color="success" style={{ marginInlineEnd: 0 }}>{bulkProgress.ok} updated</Tag>
-            {bulkProgress.failed > 0 && <Tag color="error">{bulkProgress.failed} failed</Tag>}
           </div>
         )}
 
-        <Table<QueueRow>
-          rowKey={(r) => r.alarm.id}
-          rowSelection={{
-            selectedRowKeys,
-            preserveSelectedRowKeys: true,
-            onChange: setSelectedRowKeys,
-          }}
-          columns={columns}
-          dataSource={rows}
-          loading={loading}
-          size="middle"
-          scroll={{ x: 1250 }}
-          pagination={false}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={anyFilterActive ? "No alarms match these filters" : "No alarms yet"}
-              >
-                {anyFilterActive && <Button onClick={clearFilters}>Clear filters</Button>}
-              </Empty>
-            ),
-          }}
-          onRow={(r) => ({
-            // Open the alarm's review page; not from the selection checkbox, and only when the
-            // demo server has an event for it.
-            onClick: (e) => {
-              if (!r.event) return;
-              if ((e.target as HTMLElement).closest(".ant-table-selection-column")) return;
-              navigate(`/verify/${r.alarm.source_alarm_id}`);
-            },
-            title: r.event ? undefined : "No footage for this alarm, so it cannot be reviewed",
-            style: { cursor: r.event ? "pointer" : "default", opacity: r.event ? 1 : 0.55 },
-          })}
-        />
+        {error && (
+          <div className="aq-error-row" style={{ color: token.colorError, borderColor: token.colorSplit }}>
+            Could not load alarms: {error}
+            <Button size="small" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        )}
 
-        {/* Pager. */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: "wrap",
-            padding: "10px 16px",
-            borderTop: `1px solid ${token.colorBorderSecondary}`,
+        <ConfigProvider
+          theme={{
+            components: {
+              Table: {
+                headerBg: token.colorBgContainer,
+                headerColor: token.colorTextTertiary,
+                headerSplitColor: "transparent",
+                headerSortActiveBg: token.colorBgContainer,
+                headerSortHoverBg: token.colorFillQuaternary,
+                borderColor: token.colorSplit,
+                rowHoverBg: token.colorFillQuaternary,
+                rowSelectedBg: token.colorPrimaryBg,
+                rowSelectedHoverBg: token.colorPrimaryBgHover,
+                bodySortBg: "transparent",
+                cellPaddingBlock: 10,
+                cellPaddingInline: 12,
+                headerBorderRadius: 0,
+                fontSize: 13,
+              },
+            },
           }}
         >
-          <Typography.Text type="secondary">Page {pageIndex + 1}</Typography.Text>
-          <Space size={8}>
+          <Table<QueueRow>
+            className="aq-table"
+            sticky
+            rowKey={(r) => r.alarm.id}
+            rowSelection={{
+              selectedRowKeys,
+              preserveSelectedRowKeys: true,
+              onChange: setSelectedRowKeys,
+              columnWidth: 44,
+              fixed: true,
+            }}
+            columns={columns}
+            dataSource={rows}
+            // The first load shows skeleton rows instead; later loads dim the rows under a spinner.
+            loading={loadedOnce && loading}
+            scroll={{ x: 1180 }}
+            pagination={false}
+            locale={{
+              emptyText: !loadedOnce ? (
+                <div style={{ padding: "4px 12px" }}>
+                  {Array.from({ length: 8 }, (_, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0" }}>
+                      <Skeleton.Button active size="small" style={{ width: 48, height: 32 }} />
+                      <Skeleton active title={false} paragraph={{ rows: 1, width: `${40 + ((i * 17) % 45)}%` }} />
+                    </div>
+                  ))}
+                </div>
+              ) : loading ? (
+                <div style={{ height: 160 }} />
+              ) : (
+                <EmptyState filtered={anyFilterActive} />
+              ),
+            }}
+            onRow={(r) => ({
+              // Open the alarm's review page; not from the selection checkbox, and only when the
+              // demo server has an event for it.
+              onClick: (e) => {
+                if (!r.event) return;
+                if ((e.target as HTMLElement).closest(".ant-table-selection-column")) return;
+                navigate(`/verify/${r.alarm.source_alarm_id}`);
+              },
+              onKeyDown: (e) => {
+                if (r.event && e.key === "Enter" && e.target === e.currentTarget) {
+                  navigate(`/verify/${r.alarm.source_alarm_id}`);
+                }
+              },
+              tabIndex: r.event ? 0 : undefined,
+              title: r.event ? undefined : "No footage for this alarm, so it cannot be reviewed",
+              className: `aq-row${r.event ? " aq-clickable" : " aq-no-media"}`,
+            })}
+          />
+        </ConfigProvider>
+
+        <div className="aq-footer" style={{ borderColor: token.colorSplit }}>
+          <span className="aq-sub aq-num">Page {pageIndex + 1}</span>
+          <Space size={6}>
             <Select
               size="small"
               variant="borderless"
               value={pageSize}
-              options={PAGE_SIZES.map((n) => ({ value: n, label: `${n} per page` }))}
+              options={PAGE_SIZES.map((n) => ({ value: n, label: `${n} rows` }))}
               onChange={(n: number) => {
                 restart();
                 setPageSize(n);
               }}
+              popupMatchSelectWidth={false}
             />
             <Tooltip title="Previous page">
-              <Button size="small" icon={<LeftOutlined />} disabled={pageIndex === 0 || loading} onClick={goPrevious} />
+              <Button
+                size="small"
+                icon={<LeftOutlined />}
+                aria-label="Previous page"
+                disabled={pageIndex === 0 || loading}
+                onClick={goPrevious}
+              />
             </Tooltip>
             <Tooltip title="Next page">
-              <Button size="small" icon={<RightOutlined />} disabled={!nextCursor || loading} onClick={goNext} />
+              <Button
+                size="small"
+                icon={<RightOutlined />}
+                aria-label="Next page"
+                disabled={!nextCursor || loading}
+                onClick={goNext}
+              />
             </Tooltip>
           </Space>
         </div>
-      </Card>
+      </div>
+
+      {/* Floating bar for the selected alarms. */}
+      <div className={`aq-bulk-dock${selectedRowKeys.length ? " aq-open" : ""}`}>
+        <div className="aq-bulk" aria-hidden={!selectedRowKeys.length}>
+          <span className="aq-num" style={{ fontWeight: 500 }}>
+            {selectedRowKeys.length} selected
+          </span>
+          {selectedWithoutEvent > 0 && (
+            <span style={{ opacity: 0.6, fontSize: 12 }}>{selectedWithoutEvent} without footage skipped</span>
+          )}
+          <span className="aq-bulk-sep" />
+          <button
+            type="button"
+            className="aq-bulk-btn"
+            disabled={!selectedEventIds.length || !!bulkRunning}
+            onClick={runSelectedSparkDetection}
+          >
+            <ThunderboltFilled />
+            {bulkRunning === "spark" ? "Running…" : "Run AI detection"}
+          </button>
+          <button
+            type="button"
+            className="aq-bulk-btn aq-bulk-icon"
+            aria-label="Clear selection"
+            disabled={!!bulkRunning}
+            onClick={() => setSelectedRowKeys([])}
+          >
+            <CloseOutlined />
+          </button>
+        </div>
+      </div>
     </PageContainer>
   );
 }

@@ -1,0 +1,482 @@
+/* Alarm Queue: one quiet surface (tabs, filter bar, table, pager) in the manner of Linear,
+   Stripe or Vercel lists. Colours that follow the theme are set inline from antd tokens. */
+
+.aq-surface {
+  border: 1px solid;
+  border-radius: 10px;
+  overflow: clip;
+  font-size: 13px;
+}
+
+/* ---- Text helpers --------------------------------------------------------- */
+.aq-sub {
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+  line-height: 18px;
+}
+.aq-muted {
+  color: rgba(0, 0, 0, 0.35);
+}
+.aq-muted-strong {
+  color: rgba(0, 0, 0, 0.65);
+}
+.aq-num {
+  font-variant-numeric: tabular-nums;
+}
+.aq-id {
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.1px;
+}
+.aq-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.aq-dot-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+}
+.aq-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* ---- Status tabs ---------------------------------------------------------- */
+.aq-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid;
+  flex-wrap: wrap;
+}
+.aq-tabs {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.aq-tab {
+  position: relative;
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 14px 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.aq-tab:hover {
+  color: rgba(0, 0, 0, 0.85);
+}
+.aq-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform 0.2s ease;
+}
+.aq-tab-on {
+  color: rgba(0, 0, 0, 0.88);
+}
+.aq-tab-on::after {
+  transform: scaleX(1);
+}
+.aq-tab:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---- Filter bar ----------------------------------------------------------- */
+.aq-filterbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  min-height: 48px;
+}
+.aq-add-filter {
+  color: rgba(0, 0, 0, 0.55) !important;
+  font-weight: 500;
+}
+.aq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+  max-width: 340px;
+  background: rgba(0, 0, 0, 0.015);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+  animation: aq-pop 0.16s ease-out both;
+}
+.aq-chip:hover {
+  border-color: rgba(0, 0, 0, 0.2);
+  background: rgba(0, 0, 0, 0.03);
+}
+.aq-chip > span:nth-child(3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aq-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: rgba(0, 0, 0, 0.4);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.aq-chip-x:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: rgba(0, 0, 0, 0.8);
+}
+@keyframes aq-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+/* Options inside a filter's popover */
+.aq-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.aq-option:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.aq-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+.aq-check-on {
+  background: #1677ff;
+  border-color: #1677ff;
+}
+
+/* ---- Inline rows: progress and errors ------------------------------------ */
+.aq-progress-row,
+.aq-error-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-top: 1px solid;
+  font-size: 12.5px;
+  animation: aq-fade 0.2s ease-out both;
+}
+.aq-error-row {
+  justify-content: space-between;
+}
+@keyframes aq-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- Table ---------------------------------------------------------------- */
+.aq-table .ant-table-thead > tr > th {
+  font-size: 12px;
+  font-weight: 500;
+  padding-block: 8px !important;
+}
+.aq-table .aq-row.aq-clickable {
+  cursor: pointer;
+}
+.aq-table .aq-row.aq-no-media > td {
+  opacity: 0.5;
+}
+.aq-table .aq-row:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: -2px;
+}
+.aq-table .ant-table-tbody > tr > td {
+  vertical-align: middle;
+}
+.aq-table .ant-table-tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+
+.aq-thumb {
+  width: 48px;
+  height: 32px;
+  flex: none;
+  border-radius: 5px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+.aq-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.aq-preview {
+  display: block;
+  width: 380px;
+  max-width: 60vw;
+  border-radius: 6px;
+}
+
+/* ---- Footer --------------------------------------------------------------- */
+.aq-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 8px 16px;
+  border-top: 1px solid;
+}
+
+/* ---- Floating bar for the selected alarms -------------------------------- */
+.aq-bulk-dock {
+  position: sticky;
+  bottom: 24px;
+  height: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  transition: margin-top 0.25s ease;
+}
+.aq-bulk-dock.aq-open {
+  margin-top: 72px;
+}
+.aq-bulk {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 10px;
+  background: #18181b;
+  color: #fafafa;
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(16px);
+  transition:
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.16s ease;
+}
+.aq-bulk-dock.aq-open .aq-bulk {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+.aq-bulk-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.aq-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.aq-bulk-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.aq-bulk-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.aq-bulk-icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  background: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aq-chip,
+  .aq-progress-row,
+  .aq-error-row {
+    animation: none;
+  }
+  .aq-bulk,
+  .aq-bulk-dock,
+  .aq-tab,
+  .aq-tab::after {
+    transition: none;
+  }
+}
+
+/* ---- Dark mode ------------------------------------------------------------ */
+.aq-dark .aq-sub {
+  color: rgba(255, 255, 255, 0.45);
+}
+.aq-dark .aq-muted {
+  color: rgba(255, 255, 255, 0.35);
+}
+.aq-dark .aq-muted-strong {
+  color: rgba(255, 255, 255, 0.65);
+}
+.aq-dark .aq-tab {
+  color: rgba(255, 255, 255, 0.45);
+}
+.aq-dark .aq-tab:hover,
+.aq-dark .aq-tab-on {
+  color: rgba(255, 255, 255, 0.9);
+}
+.aq-dark .aq-add-filter {
+  color: rgba(255, 255, 255, 0.6) !important;
+}
+.aq-dark .aq-chip {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+.aq-dark .aq-chip:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.aq-dark .aq-chip-x {
+  color: rgba(255, 255, 255, 0.45);
+}
+.aq-dark .aq-thumb {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* ---- Page header (title and a line of text above the table) --------------- */
+.aq-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 4px 0 16px;
+}
+.aq-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.01em;
+}
+.aq-lede {
+  margin: 4px 0 0;
+  max-width: 640px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* ---- Filter dropdowns: the field's name sits inside its control ------------ */
+.aq-filterbar {
+  gap: 8px;
+  padding: 12px 16px;
+}
+.aq-filter-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.45);
+  margin-inline-end: 2px;
+}
+.aq-dark .aq-filter-label {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* ---- Multi-value filter: a select-like box with a text summary ------------ */
+.aq-ms {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  min-width: 0;
+}
+.aq-ms:focus-visible {
+  outline: none;
+}
+.aq-ms-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.aq-ms-option:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.aq-dark .aq-ms-option:hover,
+.ant-popover .aq-ms-option:hover {
+  background: rgba(128, 128, 128, 0.1);
+}
