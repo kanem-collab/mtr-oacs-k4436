@@ -1,55 +1,50 @@
 import {
   CommentOutlined,
-  DeleteOutlined,
   ExperimentOutlined,
   ExportOutlined,
+  LeftOutlined,
   ReloadOutlined,
+  RightOutlined,
   ThunderboltFilled,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
+  Alert,
   App,
   Badge,
   Button,
   Card,
   Col,
   DatePicker,
-  Input,
   InputNumber,
-  Popconfirm,
   Progress,
   Row,
   Select,
   Space,
-  Switch,
   Table,
   Tag,
   Tooltip,
   Typography,
 } from "antd";
-import type { ColumnsType, TablePaginationConfig } from "antd/es/table/interface";
-import dayjs from "dayjs";
-import { useCallback, useEffect, useRef, useState, type Key, type MouseEvent } from "react";
+import type { ColumnsType } from "antd/es/table/interface";
+import dayjs, { type Dayjs } from "dayjs";
+import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  deleteEvent,
-  fetchEvents,
+  ApiError,
+  fetchAlarmFilters,
+  fetchAlarms,
+  fetchEvent,
   fetchVlmStatus,
-  runEventEquipmentDetection,
   runEventSparkDetection,
   runEventVlm,
-  type EventQuery,
+  type AlarmFilterOptions,
+  type AlarmQuery,
+  type AlarmSummary,
   type EventView,
   type VlmStatus,
 } from "../api";
-import {
-  formatQueueAiLabel,
-  HUMAN_LABELS,
-  MODEL_LABELS,
-  NON_ALERT_AI_LABELS,
-  sparkDetectionFor,
-  sparkTierColor,
-} from "../constants";
+import { formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import {
   clampEquipmentConfThreshold,
   getSavedEquipmentConfThreshold,
@@ -59,6 +54,45 @@ import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 
 const { RangePicker } = DatePicker;
+
+const PAGE_SIZES = [10, 20, 50, 100];
+
+/**
+ * One row: the alarm from the OACS backend, and the demo server's event for it (its AI and OHL
+ * results, notes and review page). The demo event's ID is the alarm's source_alarm_id; null when
+ * the demo server has no event for the alarm.
+ */
+interface QueueRow {
+  alarm: AlarmSummary;
+  event: EventView | null;
+}
+
+/** Backend filters set on the page; `from`/`to` come from the date range, paging from the pager. */
+type Filters = Omit<AlarmQuery, "from" | "to" | "limit" | "cursor">;
+
+const STATUS_BADGES: Record<string, { status: "default" | "processing" | "success" | "warning"; text: string }> = {
+  unverified: { status: "default", text: "Unverified" },
+  in_review: { status: "processing", text: "In review" },
+  verified: { status: "success", text: "Verified" },
+  follow_up: { status: "warning", text: "Follow-up" },
+  closed: { status: "default", text: "Closed" },
+};
+
+const statusLabel = (s: string) => STATUS_BADGES[s]?.text ?? s;
+const options = (values: string[], label: (v: string) => string = (v) => v) =>
+  values.map((v) => ({ value: v, label: label(v) }));
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const dash = <Typography.Text type="secondary">—</Typography.Text>;
+
+/** The demo event for an alarm, or null when the demo server has none. */
+async function eventForAlarm(alarm: AlarmSummary): Promise<EventView | null> {
+  try {
+    return await fetchEvent(alarm.source_alarm_id);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
 
 interface BulkProgressState {
   kind: "vlm" | "equipment" | "spark";
@@ -73,23 +107,25 @@ export function AlarmQueue() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const labelStudio = useLabelStudioProjects();
-  const [data, setData] = useState<EventView[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [sort, setSort] = useState<{ field: string; order: string }>({
-    field: "sort_key",
-    order: "descend",
-  });
 
-  const [filters, setFilters] = useState<EventQuery>({});
-  const [queueView, setQueueView] = useState<"all" | "non-alerts">("all");
+  const [filterOptions, setFilterOptions] = useState<AlarmFilterOptions | null>(null);
+  const [filters, setFilters] = useState<Filters>({});
+  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+
+  const [rows, setRows] = useState<QueueRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState(20);
+  // The backend pages by cursor: cursors[i] opens page i + 1 (undefined for the first page).
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  // Ignores answers to a request that a newer one has replaced.
+  const requestSeq = useRef(0);
+
   const [vlm, setVlm] = useState<VlmStatus | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
-  const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "spark" | "delete" | null>(
-    null,
-  );
+  const [bulkRunning, setBulkRunning] = useState<"vlm" | "equipment" | "spark" | null>(null);
   const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null);
   const [equipmentConfThreshold, setEquipmentConfThreshold] = useState(
     getSavedEquipmentConfThreshold,
@@ -99,25 +135,56 @@ export function AlarmQueue() {
   );
   const pollRef = useRef<number | null>(null);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    fetchEvents({
+  const query = useMemo<AlarmQuery>(
+    () => ({
       ...filters,
-      page,
-      pageSize,
-      sortField: sort.field,
-      sortOrder: sort.order,
-    })
-      .then((res) => {
-        setData(res.items);
-        setTotal(res.total);
-      })
-      .finally(() => setLoading(false));
-  }, [filters, page, pageSize, sort]);
+      from: range?.[0]?.format("YYYY-MM-DD"),
+      to: range?.[1]?.format("YYYY-MM-DD"),
+      limit: pageSize,
+    }),
+    [filters, range, pageSize],
+  );
+
+  const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await fetchAlarms({ ...query, cursor: cursors[pageIndex] });
+      const events = await Promise.all(page.items.map(eventForAlarm));
+      if (seq !== requestSeq.current) return;
+      setRows(page.items.map((alarm, i) => ({ alarm, event: events[i] })));
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      if (seq === requestSeq.current) setError(errorText(err));
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  }, [query, cursors, pageIndex]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
+
+  useEffect(() => {
+    fetchAlarmFilters().then(setFilterOptions, (err) => setError(errorText(err)));
+  }, []);
+
+  /** Any change of filter or page size starts again from the first page. */
+  const restart = () => {
+    setCursors([undefined]);
+    setPageIndex(0);
+  };
+  const setFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => {
+    restart();
+    setFilters((f) => ({ ...f, [key]: value }));
+  };
+  const goNext = () => {
+    if (!nextCursor) return;
+    setCursors((c) => [...c.slice(0, pageIndex + 1), nextCursor]);
+    setPageIndex((i) => i + 1);
+  };
+  const goPrevious = () => setPageIndex((i) => Math.max(0, i - 1));
 
   const stopPolling = useCallback(() => {
     if (pollRef.current !== null) {
@@ -134,7 +201,7 @@ export function AlarmQueue() {
         setVlm(status);
         if (!status.running) {
           stopPolling();
-          load();
+          void load();
           if (status.error) message.error(`AI Validation (VLM) failed: ${status.error}`);
           else message.success(`AI Validation (VLM) complete (${status.processed} events)`);
         }
@@ -156,7 +223,10 @@ export function AlarmQueue() {
   }, [pollVlm, stopPolling]);
 
   const vlmRunning = vlm?.running ?? false;
-  const selectedEventIds = selectedRowKeys.map(String);
+  // The AI runs on demo events, so only selected alarms that have one can be sent.
+  const selectedEventIds = rows
+    .filter((r) => r.event && selectedRowKeys.includes(r.alarm.id))
+    .map((r) => r.event!.event_id);
   const bulkProgressPercent = bulkProgress?.total
     ? Math.round((bulkProgress.processed / bulkProgress.total) * 100)
     : 0;
@@ -164,184 +234,65 @@ export function AlarmQueue() {
     Math.round(equipmentConfThreshold * 100) !== Math.round(savedEquipmentConfThreshold * 100);
 
   const replaceEvent = (updated: EventView) => {
-    setData((rows) => rows.map((row) => (row.event_id === updated.event_id ? updated : row)));
+    setRows((current) =>
+      current.map((row) => (row.event?.event_id === updated.event_id ? { ...row, event: updated } : row)),
+    );
   };
 
-  const removeEventsFromTable = (ids: string[]) => {
-    const idSet = new Set(ids);
-    setData((rows) => rows.filter((row) => !idSet.has(row.event_id)));
-    setTotal((value) => Math.max(0, value - idSet.size));
-    setSelectedRowKeys((keys) => keys.filter((key) => !idSet.has(String(key))));
-  };
-
-  const runSelectedSparkDetection = async () => {
-    if (!selectedEventIds.length) return;
+  /** Run one AI step on each selected alarm's event, showing progress. */
+  const runOnSelected = async (
+    kind: BulkProgressState["kind"],
+    run: (id: string) => Promise<EventView>,
+    done: (ok: number, failed: number) => void,
+  ) => {
     const ids = selectedEventIds;
-    setBulkRunning("spark");
-    setBulkProgress({
-      kind: "spark",
-      total: ids.length,
-      processed: 0,
-      ok: 0,
-      failed: 0,
-      currentId: null,
-    });
-    let ok = 0;
-    let failed = 0;
-    try {
-      for (const id of ids) {
-        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
-        try {
-          replaceEvent(await runEventSparkDetection(id));
-          ok += 1;
-        } catch {
-          failed += 1;
-        }
-        setBulkProgress((prev) =>
-          prev
-            ? {
-                ...prev,
-                processed: ok + failed,
-                ok,
-                failed,
-                currentId: ok + failed >= ids.length ? null : prev.currentId,
-              }
-            : prev,
-        );
-      }
-      if (failed) {
-        message.warning(`AI detection finished: ${ok} updated, ${failed} failed`);
-      } else {
-        message.success(`AI detection finished for ${ok} selected event(s)`);
-      }
-      setSelectedRowKeys([]);
-    } finally {
-      setBulkRunning(null);
-      setBulkProgress(null);
-    }
-  };
-
-  const runSelectedVlm = async () => {
-    if (!selectedEventIds.length) return;
-    const ids = selectedEventIds;
-    setBulkRunning("vlm");
-    setBulkProgress({
-      kind: "vlm",
-      total: ids.length,
-      processed: 0,
-      ok: 0,
-      failed: 0,
-      currentId: null,
-    });
-    let ok = 0;
-    let failed = 0;
-    try {
-      for (const id of ids) {
-        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
-        try {
-          replaceEvent(await runEventVlm(id));
-          ok += 1;
-        } catch {
-          failed += 1;
-        }
-        setBulkProgress((prev) =>
-          prev
-            ? {
-                ...prev,
-                processed: ok + failed,
-                ok,
-                failed,
-                currentId: ok + failed >= ids.length ? null : prev.currentId,
-              }
-            : prev,
-        );
-      }
-      if (failed) {
-        message.warning(`AI Validation (VLM) finished: ${ok} updated, ${failed} failed`);
-      } else {
-        message.success(`AI Validation (VLM) finished for ${ok} selected event(s)`);
-      }
-      setSelectedRowKeys([]);
-    } finally {
-      setBulkRunning(null);
-      setBulkProgress(null);
-    }
-  };
-
-  const runSelectedEquipmentDetection = async () => {
-    if (!selectedEventIds.length) return;
-    const ids = selectedEventIds;
-    setBulkRunning("equipment");
-    setBulkProgress({
-      kind: "equipment",
-      total: ids.length,
-      processed: 0,
-      ok: 0,
-      failed: 0,
-      currentId: null,
-    });
-    let ok = 0;
-    let failed = 0;
-    try {
-      for (const id of ids) {
-        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
-        try {
-          replaceEvent(await runEventEquipmentDetection(id, equipmentConfThreshold));
-          ok += 1;
-        } catch {
-          failed += 1;
-        }
-        setBulkProgress((prev) =>
-          prev
-            ? {
-                ...prev,
-                processed: ok + failed,
-                ok,
-                failed,
-                currentId: ok + failed >= ids.length ? null : prev.currentId,
-              }
-            : prev,
-        );
-      }
-      const pct = Math.round(equipmentConfThreshold * 100);
-      if (failed) {
-        message.warning(`OHL detection @ ${pct}% finished: ${ok} updated, ${failed} failed`);
-      } else {
-        message.success(`OHL detection @ ${pct}% finished for ${ok} selected event(s)`);
-      }
-      setSelectedRowKeys([]);
-    } finally {
-      setBulkRunning(null);
-    }
-  };
-
-  const deleteEvents = async (ids: string[]) => {
     if (!ids.length) return;
-    setBulkRunning("delete");
+    setBulkRunning(kind);
+    setBulkProgress({ kind, total: ids.length, processed: 0, ok: 0, failed: 0, currentId: null });
     let ok = 0;
     let failed = 0;
-    const deletedIds: string[] = [];
     try {
       for (const id of ids) {
+        setBulkProgress((prev) => (prev ? { ...prev, currentId: id } : prev));
         try {
-          await deleteEvent(id);
+          replaceEvent(await run(id));
           ok += 1;
-          deletedIds.push(id);
         } catch {
           failed += 1;
         }
+        setBulkProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                processed: ok + failed,
+                ok,
+                failed,
+                currentId: ok + failed >= ids.length ? null : prev.currentId,
+              }
+            : prev,
+        );
       }
-      if (deletedIds.length) removeEventsFromTable(deletedIds);
-      if (failed) {
-        message.warning(`Deleted ${ok} event(s), ${failed} failed`);
-      } else {
-        message.success(`Deleted ${ok} event(s)`);
-      }
-      load();
+      done(ok, failed);
+      setSelectedRowKeys([]);
     } finally {
       setBulkRunning(null);
+      setBulkProgress(null);
     }
   };
+
+  const runSelectedSparkDetection = () =>
+    runOnSelected("spark", runEventSparkDetection, (ok, failed) =>
+      failed
+        ? message.warning(`AI detection finished: ${ok} updated, ${failed} failed`)
+        : message.success(`AI detection finished for ${ok} selected alarm(s)`),
+    );
+
+  const runSelectedVlm = () =>
+    runOnSelected("vlm", runEventVlm, (ok, failed) =>
+      failed
+        ? message.warning(`AI Validation (VLM) finished: ${ok} updated, ${failed} failed`)
+        : message.success(`AI Validation (VLM) finished for ${ok} selected alarm(s)`),
+    );
 
   const saveEquipmentConfidence = () => {
     const saved = saveEquipmentConfThreshold(equipmentConfThreshold);
@@ -409,67 +360,104 @@ export function AlarmQueue() {
     );
   };
 
-  const patch = (p: Partial<EventQuery>) => {
-    setPage(1);
-    setFilters((f) => ({ ...f, ...p }));
-  };
+  const lineName = useCallback(
+    (code: string) => filterOptions?.lines.find((l) => l.code === code)?.name ?? code,
+    [filterOptions],
+  );
 
-  const columns: ColumnsType<EventView> = [
+  // Trains offered are those of the chosen lines, or of every line.
+  const trainOptions = useMemo(() => {
+    const lines = filterOptions?.lines ?? [];
+    const chosen = filters.line?.length ? lines.filter((l) => filters.line!.includes(l.code)) : lines;
+    return options([...new Set(chosen.flatMap((l) => l.trains))].sort());
+  }, [filterOptions, filters.line]);
+
+  const columns: ColumnsType<QueueRow> = [
     {
-      title: "Event ID",
-      dataIndex: "event_id",
-      key: "event_id",
-      sorter: true,
-      width: 110,
-      render: (id: string) => <Typography.Text strong>{id}</Typography.Text>,
+      title: "Alarm ID",
+      key: "alarm_id",
+      width: 100,
+      render: (_, r) => <Typography.Text strong>{r.alarm.source_alarm_id}</Typography.Text>,
     },
     {
-      title: "Date",
-      dataIndex: "event_date",
-      key: "event_date",
-      sorter: true,
-      width: 120,
-      render: (d: string | null) => d ?? <Typography.Text type="secondary">—</Typography.Text>,
+      title: "Time",
+      key: "time",
+      width: 150,
+      render: (_, r) => dayjs(r.alarm.occurred_at).format("YYYY-MM-DD HH:mm"),
+    },
+    {
+      title: "Line / train",
+      key: "line",
+      width: 150,
+      render: (_, r) => (
+        <Space direction="vertical" size={0}>
+          <Typography.Text>{lineName(r.alarm.line_code)}</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {r.alarm.train_no}
+            {r.alarm.track ? ` · ${r.alarm.track}` : ""}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: "Section",
+      key: "section",
+      width: 190,
+      render: (_, r) => r.alarm.fault_section ?? dash,
+    },
+    {
+      title: "Fault",
+      key: "fault",
+      width: 150,
+      render: (_, r) =>
+        r.alarm.fault_type ? (
+          <Space direction="vertical" size={0}>
+            <Typography.Text>{r.alarm.fault_type}</Typography.Text>
+            {r.alarm.fault_value !== null && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {r.alarm.fault_value}
+                {r.alarm.fault_unit ? ` ${r.alarm.fault_unit}` : ""}
+                {r.alarm.grade ? ` · grade ${r.alarm.grade}` : ""}
+              </Typography.Text>
+            )}
+          </Space>
+        ) : (
+          dash
+        ),
     },
     {
       title: "Status",
-      dataIndex: "verification_status",
-      key: "verification_status",
+      key: "status",
       width: 110,
-      render: (s: string) =>
-        s === "verified" ? (
-          <Badge status="success" text="Verified" />
-        ) : (
-          <Badge status="default" text="Unverified" />
-        ),
+      render: (_, r) => {
+        const badge = STATUS_BADGES[r.alarm.verification_status];
+        return badge ? <Badge status={badge.status} text={badge.text} /> : r.alarm.verification_status;
+      },
     },
     {
       title: "Confidence",
       key: "confidence",
       width: 100,
-      sorter: true,
       render: (_, r) => {
-        const spark = sparkDetectionFor(r);
-        if (spark.status === "not_analyzed") {
-          return <Typography.Text type="secondary">—</Typography.Text>;
-        }
+        if (!r.event) return dash;
+        const spark = sparkDetectionFor(r.event);
+        if (spark.status === "not_analyzed") return dash;
+        if (!spark.summary.detected && spark.status === "analyzed") return dash;
         const conf =
           spark.summary.peak_tier_conf != null
             ? spark.summary.peak_tier_conf
             : spark.summary.max_spark_conf;
-        if (!spark.summary.detected && spark.status === "analyzed") {
-          return <Typography.Text type="secondary">—</Typography.Text>;
-        }
         return <Typography.Text>{(conf * 100).toFixed(0)}%</Typography.Text>;
       },
     },
     {
       title: "AI label",
       key: "ai_label",
-      width: 220,
+      width: 200,
       render: (_, r) => {
-        const spark = sparkDetectionFor(r);
-        const label = formatQueueAiLabel(r);
+        if (!r.event) return dash;
+        const spark = sparkDetectionFor(r.event);
+        const label = formatQueueAiLabel(r.event);
         if (spark.status === "error") {
           return (
             <Tooltip title={spark.error ?? "Spark detection failed"}>
@@ -488,8 +476,8 @@ export function AlarmQueue() {
     {
       title: "OHL label",
       key: "ohl",
-      width: 180,
-      render: (_, r) => renderOhlStatus(r),
+      width: 170,
+      render: (_, r) => (r.event ? renderOhlStatus(r.event) : dash),
     },
     {
       title: "Notes",
@@ -497,59 +485,38 @@ export function AlarmQueue() {
       width: 70,
       align: "center",
       render: (_, r) =>
-        r.comments.length > 0 ? (
-          <Badge count={r.comments.length} size="small">
+        r.event && r.event.comments.length > 0 ? (
+          <Badge count={r.event.comments.length} size="small">
             <CommentOutlined />
           </Badge>
         ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
+          dash
         ),
     },
     {
       title: "Actions",
       key: "actions",
-      width: 180,
+      width: 150,
       align: "center",
+      fixed: "right",
       render: (_, r) => (
-        <Space size={4} onClick={(event) => event.stopPropagation()}>
-          <Button size="small" onClick={() => navigate(`/verify/${r.event_id}`)}>
+        <Tooltip title={r.event ? null : "No demo event for this alarm, so nothing to review yet"}>
+          <Button
+            size="small"
+            disabled={!r.event}
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/verify/${r.alarm.source_alarm_id}`);
+            }}
+          >
             Review detection
           </Button>
-        <Popconfirm
-          title="Delete event from queue?"
-          description={`Remove event ${r.event_id} and its saved labels/detections.`}
-          okText="Delete"
-          okButtonProps={{ danger: true }}
-          onConfirm={(event) => {
-            event?.stopPropagation();
-            void deleteEvents([r.event_id]);
-          }}
-          onCancel={(event) => event?.stopPropagation()}
-        >
-          <Button
-            danger
-            type="text"
-            icon={<DeleteOutlined />}
-            loading={bulkRunning === "delete"}
-            onClick={(event: MouseEvent<HTMLElement>) => event.stopPropagation()}
-          />
-        </Popconfirm>
-        </Space>
+        </Tooltip>
       ),
     },
   ];
 
-  const onTableChange = (
-    pagination: TablePaginationConfig,
-    _f: unknown,
-    sorter: any,
-  ) => {
-    setPage(pagination.current ?? 1);
-    setPageSize(pagination.pageSize ?? 20);
-    if (sorter?.field) {
-      setSort({ field: sorter.field, order: sorter.order ?? "descend" });
-    }
-  };
+  const selectedWithoutEvent = selectedRowKeys.length - selectedEventIds.length;
 
   return (
     <PageContainer
@@ -557,7 +524,7 @@ export function AlarmQueue() {
         title: "Alarm Queue",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Alarm Queue" }] },
       }}
-      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Use Review detection to open an event."
+      content="A flash away from the pantograph–contact-wire contact point is a false alarm. Use Review detection to open an alarm."
       extra={[
         <Space key="queue-actions" direction="vertical" align="end" size={6}>
           <div style={{ width: 280 }}>
@@ -569,27 +536,10 @@ export function AlarmQueue() {
             />
           </div>
           <Space wrap>
-            <Popconfirm
-              title="Delete selected events?"
-              description={`Remove ${selectedRowKeys.length} selected event(s) and their saved labels/detections.`}
-              okText="Delete"
-              okButtonProps={{ danger: true }}
-              disabled={!selectedRowKeys.length || !!bulkRunning}
-              onConfirm={() => void deleteEvents(selectedEventIds)}
-            >
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                disabled={!selectedRowKeys.length || !!bulkRunning}
-                loading={bulkRunning === "delete"}
-              >
-                Delete selected
-              </Button>
-            </Popconfirm>
             <Tooltip title="Run spark dual-head detection (primary alarm AI)">
               <Button
                 icon={<ThunderboltFilled />}
-                disabled={!selectedRowKeys.length || !!bulkRunning}
+                disabled={!selectedEventIds.length || !!bulkRunning}
                 loading={bulkRunning === "spark"}
                 onClick={runSelectedSparkDetection}
               >
@@ -599,7 +549,7 @@ export function AlarmQueue() {
             <Tooltip title="Optional MiniCPM validator — does not set queue tier">
               <Button
                 icon={<ExperimentOutlined />}
-                disabled={!selectedRowKeys.length || !!bulkRunning || vlmRunning}
+                disabled={!selectedEventIds.length || !!bulkRunning || vlmRunning}
                 loading={bulkRunning === "vlm"}
                 onClick={runSelectedVlm}
               >
@@ -664,7 +614,7 @@ export function AlarmQueue() {
                 {bulkRunning === bulkProgress.kind ? " running" : " complete"}
               </Typography.Text>
               <Typography.Text type="secondary">
-                {bulkProgress.processed}/{bulkProgress.total} events
+                {bulkProgress.processed}/{bulkProgress.total} alarms
                 {bulkProgress.currentId ? ` · current ${bulkProgress.currentId}` : ""}
               </Typography.Text>
               <Tag color="success">{bulkProgress.ok} updated</Tag>
@@ -700,9 +650,7 @@ export function AlarmQueue() {
               {vlmRunning && vlm.modelState === "loading" && (
                 <Tag color="processing">loading model…</Tag>
               )}
-              {vlm.modelState === "ready" && (
-                <Tag color="success">AI engine ready</Tag>
-              )}
+              {vlm.modelState === "ready" && <Tag color="success">AI engine ready</Tag>}
             </Space>
             <Progress
               percent={vlm.total ? Math.round((vlm.processed / vlm.total) * 100) : 0}
@@ -720,137 +668,185 @@ export function AlarmQueue() {
 
       <Card size="small" style={{ marginBottom: 16 }}>
         <Row gutter={[12, 12]}>
-          <Col xs={24} md={8} lg={5}>
+          <Col xs={12} md={8} lg={4}>
             <Select
+              mode="multiple"
+              allowClear
               style={{ width: "100%" }}
-              value={queueView}
-              options={[
-                { label: "All events", value: "all" },
-                { label: "Non-alerts", value: "non-alerts" },
-              ]}
-              onChange={(value: "all" | "non-alerts") => {
-                setQueueView(value);
-                patch({
-                  prediction: value === "non-alerts" ? [...NON_ALERT_AI_LABELS] : undefined,
-                });
-              }}
+              placeholder="Line"
+              options={(filterOptions?.lines ?? []).map((l) => ({ value: l.code, label: l.name }))}
+              value={filters.line}
+              onChange={(v) => setFilter("line", v)}
+              maxTagCount="responsive"
+            />
+          </Col>
+          <Col xs={12} md={8} lg={4}>
+            <Select
+              mode="multiple"
+              allowClear
+              style={{ width: "100%" }}
+              placeholder="Train"
+              options={trainOptions}
+              value={filters.train}
+              onChange={(v) => setFilter("train", v)}
+              maxTagCount="responsive"
             />
           </Col>
           <Col xs={24} md={8} lg={6}>
-            <Input.Search
-              allowClear
-              placeholder="Search event ID"
-              onSearch={(v) => patch({ search: v })}
+            <RangePicker
+              style={{ width: "100%" }}
+              value={range}
+              minDate={filterOptions?.earliest ? dayjs(filterOptions.earliest) : undefined}
+              maxDate={filterOptions?.latest ? dayjs(filterOptions.latest) : undefined}
+              onChange={(v) => {
+                restart();
+                setRange(v);
+              }}
             />
           </Col>
-          <Col xs={12} md={8} lg={4}>
+          <Col xs={12} md={8} lg={5}>
             <Select
+              mode="multiple"
               allowClear
               style={{ width: "100%" }}
               placeholder="Status"
-              options={[
-                { label: "Verified", value: "verified" },
-                { label: "Unverified", value: "unverified" },
-              ]}
-              onChange={(v) => patch({ status: v })}
+              options={options(filterOptions?.verification_statuses ?? [], statusLabel)}
+              value={filters.status}
+              onChange={(v) => setFilter("status", v)}
+              maxTagCount="responsive"
             />
           </Col>
-          <Col xs={12} md={8} lg={4}>
+          <Col xs={12} md={8} lg={5}>
             <Select
               allowClear
               style={{ width: "100%" }}
               placeholder="Media completeness"
               options={[
-                { label: "Complete", value: "complete" },
-                { label: "Incomplete", value: "incomplete" },
+                { label: "Complete", value: "true" },
+                { label: "Incomplete", value: "false" },
               ]}
-              onChange={(v) => patch({ completeness: v })}
+              value={filters.media_complete === undefined ? undefined : String(filters.media_complete)}
+              onChange={(v?: string) =>
+                setFilter("media_complete", v === undefined ? undefined : v === "true")
+              }
             />
           </Col>
           <Col xs={12} md={8} lg={4}>
             <Select
+              mode="multiple"
               allowClear
               style={{ width: "100%" }}
-              placeholder="OHL"
-              options={[
-                { label: "Not run", value: "not_analyzed" },
-                { label: "Detected", value: "detected" },
-                { label: "No OHL", value: "none" },
-                { label: "Error", value: "error" },
-              ]}
-              onChange={(v) => patch({ ohl: v })}
+              placeholder="Fault type"
+              options={options(filterOptions?.fault_types ?? [])}
+              value={filters.fault_type}
+              onChange={(v) => setFilter("fault_type", v)}
+              maxTagCount="responsive"
             />
           </Col>
-          <Col xs={24} md={8} lg={5}>
-            <RangePicker
-              style={{ width: "100%" }}
-              onChange={(vals) =>
-                patch({
-                  dateFrom: vals?.[0] ? dayjs(vals[0]).format("YYYY-MM-DD") : undefined,
-                  dateTo: vals?.[1] ? dayjs(vals[1]).format("YYYY-MM-DD") : undefined,
-                })
-              }
-            />
-          </Col>
-          <Col xs={24} md={12} lg={7}>
+          <Col xs={12} md={8} lg={5}>
             <Select
               mode="multiple"
               allowClear
               style={{ width: "100%" }}
-              placeholder="AI label (spark)"
-              options={MODEL_LABELS.map((c) => ({ label: c, value: c }))}
-              onChange={(v) => patch({ prediction: v })}
+              placeholder="Section"
+              options={options(filterOptions?.fault_sections ?? [])}
+              value={filters.fault_section}
+              onChange={(v) => setFilter("fault_section", v)}
               maxTagCount="responsive"
             />
           </Col>
-          <Col xs={24} md={12} lg={7}>
+          <Col xs={12} md={8} lg={3}>
             <Select
               mode="multiple"
               allowClear
               style={{ width: "100%" }}
-              placeholder="Human label"
-              options={HUMAN_LABELS.map((c) => ({ label: c, value: c }))}
-              onChange={(v) => patch({ human_label: v })}
+              placeholder="Track"
+              options={options(filterOptions?.tracks ?? [])}
+              value={filters.track}
+              onChange={(v) => setFilter("track", v)}
+            />
+          </Col>
+          <Col xs={12} md={8} lg={3}>
+            <Select
+              mode="multiple"
+              allowClear
+              style={{ width: "100%" }}
+              placeholder="Grade"
+              options={options(filterOptions?.grades ?? [])}
+              value={filters.grade}
+              onChange={(v) => setFilter("grade", v)}
+            />
+          </Col>
+          <Col xs={12} md={8} lg={5}>
+            <Select
+              mode="multiple"
+              allowClear
+              style={{ width: "100%" }}
+              placeholder="Context"
+              options={options(filterOptions?.context_labels ?? [])}
+              value={filters.context_label}
+              onChange={(v) => setFilter("context_label", v)}
               maxTagCount="responsive"
             />
           </Col>
-          <Col xs={24} md={12} lg={6}>
-            <Space>
-              <Switch
-                checkedChildren="Has arc"
-                unCheckedChildren="Has arc"
-                onChange={(v) => patch({ hasArc: v })}
-              />
-              <Button icon={<ReloadOutlined />} onClick={load}>
-                Refresh
-              </Button>
-            </Space>
+          <Col xs={24} md={8} lg={4}>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()}>
+              Refresh
+            </Button>
           </Col>
         </Row>
       </Card>
 
+      {error && (
+        <Alert type="error" showIcon message="Could not load alarms" description={error} style={{ marginBottom: 16 }} />
+      )}
+      {selectedWithoutEvent > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`${selectedWithoutEvent} selected alarm(s) have no demo event, so the AI actions skip them.`}
+        />
+      )}
+
       <Card size="small" styles={{ body: { padding: 0 } }}>
-        <Table<EventView>
-          rowKey="event_id"
+        <Table<QueueRow>
+          rowKey={(r) => r.alarm.id}
           rowSelection={{
             selectedRowKeys,
             preserveSelectedRowKeys: true,
             onChange: setSelectedRowKeys,
           }}
           columns={columns}
-          dataSource={data}
+          dataSource={rows}
           loading={loading}
           size="middle"
-          scroll={{ x: 1080 }}
-          onChange={onTableChange}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-            showTotal: (t) => `${t.toLocaleString()} events`,
-            pageSizeOptions: [10, 20, 50, 100],
-          }}
+          scroll={{ x: 1500 }}
+          pagination={false}
+          footer={() => (
+            <Space style={{ width: "100%", justifyContent: "space-between" }}>
+              <Typography.Text type="secondary">
+                Page {pageIndex + 1} · {rows.length} alarm{rows.length === 1 ? "" : "s"}
+              </Typography.Text>
+              <Space>
+                <Select
+                  size="small"
+                  value={pageSize}
+                  options={PAGE_SIZES.map((n) => ({ value: n, label: `${n} / page` }))}
+                  onChange={(n: number) => {
+                    restart();
+                    setPageSize(n);
+                  }}
+                />
+                <Button size="small" icon={<LeftOutlined />} disabled={pageIndex === 0 || loading} onClick={goPrevious}>
+                  Previous
+                </Button>
+                <Button size="small" disabled={!nextCursor || loading} onClick={goNext}>
+                  Next <RightOutlined />
+                </Button>
+              </Space>
+            </Space>
+          )}
         />
       </Card>
     </PageContainer>

@@ -553,10 +553,6 @@ export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://loca
 const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
 const AUTH = `${BACKEND}auth`;
 
-/** The backend gives media links relative to itself; make one usable as an <img>/<video> src. */
-export const backendUrl = (pathOrUrl: string) =>
-  /^https?:\/\//.test(pathOrUrl) ? pathOrUrl : `${BACKEND_ORIGIN}${pathOrUrl}`;
-
 /** A failed API call. `code` is the backend's error code when it sent one. */
 export class ApiError extends Error {
   constructor(

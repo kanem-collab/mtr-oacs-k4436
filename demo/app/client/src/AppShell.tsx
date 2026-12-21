@@ -3,7 +3,6 @@ import {
   LayoutOutlined,
   MoonOutlined,
   SunOutlined,
-  AlertOutlined,
   DashboardOutlined,
   ExperimentOutlined,
   LogoutOutlined,
@@ -23,7 +22,6 @@ import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
-import { OpmsAlarms } from "./pages/OpmsAlarms";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
@@ -33,7 +31,6 @@ const menuRoute = {
   routes: [
     { path: "/dashboard", name: "Dashboard", icon: <DashboardOutlined /> },
     { path: "/queue", name: "Alarm Queue", icon: <UnorderedListOutlined /> },
-    { path: "/alarms", name: "OPMS Alarms", icon: <AlertOutlined /> },
     { path: "/performance", name: "Model Performance", icon: <ExperimentOutlined /> },
     { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
   ],
@@ -449,7 +446,6 @@ export function AppShell() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/queue" element={<AlarmQueue />} />
-          <Route path="/alarms" element={<OpmsAlarms />} />
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
