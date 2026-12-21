@@ -14,17 +14,16 @@
 |---|---|
 | 1 | Introduction |
 | 2 | Alarms with a confirmed arc or spark |
-| 2.1 | Ten spark and equipment classes |
-| 2.2 | Overhead line equipment categories — section insulator, overlap, neutral section |
-| 2.3 | Spark type |
-| 2.3.1 | Normal spark |
-| 2.3.2 | Spark |
-| 2.3.3 | Excessive spark |
-| 2.3.4 | Yellow flame |
-| 2.4 | Arc duration |
-| 2.4.1 | Short duration |
-| 2.4.2 | Long duration |
-| 2.4.3 | Arc, other |
+| 2.1 | Normal spark |
+| 2.2 | Spark |
+| 2.3 | Excessive spark |
+| 2.4 | Yellow flame |
+| 2.5 | Section insulator |
+| 2.6 | Overlap |
+| 2.7 | Neutral section / phase break |
+| 2.8 | Arc, short duration |
+| 2.9 | Arc, long duration |
+| 2.10 | Arc, other |
 | 3 | False alarms (no arc on the clip) |
 | 3.1 | Tunnel paint / label |
 | 3.2 | Ceiling grid |
@@ -39,70 +38,19 @@
 
 ## 1. Introduction
 
-This document defines AI model classes for pantograph arcing alarm video from the OHL-Pantograph Monitoring System (OPMS) under the Overhead Line Alarm Classification System (OACS). **Section 2** is for clips where an arc or spark is visible. **Section 3** is for clips where no arc or spark is visible on the video.
+This document defines AI model classes for pantograph arcing alarm video from the OHL-Pantograph Monitoring System (OPMS) under the Overhead Line Alarm Classification System (OACS). **Section 2** lists ten **identified** classes (2.1–2.10) for clips where an arc or spark is visible. **Section 3** lists ten **false-alarm** classes (3.1–3.10) where no arc or spark appears at the collector.
+
+One alarm record layers fields from section 2: **one** spark type (2.1–2.4), **optional** equipment (2.5–2.7 when context applies), **one** duration band (2.8 or 2.9), and **2.10** only if 1–9 do not fit after review.
 
 :::page-break:::
 
 ## 2. Alarms with a confirmed arc or spark
 
-This section outlines the ten spark and equipment classes, how those classes layer onto a single alarm record, and the detection definition for each class.
+Each subsection below is one identified class. Class numbers match the contract list (1–10) and section numbers (2.1–2.10).
 
-### 2.1 Ten spark and equipment classes
+### 2.1 Normal spark
 
-| Class | Name | Recorded as |
-|---|---|---|
-| 1 | Normal spark | Spark type |
-| 2 | Spark | Spark type |
-| 3 | Excessive spark | Spark type |
-| 4 | Yellow flame | Spark type |
-| 5 | Section insulator | Overhead-line equipment |
-| 6 | Overlap | Overhead-line equipment |
-| 7 | Neutral section / phase break | Overhead-line equipment |
-| 8 | Arc, short duration | Arc duration |
-| 9 | Arc, long duration | Arc duration |
-| 10 | Arc, other | Class 10 — arc, other |
-
-Each alarm record combines these fields: one spark type (classes 1–4), one duration band (classes 8–9), and equipment categories **section insulator**, **overlap**, and **neutral section** (classes 5–7) when the equipment detector, clip context classifier, landmarks, or the mapping table apply. Class 10 applies only when classes 1–9 do not fit after review.
-
-:::page-break:::
-
-### 2.2 Overhead line equipment categories — section insulator, overlap, neutral section
-
-Classes **5–7**. The equipment detector labels **section insulator** and **neutral section** boxes on the alarm video; the clip context classifier labels **overlap**. Landmarks and the mapping table may also apply. More than one category may appear on a clip.
-
-![Overhead-line equipment detection](images/equipment-detection-showcase.jpg)
-
-**Fig:** Equipment detector output on an alarm frame showing **section insulator** and **neutral section** bounding boxes on the overhead line.
-
-#### Section insulator
-
-**Definition.** Insulated break in the contact wire that separates two electrified sections while the pantograph remains in contact across it.
-
-**Assignment criteria.**
-- Record when section insulator hardware appears on the clip, or landmark or mapping table places the train at a section insulator during the arc.
-- Equipment detection may run throughout the clip, not only on the peak frame.
-
-#### Overlap
-
-**Definition.** Overhead-line section where two contact-wire runs run parallel and the pantograph transfers between them.
-
-**Assignment criteria.**
-- Record when the clip context classifier labels the clip as overlap, or landmark or mapping table indicates an overlap during the arc.
-
-#### Neutral section / phase break
-
-**Definition.** Short unpowered gap between overhead-line sections fed from different electrical zones.
-
-**Assignment criteria.**
-- Record when detection, landmark, or mapping table indicates a neutral section or phase break during the arc.
-
-:::page-break:::
-
-### 2.3 Spark type
-
-Classes **1–4**. One spark type per alarm.
-
-#### 2.3.1 Normal spark
+Assign **exactly one** of classes **1–4** per alarm. Tiers 1–3 are ordered by **relative size and brightness on the same clip** (RoI severity on the arc region after detection at score ≥ 0.45); tier 4 is flame-like discharge.
 
 **Definition.** Brief low-intensity electrical discharge at the pantograph collector and contact wire, with a small luminous feature at the point of contact.
 
@@ -118,7 +66,7 @@ Classes **1–4**. One spark type per alarm.
 
 :::page-break:::
 
-#### 2.3.2 Spark
+### 2.2 Spark
 
 **Definition.** Clearly visible electrical discharge at the collector and contact wire, larger and brighter than a normal spark and below an excessive discharge.
 
@@ -134,7 +82,7 @@ Classes **1–4**. One spark type per alarm.
 
 :::page-break:::
 
-#### 2.3.3 Excessive spark
+### 2.3 Excessive spark
 
 **Definition.** High-intensity electrical discharge at the collector and contact wire with a large bright luminous region and substantial glare or bloom at the contact point.
 
@@ -150,7 +98,7 @@ Classes **1–4**. One spark type per alarm.
 
 :::page-break:::
 
-#### 2.3.4 Yellow flame
+### 2.4 Yellow flame
 
 **Definition.** Severe contact discharge as a sustained flame-like luminous event at the collector and contact wire, distinct from the compact sparks of classes 1 through 3.
 
@@ -166,39 +114,115 @@ Classes **1–4**. One spark type per alarm.
 
 :::page-break:::
 
-### 2.4 Arc duration
+### 2.5 Section insulator
 
-Classes **8–9**. Record arc start, end, and duration in milliseconds on the full clip. Classify **short** or **long** using the agreed duration threshold.
+Class **5** records **one** section insulator on the **contact wire** the pantograph touches. MTR does **not** require a separate class per traction system (catenary vs rigid rail).
 
-#### 2.4.1 Short duration
+**Definition.** A section insulator is an **insulated junction** on the contact wire where two electrically separated wire lengths meet. The pantograph stays on the wire as it crosses. In OPMS roof-camera views the assembly often looks like a **short bridge across the wire**: two parallel horizontal connectors or bars (a “gate”) over the contact line.
 
-**Definition.** Verified arc duration on the clip below the long-duration threshold.
+**How it looks in OPMS footage.**
+- **Low speed / sharp frames:** the insulator body and connectors are readable; the wire break and hardware edges are distinct.
+- **High speed / motion blur:** the same assembly smears into **two blurred horizontal strokes** (twin lines) on the wire. Label **class 5** when the clip shows **one** insulator location, even if detail is lost to blur.
 
 **Assignment criteria.**
-- Plasma visible with start and end timing from human segment or arc-duration overlay when trusted.
-- Duration strictly below the long-duration threshold.
-- Duration is taken from the full clip, not from the peak frame still.
+- Record class 5 when **one** section-insulator assembly appears during the arc, or the mapping table places the train at a **single** section insulator.
+- **Two** insulator assemblies **in sequence** along the clip are class **7** (neutral section / phase break rules), not class 5.
+- Arc at insulator hardware: record class 5 for equipment; classes 1–4 for spark severity.
 
-![Short duration](images/08-arc-short-duration-e501388.jpg)
+![Section insulator example](images/section-insulator-low-speed-e487521.jpg)
 
-**Fig:** Brief arc at the collector, short-duration discharge example.
+**Fig:** Low speed (~46 km/h, OPMS clip 487521): gate-like insulator and wire break readable.
+
+![Section insulator example](images/section-insulator-high-speed-e483322.jpg)
+
+**Fig:** Higher speed (~64 km/h, OPMS clip 483322): motion blur — twin horizontal strokes, one assembly.
+
+:::page-break:::
+
+### 2.6 Overlap
+
+Classes **6–7** use the same names on catenary and rigid-rail lines; use the mapping table **system** column when the view is ambiguous.
+
+- **Overhead Catenary System (OCS)** — tensioned contact wire.
+
+- **Overhead Rigid Conductor Rail (ORCR)** — solid rigid aluminium profile (grooved contact surface); no catenary wire mesh or crisscross.
+
+**Definition.** Zone where the pantograph transfers from one fed contact-wire run to the next on the same route.
+
+**OCS — standard overlap.** On catenary, the junction shows **four wires** (outgoing and incoming contact and messenger pairs) crossing or diverging — **not** a single side-by-side pair and **not** ORCR rigid segments.
+
+**ORCR — overlap.** **Solid staggered aluminium segments** under the collector (no catenary crisscross); often **two rigid elements** visible; position along the clip steps **left then right once** — not the **left–right–left–right–left** sequence of class **7**.
+
+**Assignment criteria.**
+- Record when mapping or review places the train in an overlap on OCS or ORCR.
+- On ORCR, do **not** use class 6 when the pattern over the clip is **left–right–left–right–left** (class **7** phase break).
+
+![OCS overlap](images/overlap-ocs-standard-e478453.jpg)
+
+**Fig:** OCS standard overlap — Label Studio verified frame, OPMS clip **e478453** (~51 km/h): **four catenary wires** (two contact + two messenger) crossing at the junction.
+
+![ORCR overlap](images/overlap-orcr-e493317.jpg)
+
+**Fig:** ORCR overlap — MTR bi-weekly email sample **id_493317** (IR still + staggered rigid-segment schematic). Not a section insulator and not the catenary four-wire junction.
+
+:::page-break:::
+
+### 2.7 Neutral section / phase break
+
+**Definition.** Unpowered or phase-change zone on the contact wire. Class 7 covers **OCS neutral section** and **ORCR phase break**; rules differ by system.
+
+**OCS — neutral section.** MTR defines this as **two consecutive section insulators (SIs)** — two **long insulator bodies next to each other** on the contact wire, not a single gate-like SI (class **5**).
+
+**Assignment criteria (OCS).**
+- Record class **7** when two SIs appear **in sequence** along the clip, or mapping places the train in an OCS neutral section.
+- One SI alone → class **5**, even if a detector fires “neutral section” on a single frame.
+
+![OCS neutral section](images/mtr-ocs-neutral-section-e521236.jpg)
+
+**Fig:** OCS neutral section — MTR bi-weekly email **id_521236** (reference diagram + OPMS sample with **two SIs** highlighted).
+
+**ORCR — phase break.** Phase or neutral transition on **Overhead Rigid Conductor Rail (ORCR)**. ORCR is a **rigid, solid aluminium conductor profile** — a continuous structural rail with the contact surface in a **grooved underside** — **not** a tensioned catenary with messenger, auxiliary, or **crisscrossing** wires. OPMS views show **staggered rigid segments**, insulators, and guidewheels. The temporal cue is contact/busbar position alternating **left–right–left–right–left** along the clip — use **multiple frames**, not the class **6** overlap still (id_493317 email crop).
+
+**Assignment criteria (ORCR).**
+- Record when positions alternate **left–right–left–right–left** along the clip, or mapping indicates phase break on ORCR.
+- Pattern **left–right** only → class **6** (overlap), not class 7.
+
+![ORCR phase break sample](images/mtr-orcr-phase-break-e493317-f035.jpg)
+
+**Fig:** OPMS clip **e493317** — second sampled roof-camera frame (ORCR line; review with multi-frame L–R–L–R–L rule above).
+
+:::page-break:::
+
+### 2.8 Arc, short duration
+
+Assign **at most one** of classes **8** and **9** per alarm. Measure duration on the **full clip** with the arc timeline model (arc score ≥ 0.45; merge gaps ≤ 250 ms). Short vs long uses a **150 ms** threshold. Pantograph Monitoring System duration on the overlay is used when the reviewer accepts it.
+
+**Definition.** Verified arc duration **strictly below 150 ms** on the clip.
+
+**Assignment criteria.**
+- Start and end from the **arc timeline model** on the full clip (per-frame arc score ≥ 0.45, consecutive runs merged across gaps ≤ 250 ms).
+- If a human segment or Pantograph Monitoring System arc duration is accepted in verification, use that duration for the band; otherwise use the arc timeline.
+- Multiple flashes at the same location with gaps ≤ 250 ms count as **one** arc segment.
+
+![Arc, short duration](images/08-arc-short-duration-e501388.jpg)
+
+**Fig:** Brief arc at the collector (150 ms threshold; example segment 60 ms, clip e501388).
 
 :::page-break:::
 
 :::figure-page:::
 
-#### 2.4.2 Long duration
+### 2.9 Arc, long duration
 
-**Definition.** Verified arc duration on the clip at or above the long-duration threshold.
+**Definition.** Verified arc duration **at or above 150 ms** on the clip.
 
 **Assignment criteria.**
-- Plasma visible with start and end timing from human segment or arc-duration overlay when trusted.
-- Duration at or above the long-duration threshold.
+- Same timing sources and merge rules as class 8.
 - Duration is taken from the full clip, not from the peak frame still.
 
-![Long duration](images/09-arc-long-duration-e501364.jpg)
+![Arc, long duration](images/09-arc-long-duration-e501364.jpg)
 
-**Fig:** Sustained arc at the collector, long-duration discharge example.
+**Fig:** Sustained arc at the collector (150 ms threshold; example segment 234 ms, clip e501364).
 
 :::end-figure-page:::
 
@@ -206,13 +230,14 @@ Classes **8–9**. Record arc start, end, and duration in milliseconds on the fu
 
 :::figure-page:::
 
-#### 2.4.3 Arc, other
+### 2.10 Arc, other
 
 **Definition.** True arc not meeting classes 1 through 9 after the labeling order.
 
 **Assignment criteria.**
 - Plasma visible, not a false-positive.
 - Spark tiers 1 through 4, equipment 5 through 7, and duration 8 and 9 each applied where relevant and excluded.
+- **Do not** use class 10 for arcs at a **section insulator** when class 5 equipment context applies.
 - Residual class only when spark type, equipment, and duration rules in this section do not apply; never used when there is no arc on the clip.
 
 ![Arc, other](images/10-arc-other-e501540.jpg)
@@ -225,7 +250,7 @@ Classes **8–9**. Record arc start, end, and duration in milliseconds on the fu
 
 ## 3. False alarms (no arc on the clip)
 
-This section outlines the ten false-alarm classes and the detection definition for each class, for clips where no arc or spark appears at the pantograph collector.
+Each subsection is one false-alarm class (3.1–3.10) for OPMS alarms with no plasma at the pantograph–contact-wire contact point.
 
 ### 3.1 Tunnel paint / label
 
@@ -303,11 +328,12 @@ This section outlines the ten false-alarm classes and the detection definition f
 
 ### 3.5 Star
 
-**Definition.** Alarm with no plasma where the trigger matches a small isolated bright point, for example a distant light.
+**Definition.** Alarm with no plasma where the trigger matches a small isolated bright point.
 
 **Assignment criteria.**
-- No verified arc on the clip.
+- No verified arc at the pantograph–contact-wire contact point.
 - Visual cause matching Appendix H star or point-source pattern.
+- A **moving wayside spotlight** is usually **Lighting** or **Glare / reflection**, not star.
 - Not assigned to identified classes 1 through 10.
 
 ![Star](images/fp05-star.jpg)
