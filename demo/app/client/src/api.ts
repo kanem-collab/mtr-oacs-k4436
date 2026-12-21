@@ -538,38 +538,101 @@ export interface LiveMetrics {
 }
 
 const BASE = "/api";
-const TOKEN_KEY = "oacs.token";
+const AUTH = "/api/v1/auth";
 
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+/** A failed API call. `code` is the backend's error code when it sent one. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
-export function setToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+async function toApiError(res: Response): Promise<ApiError> {
+  const text = await res.text().catch(() => "");
+  try {
+    const body = JSON.parse(text) as { error?: unknown };
+    if (body.error && typeof body.error === "object") {
+      const { code, message } = body.error as { code?: string; message?: string };
+      return new ApiError(res.status, code ?? null, message ?? `${res.status} ${res.statusText}`);
+    }
+    if (typeof body.error === "string") return new ApiError(res.status, null, body.error);
+  } catch {
+    // not JSON
+  }
+  return new ApiError(res.status, null, `${res.status} ${res.statusText} ${text}`.trim());
 }
 
-function withAuth(url: string) {
-  const token = getToken();
-  if (!token) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+/**
+ * Every API call goes through here. The session cookie is httpOnly and sent by the browser.
+ * A 401 means the session has ended: the shell returns to the sign-in page. Any other answer
+ * means the server saw activity, which pushes back the idle time-out.
+ */
+async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(url, { ...init, credentials: "same-origin" });
+  const isAuthCall = url.startsWith(AUTH);
+  if (res.status === 401 && !isAuthCall) {
+    window.dispatchEvent(new Event("oacs-unauthorized"));
+  } else if (res.status !== 401 && !isAuthCall) {
+    window.dispatchEvent(new Event("oacs-activity"));
+  }
+  if (!res.ok) throw await toApiError(res);
+  return res;
 }
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(url, { ...init, headers });
-  if (res.status === 401 && !url.endsWith("/login")) {
-    setToken(null);
-    window.dispatchEvent(new Event("oacs-unauthorized"));
-  }
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText} ${text}`);
-  }
+  const res = await apiFetch(url, { ...init, headers });
   return res.json() as Promise<T>;
+}
+
+// ---- Auth (OACS backend session API) ------------------------------------------------------
+
+export interface SignedInUser {
+  id: string;
+  username: string;
+  display_name: string;
+  email: string | null;
+  must_change_password: boolean;
+}
+
+export interface SessionInfo {
+  /** When the session ends if the user does nothing more (idle or maximum, whichever first). */
+  ends_at: string;
+  /** When it ends regardless of activity. */
+  expires_at: string;
+  idle_timeout_seconds: number;
+}
+
+export interface Me {
+  user: SignedInUser;
+  session: SessionInfo;
+}
+
+export const login = (username: string, password: string) =>
+  jsonFetch<Me>(`${AUTH}/login`, { method: "POST", body: JSON.stringify({ username, password }) });
+
+/** The signed-in user, or null when there is no live session. Counts as activity. */
+export async function fetchMe(): Promise<Me | null> {
+  try {
+    return await jsonFetch<Me>(`${AUTH}/me`);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return null;
+    throw err;
+  }
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await apiFetch(`${AUTH}/logout`, { method: "POST" });
+  } catch (err) {
+    // Already signed out is the outcome we wanted.
+    if (!(err instanceof ApiError && err.status === 401)) throw err;
+  }
 }
 
 export interface EventQuery {
@@ -617,13 +680,6 @@ export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${BASE}/mode
 export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${BASE}/model-performance/live`);
 export const fetchModelPerformance = () =>
   jsonFetch<ModelPerformance>(`${BASE}/model-performance`);
-
-export function login(username: string, password: string) {
-  return jsonFetch<{ token: string; username: string }>(`${BASE}/login`, {
-    method: "POST",
-    body: JSON.stringify({ username, password }),
-  });
-}
 
 export interface CorrectionKeyframe {
   frame: number;
@@ -802,14 +858,10 @@ export const fetchEquipmentDetectionStatus = () =>
 export async function uploadDemoMedia(files: File[]): Promise<UploadBatch> {
   const form = new FormData();
   for (const file of files) form.append("media", file);
-  const res = await fetch(`${BASE}/uploads/demo-media`, {
+  const res = await apiFetch(`${BASE}/uploads/demo-media`, {
     method: "POST",
     body: form,
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText} ${text}`);
-  }
   return res.json() as Promise<UploadBatch>;
 }
 
@@ -914,7 +966,7 @@ export async function fetchNextUnverified(current?: {
 }
 
 export const mediaUrl = (path: string | null) =>
-  path ? withAuth(`${BASE}/media?path=${encodeURIComponent(path)}`) : "";
+  path ? `${BASE}/media?path=${encodeURIComponent(path)}` : "";
 
 export const exportUrl = (name: string, filter?: string) =>
-  withAuth(`${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`);
+  `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;

@@ -11,11 +11,12 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
-import { Button, Dropdown, Input, Modal, Space, Tooltip, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { App, Button, Dropdown, Input, Modal, Space, Spin, Tooltip, Typography } from "antd";
+import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
-import { getToken, setToken } from "./api";
+import { fetchMe, logout, type Me } from "./api";
+import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
 import { AdminPage } from "./pages/Admin";
 import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
@@ -123,12 +124,14 @@ const menuRowStyle: React.CSSProperties = {
 
 function UserMenu({
   name,
+  sessionRemaining,
   dark,
   onProfile,
   onToggleTheme,
   onSignOut,
 }: {
   name: string;
+  sessionRemaining: number | null;
   dark: boolean;
   onProfile: () => void;
   onToggleTheme: () => void;
@@ -159,6 +162,11 @@ function UserMenu({
     >
       <div style={{ padding: "8px 12px 10px", userSelect: "none" }}>
         <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>{name}</div>
+        {sessionRemaining !== null ? (
+          <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
+            Session ends in {formatRemaining(sessionRemaining)}
+          </div>
+        ) : null}
       </div>
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
       <div style={{ padding: "6px 12px 8px", color: "rgba(255,255,255,0.5)", fontSize: 13, lineHeight: "18px", whiteSpace: "normal", wordBreak: "break-word" }}>
@@ -179,31 +187,64 @@ export function AppShell() {
   const location = useLocation();
   const { dark, toggle } = useThemeMode();
   const { reviewer, setReviewer } = useReviewer();
-  const [authed, setAuthed] = useState(() => !!getToken());
+  const { message } = App.useApp();
+  // undefined while the existing session is checked on load; null when signed out.
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
-    const onLogout = () => setAuthed(false);
-    window.addEventListener("oacs-unauthorized", onLogout);
-    return () => window.removeEventListener("oacs-unauthorized", onLogout);
+    fetchMe()
+      .then(setMe)
+      .catch(() => setMe(null));
   }, []);
 
-  if (!authed) {
+  const sessionEnded = useCallback(() => {
+    setMe((current) => {
+      if (current) message.info("Your session has ended. Sign in again to continue.");
+      return null;
+    });
+  }, [message]);
+
+  useEffect(() => {
+    window.addEventListener("oacs-unauthorized", sessionEnded);
+    return () => window.removeEventListener("oacs-unauthorized", sessionEnded);
+  }, [sessionEnded]);
+
+  const { remaining, atMaximum, staySignedIn } = useSessionCountdown(
+    me?.session ?? null,
+    setMe,
+    sessionEnded,
+  );
+
+  if (me === undefined) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Spin size="large" />
+      </div>
+    );
+  }
+
+  if (me === null) {
     return (
       <LoginPage
-        onSuccess={(username) => {
-          setReviewer(username);
-          setAuthed(true);
+        onSuccess={(signedIn) => {
+          setReviewer(signedIn.user.username);
+          setMe(signedIn);
         }}
       />
     );
   }
 
-  const signOut = () => {
-    setToken(null);
-    setAuthed(false);
+  const signOut = async () => {
+    setMenuOpen(false);
+    try {
+      await logout();
+    } catch {
+      message.warning("Could not reach the server to end the session; it will time out on its own.");
+    }
+    setMe(null);
   };
 
   return (
@@ -311,6 +352,7 @@ export function AppShell() {
                 dropdownRender={() => (
                   <UserMenu
                     name={reviewer || "Reviewer"}
+                    sessionRemaining={remaining}
                     dark={dark}
                     onProfile={() => setProfileOpen(true)}
                     onToggleTheme={toggle}
@@ -350,6 +392,7 @@ export function AppShell() {
                 dropdownRender={() => (
                   <UserMenu
                     name={reviewer || "Reviewer"}
+                    sessionRemaining={remaining}
                     dark={dark}
                     onProfile={() => setProfileOpen(true)}
                     onToggleTheme={toggle}
@@ -412,6 +455,12 @@ export function AppShell() {
         </Routes>
       </ProLayout>
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <SessionWarning
+        remaining={remaining}
+        atMaximum={atMaximum}
+        onStay={() => void staySignedIn()}
+        onSignOut={() => void signOut()}
+      />
     </ProConfigProvider>
   );
 }
