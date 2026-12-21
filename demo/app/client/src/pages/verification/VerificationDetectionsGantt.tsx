@@ -1,5 +1,5 @@
-import { Card, Tooltip } from "antd";
-import { useRef } from "react";
+import { Card, Switch, Tooltip, Typography } from "antd";
+import { useRef, useState } from "react";
 import { CLASSES, cls, type Det, type UiSide as Side } from "./mapEventToDetections";
 import { fmtTimelineMs, ganttTickTimes, pctOfDuration } from "./fmt";
 import { attachBarDrag, attachEdgeDrag } from "./ganttDrag";
@@ -31,11 +31,34 @@ export function VerificationDetectionsGantt(props: VerificationDetectionsGanttPr
   } = props;
 
   const suppressClickRef = useRef<string | null>(null);
+  // Most classes have nothing in them, so only the ones with detections are drawn unless you ask for all.
+  const [showAll, setShowAll] = useState(false);
+  const usedClassIds = new Set(all.map((d) => d.classId));
+  const rows = showAll ? CLASSES : CLASSES.filter((c) => usedClassIds.has(c.id));
+  // One camera needs only one lane, so its rows are short; both cameras stack two lanes and need more height.
+  const rowH = visibleSides.length === 2 ? 56 : 32;
   const pctGantt = (ms: number) => pctOfDuration(ms, ganttDurMs);
   const ticks = ganttTickTimes(ganttDurMs);
 
   return (
-    <Card size="small" title="All detections" style={{ marginBottom: 12 }}>
+    <Card
+      size="small"
+      title="All detections"
+      style={{ marginBottom: 12 }}
+      extra={
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
+            Show all classes
+          </Typography.Text>
+          <Switch size="small" checked={showAll} onChange={setShowAll} />
+        </label>
+      }
+    >
+      {rows.length === 0 && (
+        <div style={{ textAlign: "center", padding: "18px 0", color: "#8c8c8c", fontSize: 13 }}>
+          No detections yet. Turn on "Show all classes" to see every class.
+        </div>
+      )}
       <div
         style={{
           display: "grid",
@@ -44,11 +67,11 @@ export function VerificationDetectionsGantt(props: VerificationDetectionsGanttPr
         }}
       >
         <div>
-          {CLASSES.map((c) => (
+          {rows.map((c) => (
             <div
               key={c.id}
               style={{
-                height: 44,
+                height: rowH,
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -76,12 +99,12 @@ export function VerificationDetectionsGantt(props: VerificationDetectionsGanttPr
               }}
             />
           ))}
-          {CLASSES.map((c) => (
+          {rows.map((c) => (
             <div
               key={c.id}
               style={{
                 position: "relative",
-                height: 44,
+                height: rowH,
                 borderBottom: `1px solid ${dark ? "#262626" : "#f0f0f0"}`,
               }}
             >
@@ -92,18 +115,25 @@ export function VerificationDetectionsGantt(props: VerificationDetectionsGanttPr
                   style={{
                     position: "relative",
                     height: visibleSides.length === 2 ? "50%" : "100%",
-                    background: side === "L" ? "rgba(255, 77, 79, 0.2)" : "rgba(82, 196, 26, 0.2)",
+                    background: side === "L" ? "rgba(255, 77, 79, 0.08)" : "rgba(82, 196, 26, 0.08)",
                   }}
                 >
-                  <span style={{ position: "absolute", left: 2, top: 1, fontSize: 8.5, color: "#b8b8b8" }}>
-                    {side}
-                  </span>
                   {all
                     .filter((d) => d.classId === c.id && d.side === side)
                     .map((d) => (
                       <Tooltip
                         key={d.id}
-                        title={`${cls(d.classId).name} · ${d.side} · ${fmtTimelineMs(d.start)}–${fmtTimelineMs(d.end)} (${Math.round(d.end - d.start)} ms)`}
+                        title={`${cls(d.classId).name} · ${d.side === "L" ? "Left" : "Right"} camera · ${fmtTimelineMs(d.start)}–${fmtTimelineMs(d.end)} (${Math.round(d.end - d.start)} ms)${
+                          d.kind === "staged"
+                            ? " · draft bar, not saved yet"
+                            : d.kind === "human"
+                              ? " · bar you drew and saved"
+                              : d.verdict === "correct"
+                                ? " · marked correct"
+                                : d.verdict === "incorrect"
+                                  ? ` · marked incorrect${d.lsTaskId ? `, sent to Label Studio #${d.lsTaskId}` : ", waiting to sync"}`
+                                  : " · AI detection, waiting for your Correct or Incorrect"
+                        }`}
                       >
                         <div
                           onMouseDown={
@@ -194,6 +224,23 @@ export function VerificationDetectionsGantt(props: VerificationDetectionsGanttPr
             ))}
           </div>
         </div>
+      </div>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "4px 18px",
+          marginTop: 10,
+          paddingTop: 10,
+          borderTop: `1px solid ${dark ? "#262626" : "#f0f0f0"}`,
+          fontSize: 12,
+          color: "#8c8c8c",
+        }}
+      >
+        <span><b style={{ color: "#d9363e" }}>L</b> Left camera</span>
+        <span><b style={{ color: "#389e0d" }}>R</b> Right camera</span>
+        <span><b style={{ color: "#389e0d" }}>✓</b> Marked correct</span>
+        <span><b style={{ color: "#cf1322" }}>LS</b> Marked incorrect, sent to Label Studio</span>
       </div>
     </Card>
   );
