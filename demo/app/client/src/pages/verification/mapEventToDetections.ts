@@ -221,7 +221,8 @@ export function mapEventToDetections(
       out.push({
         id: newDetId(),
         kind: "human",
-        classId: humanClassId(event.human_label),
+        // A bar saved from the page keeps the class the reviewer picked in its note; older segments fall back to the alarm's label.
+        classId: CLASSES.find((c) => c.name === seg.note)?.id ?? humanClassId(event.human_label),
         side: uiSide(side),
         start: normalizeMs(seg.start_ms, offset),
         end: normalizeMs(seg.end_ms, offset),
