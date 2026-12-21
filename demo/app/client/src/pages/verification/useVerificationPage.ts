@@ -113,7 +113,12 @@ export function useVerificationPage() {
     if (cached > 0) return cached;
     const el = videoForSide(api);
     if (el && el.seekable.length > 0) return el.seekable.end(el.seekable.length - 1) * 1000;
-    return sideDurMs(side);
+    const known = sideDurMs(side);
+    if (known > 0) return known;
+    // No video loaded: fall back to the clip length the AI recorded, so detection bars still fit the timeline.
+    const recorded =
+      event?.spark_detection?.sides?.[api]?.duration_ms ?? event?.equipment_detection?.sides?.[api]?.duration_ms;
+    return recorded && recorded > 0 ? recorded : 0;
   };
   const timelineDurationMs = (side: Side) =>
     Math.max(1, sidePlayableEndMs(side) - sideMediaOffset(side));
