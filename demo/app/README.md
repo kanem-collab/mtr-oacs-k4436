@@ -78,8 +78,16 @@ npm start                # Express serves the API + the built SPA on :8787
 
 Sign-in is the OACS backend's (FastAPI) session API: `POST /api/v1/auth/login`,
 `POST /api/v1/auth/logout` and `GET /api/v1/auth/me`, with an httpOnly `oacs_session` cookie
-scoped to `/api`. This server takes no part in it: the Vite dev server sends `/api/v1/*` to the
-backend (`OACS_BACKEND_URL`, default `http://127.0.0.1:8000`) and the rest of `/api` here.
+scoped to `/api`. This server takes no part in it. The browser calls the backend directly at
+`VITE_OACS_API_URL` (default `http://localhost:8000`); the Vite dev server proxies only the rest
+of `/api` here.
+
+The backend is another origin, so:
+
+- its `OACS_CORS_ORIGINS` must include the page's origin (`http://localhost:5173` by default);
+- the page and the backend must be on the same site, both `localhost` or the same host name.
+  The session cookie is `SameSite=strict`, so if one is `localhost` and the other `127.0.0.1`
+  (or a LAN address), the browser does not send it and every call returns 401.
 
 Run the backend first and create a user with `uv run oacs create-user` (see `backend/README.md`).
 

@@ -538,7 +538,24 @@ export interface LiveMetrics {
 }
 
 const BASE = "/api";
-const AUTH = "/api/v1/auth";
+
+/**
+ * The OACS FastAPI backend, which the browser calls directly (there is no dev proxy for it).
+ * It must be on the same site as the page (both `localhost`, not one `127.0.0.1`), or the
+ * browser will not send the SameSite=strict session cookie; and the page's origin must be in
+ * the backend's OACS_CORS_ORIGINS.
+ */
+export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://localhost:8000").replace(
+  /\/$/,
+  "",
+);
+/** Routes served by the OACS backend, which owns the session. The rest are the demo server's. */
+const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
+const AUTH = `${BACKEND}auth`;
+
+/** The backend gives media links relative to itself; make one usable as an <img>/<video> src. */
+export const backendUrl = (pathOrUrl: string) =>
+  /^https?:\/\//.test(pathOrUrl) ? pathOrUrl : `${BACKEND_ORIGIN}${pathOrUrl}`;
 
 /** A failed API call. `code` is the backend's error code when it sent one. */
 export class ApiError extends Error {
@@ -566,18 +583,17 @@ async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, null, `${res.status} ${res.statusText} ${text}`.trim());
 }
 
-/** Routes served by the OACS backend, which owns the session. The rest are the demo server's. */
-const BACKEND = "/api/v1/";
-
 /**
- * Every API call goes through here. The session cookie is httpOnly and sent by the browser.
+ * Every API call goes through here. The session cookie is httpOnly and sent by the browser;
+ * the backend is another origin, so its calls need credentials "include".
  * From the backend, a 401 means the session has ended (the shell returns to the sign-in page),
  * and any other answer means it saw activity, which pushes back its idle time-out. Calls to the
  * demo server do not touch the session.
  */
 async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(url, { ...init, credentials: "same-origin" });
-  if (url.startsWith(BACKEND) && !url.startsWith(AUTH)) {
+  const isBackend = url.startsWith(BACKEND);
+  const res = await fetch(url, { ...init, credentials: isBackend ? "include" : "same-origin" });
+  if (isBackend && !url.startsWith(AUTH)) {
     window.dispatchEvent(new Event(res.status === 401 ? "oacs-unauthorized" : "oacs-activity"));
   }
   if (!res.ok) throw await toApiError(res);
@@ -974,7 +990,7 @@ export const exportUrl = (name: string, filter?: string) =>
 
 // ---- Alarms (OACS backend) -----------------------------------------------------------------
 
-const ALARMS = "/api/v1/alarms";
+const ALARMS = `${BACKEND}alarms`;
 
 /** An OPMS alarm as the backend lists it. Units of the numbers are not yet confirmed by NANNAR. */
 export interface AlarmSummary {

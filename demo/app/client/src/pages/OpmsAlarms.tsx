@@ -20,6 +20,7 @@ import type { ColumnsType } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  backendUrl,
   fetchAlarm,
   fetchAlarmFilters,
   fetchAlarms,
@@ -126,7 +127,7 @@ export function OpmsAlarms() {
       width: 96,
       render: (url: string | null) =>
         url ? (
-          <img src={url} alt="" loading="lazy" style={{ width: 80, height: 45, objectFit: "cover", borderRadius: 4 }} />
+          <img src={backendUrl(url)} alt="" loading="lazy" style={{ width: 80, height: 45, objectFit: "cover", borderRadius: 4 }} />
         ) : (
           <div style={{ width: 80, height: 45, background: "rgba(0,0,0,0.06)", borderRadius: 4 }} />
         ),
@@ -360,7 +361,7 @@ function AlarmDrawer({
           {videos.map((m) => (
             <div key={m.id}>
               <Typography.Text type="secondary">{mediaLabel(m)}</Typography.Text>
-              <video src={m.url} controls preload="metadata" style={{ width: "100%", borderRadius: 4, marginTop: 4 }} />
+              <video src={backendUrl(m.url)} controls preload="metadata" style={{ width: "100%", borderRadius: 4, marginTop: 4 }} />
             </div>
           ))}
 
@@ -369,7 +370,7 @@ function AlarmDrawer({
               <Space wrap>
                 {images.map((m) => (
                   <div key={m.id}>
-                    <Image src={m.url} width={200} style={{ borderRadius: 4 }} />
+                    <Image src={backendUrl(m.url)} width={200} style={{ borderRadius: 4 }} />
                     <div>
                       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                         {mediaLabel(m)}
