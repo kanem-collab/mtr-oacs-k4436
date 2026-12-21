@@ -971,3 +971,106 @@ export const mediaUrl = (path: string | null) =>
 
 export const exportUrl = (name: string, filter?: string) =>
   `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
+
+// ---- Alarms (OACS backend) -----------------------------------------------------------------
+
+const ALARMS = "/api/v1/alarms";
+
+/** An OPMS alarm as the backend lists it. Units of the numbers are not yet confirmed by NANNAR. */
+export interface AlarmSummary {
+  id: string;
+  source: string;
+  source_alarm_id: string;
+  line_code: string;
+  train_no: string;
+  occurred_at: string;
+  /** YYYY-MM-DD */
+  operating_day: string;
+  track: string | null;
+  fault_section: string | null;
+  distance_from_last_station: number | null;
+  speed: number | null;
+  fault_type: string | null;
+  fault_value: number | null;
+  fault_unit: string | null;
+  grade: string | null;
+  context_label: string | null;
+  verification_status: string;
+  media_complete: boolean;
+  thumbnail_url: string | null;
+}
+
+export interface AlarmMedia {
+  id: string;
+  kind: string;
+  camera: string;
+  spectrum: string;
+  variant: string;
+  content_type: string;
+  size_bytes: number;
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  /** Streams the file with the session cookie; usable directly as <img>/<video> src. */
+  url: string;
+}
+
+export interface AlarmDetail extends AlarmSummary {
+  fault_item: string | null;
+  opms_state: string | null;
+  media: AlarmMedia[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlarmPage {
+  items: AlarmSummary[];
+  /** Pass back as `cursor` for the next page; null on the last page. */
+  next_cursor: string | null;
+}
+
+export interface AlarmFilterOptions {
+  lines: Array<{ code: string; name: string; trains: string[] }>;
+  tracks: string[];
+  fault_types: string[];
+  fault_sections: string[];
+  grades: string[];
+  context_labels: string[];
+  verification_statuses: string[];
+  earliest: string | null;
+  latest: string | null;
+}
+
+export interface AlarmQuery {
+  line?: string[];
+  train?: string[];
+  /** Operating days, inclusive, YYYY-MM-DD. */
+  from?: string;
+  to?: string;
+  track?: string[];
+  fault_type?: string[];
+  fault_section?: string[];
+  grade?: string[];
+  context_label?: string[];
+  status?: string[];
+  media_complete?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export function fetchAlarms(q: AlarmQuery = {}): Promise<AlarmPage> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(q)) {
+    if (value === undefined || value === null || value === "") continue;
+    // Repeat a list filter to match any of its values (?line=tml&line=tcl).
+    if (Array.isArray(value)) value.forEach((v) => params.append(key, String(v)));
+    else params.set(key, String(value));
+  }
+  const qs = params.toString();
+  return jsonFetch<AlarmPage>(qs ? `${ALARMS}?${qs}` : ALARMS);
+}
+
+export const fetchAlarmFilters = () => jsonFetch<AlarmFilterOptions>(`${ALARMS}/filters`);
+
+export const fetchAlarm = (id: string) =>
+  jsonFetch<AlarmDetail>(`${ALARMS}/${encodeURIComponent(id)}`);
