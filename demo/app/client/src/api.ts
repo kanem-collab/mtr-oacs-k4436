@@ -552,6 +552,8 @@ export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://loca
 /** Routes served by the OACS backend, which owns the session. The rest are the demo server's. */
 const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
 const AUTH = `${BACKEND}auth`;
+/** Demo routes already moved from the demo server to the backend (same paths under /api/v1). */
+const DEMO = `${BACKEND_ORIGIN}/api/v1`;
 
 /** A failed API call. `code` is the backend's error code when it sent one. */
 export class ApiError extends Error {
@@ -681,18 +683,18 @@ export function fetchEvents(q: EventQuery): Promise<EventsResponse> {
   params.set("pageSize", String(q.pageSize ?? 20));
   if (q.sortField) params.set("sortField", q.sortField);
   if (q.sortOrder) params.set("sortOrder", q.sortOrder);
-  return jsonFetch<EventsResponse>(`${BASE}/events?${params.toString()}`);
+  return jsonFetch<EventsResponse>(`${DEMO}/events?${params.toString()}`);
 }
 
 export const fetchEvent = (id: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}`);
+  jsonFetch<EventView>(`${DEMO}/events/${id}`);
 
-export const fetchStats = () => jsonFetch<Stats>(`${BASE}/stats`);
+export const fetchStats = () => jsonFetch<Stats>(`${DEMO}/stats`);
 
-export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${BASE}/model-performance/held-out`);
-export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${BASE}/model-performance/live`);
+export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${DEMO}/model-performance/held-out`);
+export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${DEMO}/model-performance/live`);
 export const fetchModelPerformance = () =>
-  jsonFetch<ModelPerformance>(`${BASE}/model-performance`);
+  jsonFetch<ModelPerformance>(`${DEMO}/model-performance`);
 
 export interface CorrectionKeyframe {
   frame: number;
@@ -744,16 +746,16 @@ export const openLabelStudioWindow = (
     label_studio_project_id?: number | null;
   },
 ) =>
-  jsonFetch<LabelWindowResult>(`${BASE}/events/${id}/label-studio-window`, {
+  jsonFetch<LabelWindowResult>(`${DEMO}/events/${id}/label-studio-window`, {
     method: "POST",
     body: JSON.stringify(body),
   });
 
 export const fetchCorrections = (id: string) =>
-  jsonFetch<{ label_studio_url: string; corrections: Correction[] }>(`${BASE}/events/${id}/corrections`);
+  jsonFetch<{ label_studio_url: string; corrections: Correction[] }>(`${DEMO}/events/${id}/corrections`);
 
 export const fetchLabelStudioProjects = () =>
-  jsonFetch<LabelStudioProjectsResponse>(`${BASE}/label-studio/projects`);
+  jsonFetch<LabelStudioProjectsResponse>(`${DEMO}/label-studio/projects`);
 
 export interface VerdictDetectionPayload {
   detection_id: string;
@@ -770,7 +772,7 @@ export const submitVerdict = (
   detection: VerdictDetectionPayload,
   opts?: { labelStudioProjectId?: number | null; totalAiDetections?: number },
 ) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/verdict`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/verdict`, {
     method: "POST",
     body: JSON.stringify({
       verdict,
@@ -802,34 +804,34 @@ export function incorrectVerdictSuccessMessage(updated: EventView): string {
 }
 
 export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/label`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/label`, {
     method: "PUT",
     body: JSON.stringify({ human_label, reviewer }),
   });
 
 export const saveSegments = (id: string, segments: ArcSegment[], reviewer: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/segments`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/segments`, {
     method: "PUT",
     body: JSON.stringify({ segments, reviewer }),
   });
 
 export const addComment = (id: string, text: string, author: string) =>
-  jsonFetch<EventView>(`${BASE}/events/${id}/comments`, {
+  jsonFetch<EventView>(`${DEMO}/events/${id}/comments`, {
     method: "POST",
     body: JSON.stringify({ text, author }),
   });
 
 export const deleteEvent = (id: string) =>
-  jsonFetch<{ ok: boolean; event_id: string }>(`${BASE}/events/${id}`, {
+  jsonFetch<{ ok: boolean; event_id: string }>(`${DEMO}/events/${id}`, {
     method: "DELETE",
   });
 
 export const fetchIssues = () =>
-  jsonFetch<{ rows: Record<string, string>[] }>(`${BASE}/issues`);
+  jsonFetch<{ rows: Record<string, string>[] }>(`${DEMO}/issues`);
 
 export const fetchActivity = () =>
   jsonFetch<{ entries: { ts: string; actor: string; action: string; event_id?: string; detail?: string }[] }>(
-    `${BASE}/activity`,
+    `${DEMO}/activity`,
   );
 
 export const rescan = () =>
@@ -979,10 +981,10 @@ export async function fetchNextUnverified(current?: {
 }
 
 export const mediaUrl = (path: string | null) =>
-  path ? `${BASE}/media?path=${encodeURIComponent(path)}` : "";
+  path ? `${DEMO}/media?path=${encodeURIComponent(path)}` : "";
 
 export const exportUrl = (name: string, filter?: string) =>
-  `${BASE}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
+  `${DEMO}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
 
 // ---- Alarms (OACS backend) -----------------------------------------------------------------
 

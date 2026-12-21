@@ -59,6 +59,23 @@ class Settings(BaseSettings):
     # working directory: the default suits running from backend/ with the repo's data/ folder.
     media_root: Path = Path("../data")
 
+    # The demo routes (moved from the Node demo server) read and write the JSONL files under
+    # <demo_repo_root>/data/curated, and serve media under data/ and ai/models/demos. The default
+    # suits running from backend/: the repository root.
+    demo_repo_root: Path = Path("..")
+    # Label Studio, which reviewers correct detections in. Its tasks are imported, and its
+    # local database read, with this Python (default: <repo>/.venv-labelstudio/bin/python).
+    label_studio_url: str = "http://127.0.0.1:8081"
+    label_studio_python: Path | None = None
+    label_studio_default_project_title: str = "MTR_demo"
+    # Legacy fallback project when the default title is not in Label Studio.
+    label_studio_project_id: str = ""
+    # Only for clips outside data/: Label Studio then fetches them from
+    # <label_studio_media_base>/api/v1/media?path=...&token=<media_token>, which accepts the
+    # token instead of a session. Empty: GET /api/v1/media needs a session.
+    label_studio_media_base: str = ""
+    media_token: SecretStr = SecretStr("")
+
     # Housekeeping: ended sessions are deleted after this many days. The sign-in log
     # (auth_events) is kept for 180 days [PS §5.3.3], fixed in the database.
     session_retention_days: int = Field(default=30, ge=1)

@@ -1,0 +1,24 @@
+"""Demo routes, moved from the Node demo server with the same paths (under /api/v1), request
+bodies and responses: the event catalog and its reviews, dashboard numbers, exports, Label
+Studio hand-off and media.
+
+``router`` is mounted behind the sign-in check. ``media_router`` is not: GET /media checks the
+session itself, because it also accepts the media token Label Studio uses.
+"""
+
+from enum import Enum
+
+from fastapi import APIRouter
+
+from oacs.api.demo import events, exports, insights, media, review
+
+TAGS: list[str | Enum] = ["demo"]
+
+router = APIRouter(tags=TAGS)
+router.include_router(events.router)
+router.include_router(review.router)
+router.include_router(insights.router)
+router.include_router(exports.router)
+
+media_router = APIRouter(tags=TAGS)
+media_router.include_router(media.router)
