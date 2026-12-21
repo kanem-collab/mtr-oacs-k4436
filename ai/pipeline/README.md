@@ -4,7 +4,7 @@ Code lives here in **five steps**. Each step is a folder; each command is `pytho
 
 Class names and ids: `ai/oacs_taxonomy.py`  
 Shipped weights (registry): [MODELS.md](MODELS.md)  
-Why we train what we train: `docs/ai/model-strategy/model-strategy.md`
+PRD: `docs/ai/system-architecture.md`
 
 ## Layout (read top to bottom)
 

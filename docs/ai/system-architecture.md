@@ -1,6 +1,8 @@
-# OACS Machine Learning — System Architecture Document
+# OACS Machine Learning — System Architecture Document (PRD)
 
 Contract Q115388 · PS Issue 2 Rev. 1 · Tuen Ma Line (TML) and Tung Chung Line (TCL).
+
+**Authoritative OACS ML document.** Contract deliverable tables and PS clause references in **§2**; ML backends, pipeline, layer diagrams, and tensor spec in **§2.3**; verbatim PS requirements in **Appendix B**. MTR taxonomy illustrations: [`taxonomy/oacs-ai-taxonomy-v0-client-report.md`](taxonomy/oacs-ai-taxonomy-v0-client-report.md).
 
 ## 1. Introduction
 
@@ -23,7 +25,7 @@ Contract wording for these clauses is in **Appendix B**.
 | ---- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 2.1  | AI backend                       | 1. Provide a FastAPI control plane and Docker orchestration for machine learning operations toward the main OACS backend. 2. Cover data ingest and clip availability, production inference and scoring, and production model monitoring. 3. Cover pipeline job orchestration and containerized portable hosting. 4. Expose platform API integration for machine learning fields, job metadata, and processed outputs. | §3.2.1.d.2–3; §3.3.19.1; §3.3.19.3; §3.3.19.4; §3.3.19.d §3.3.19.5.1.1; §3.3.19.5.2; §3.3.19.5.3; §3.3.19.5.6.1 §4.1.8.3; §4.2.1.4; §4.3.2.3.2–3 §4.3.2.7–4.3.2.9; §4.3.1 §4.5.3–4.5.10; §5.4.1 §5.5.4; §5.8 |
 | 2.2  | Training and retraining pipeline | 1. Deliver an end-to-end flow from tagging and labelling through dataset preparation. 2. Implement processing and training inside containers, including feature engineering and distributed processing. 3. Define model registry semantics and training artefacts promoted through item **2.1.4**.                                                                                                     | §3.3.19.3; §3.3.19.d §3.2.1.d; §4.5.3–4.5.6; §4.5.4 §4.5.8.2–4.5.8.3; §5.4.1                                                                                                                                 |
-| 2.3  | Model architecture               | 1. Specify YOLO11n frame models and ViViT-B clip classifiers per modality and line, with successor architectures subject to MTR change control. 2. Publish the ten identified and ten false-positive class names and overhead line equipment naming rules, subject to MTR approval of the production list. 3. Meet PS evaluation rules and Model Verification Record requirements.                                                                                                                                                  | §3.3.19.3; §4.4 §4.4.1–4.4.3 §5.5.3–5.5.6; §5.5.5                                                                                                                                                            |
+| 2.3  | Model architecture               | 1. Specify production inference: RF-DETR-Seg pantograph ROI, RF-DETR-S (DINOv2) detection and tier head, ViViT-B clip classifier per modality and line, with successor checkpoints subject to MTR change control. 2. Publish the ten identified and ten false-positive class names and overhead line equipment naming rules, subject to MTR approval of the production list. 3. Meet PS evaluation rules and Model Verification Record requirements.                                                                                                                                                  | §3.3.19.3; §4.4 §4.4.1–4.4.3 §5.5.3–5.5.6; §5.5.5                                                                                                                                                            |
 
 ### 2.1 AI backend
 
@@ -257,87 +259,200 @@ This section covers training outputs written into the **model registry** in item
 
 ### 2.3 Model architecture
 
-The model architecture is **frame detectors and clip classifiers** (YOLO11n and ViViT-B) plus **scoring rules** on their outputs, aligned with the demonstration checkpoints. The Particular Specification requires **at least two trained models** — visible-light and infrared (PS §3.3.19.3). Item **2.3.2** lists class names; item **2.3.3** defines evaluation and Model Verification Record gates per modality.
+Production inference follows the **1 December kick-off** pipeline (**stages A–E**): **RF-DETR** detectors with **DINOv2** encoder, plus **ViViT-B** clip classification, with **pantograph instance segmentation** (MTR bi-weekly item 3, December 2025). The Particular Specification requires **at least two trained model families per role** — visible-light and infrared (PS §3.3.19.3). Item **2.3.2** lists class names; item **2.3.3** defines evaluation and Model Verification Record gates per modality.
 
-**Change control.** Pretrained bases, head layouts, and checkpoint variants in item **2.3.1** describe the current build and **may change** as data, evaluation results, or MTR direction require. Each successor architecture enters the model registry and reaches production only after the gates in item **2.3.3** and promotion through item **2.1.4**. Class names in item **2.3.2** follow PS §3.3.19.3.1–2; **MTR approves** the production class list (identified set, false-positive set, and training queue labels) before classifier heads and labelling volumes are frozen for acceptance and Model Verification Record sign-off.
+**Change control.** Checkpoint families in item **2.3.1** may evolve with data and MTR direction; each successor enters the model registry only after item **2.3.3** gates and promotion through item **2.1.4**. **MTR approves** the production class list before heads and labelling volumes are frozen.
 
-Item **2.3.1** specifies YOLO11n spark detection with RoI tier classification, overhead line YOLO detectors, and ViViT-B clip classifiers. Appendix B also mentions semantic segmentation and model stacking; those apply only if MTR directs them through change control.
 
 [PS §3.3.19.3; §3.3.19.3.1–2; §3.3.19.5.1.2–3; §3.3.19.5.6.3; §4.4; §4.4.1–4.4.3; §5.5.3–5.5.6; §5.5.5]
 
 | Item  | Responsibility                                          | Summary                                                                                                                                                                                                                                                                                                                                                                                               | Contract clauses (PS)                             |
 | ----- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| 2.3.1 | Frame and clip models                                   | 1. Define frame models: YOLO11n object detectors (including detect-plus-RoI-classifier and multiclass-detect variants) and ViViT-B video classifiers. 2. Specify inputs, internal heads, output tensors, and training objectives for each family. 3. Host separate fine-tuned checkpoints per modality and per railway line where the PS requires distinct models.                                    | §3.3.19.3 §3.3.19.5.6.3 §4.4.1; §4.4.2.1–4 §5.5.4 |
+| 2.3.1 | Frame and clip models                                   | 1. Define **three** production networks per modality: RF-DETR-Seg-S (pantograph mask), RF-DETR-S (arc and equipment detection + tier head on peak crop), ViViT-B (clip-level overlap and false-alarm classes). 2. Specify inputs, layer purposes, and output tensors in item **2.3.1** below. 3. Host separate fine-tuned checkpoints per modality and per railway line where the PS requires distinct models.                                    | §3.3.19.3 §3.3.19.5.6.3 §4.4.1; §4.4.2.1–4 §5.5.4 |
 | 2.3.2 | Alarm class labels and OHL equipment naming             | 1. Publish the ten identified and ten false-positive class names used to configure classifier heads and manifests, subject to MTR approval of the production list. 2. Apply user-uploaded mapping tables, landmark sections, and detector outputs when naming overhead line equipment on the Man Machine Interface.                                                                                                                                   | §3.3.19.3.1–2 §5.5.5                              |
 | 2.3.3 | Evaluation splits and Model Verification Record | 1. Split data by date and location into training, validation, and test sets for reported metrics. 2. Enforce per-class F1 score gates and East Rail Line baseline comparisons before promotion, independently for visible-light and infrared checkpoints. 3. Prepare Model Verification Record bundles with predictions, human observations on source video, and frame evidence per fault identifier. | §4.4.3 §3.3.19.5.1.2–3 §5.5.3; §5.5.6; §5.5.6.1–3 |
 
 #### Visible-light and infrared models
 
-Visible-light and infrared each have separate registry checkpoints for the same model families in item **2.3.1** and the same class names in item **2.3.2**. Item **2.1.2** selects weights from clip metadata (`visible_light` or `infrared`). Tuen Ma Line and Tung Chung Line use separate fine-tunes where the PS requires line-specific weights.
+Visible-light and infrared each have separate registry checkpoints for the same three networks in item **2.3.1** and the same class names in item **2.3.2**. Item **2.1.2** selects weights from clip metadata (`visible_light` or `infrared`). Tuen Ma Line and Tung Chung Line use separate fine-tunes where the PS requires line-specific weights. Infrared tier training uses shape and extent on the peak crop where visible-light uses colour for yellow flame (PS §3.3.19.3; taxonomy class 4).
 
-Infrared training may differ from visible-light (tier heads, augmentation, class coverage including yellow flame) as infrared labelling reaches PS sample volumes. The Engineer approves infrared data plans and promotion under item **2.3.3** when held-out metrics pass. The demonstration may ship visible-light weights before infrared checkpoints are trained and promoted.
+#### 2.3.1 Production inference architecture
 
-#### 2.3.1 Frame and clip models
+[PS §3.3.19.3; §3.3.19.5.6.3; §4.4.1; §4.4.2.1–4; §5.5.4]
 
-This section specifies **network structure** for each checkpoint family. Each family is packaged as a registry checkpoint (weights plus inference hyperparameters). Visible-light and infrared hold **separate** checkpoints; Tuen Ma Line versus Tung Chung Line may each add further fine-tunes of the same family layout. **MTR may approve successor families or checkpoints** through change control; the inventory table reflects the demonstration layout until superseded. [PS §3.3.19.3; §3.3.19.5.6.3; §4.4.1; §4.4.2.1–4; §5.5.4]
+**Per-alarm path (kick-off A–E)**
 
-**Inventory**
+```mermaid
+flowchart TD
+  OPMS["A · OPMS alarm + clips"] --> PRE["Preprocess · OSD mask · VL/IR"]
+  PRE --> SEG["S · RF-DETR-Seg · pantograph mask"]
+  SEG --> DET["C · RF-DETR-S · masked det every frame"]
+  DET -->|"arc at contact"| TIM["B · s(t) → hysteresis → Δt"]
+  DET -->|"no arc"| CLIP["D · ViViT clip · FP 3.x · overlap 6"]
+  TIM --> TIER["T · tier head · 224² peak crop same checkpoint"]
+  TIM --> FUSE["E · fusion Appendix D + mapping"]
+  TIER --> FUSE
+  CLIP --> FUSE
+  DET --> FUSE
+```
 
-| Family                                     | Pretrained base                                                     | Input                                                                                                                                                  | Learned heads                                                                                                     | Primary outputs                                                                                                     |
-| ------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| YOLO11n spark detect + RoI tier classifier | YOLO11n convolutional trunk (`yolo11n.pt`, ultralytics layers 0–22) | One RGB frame; letterbox to **640×640**                                                                                                                | YOLOv8-style **Detect** `nc=1` (spark box); **RoIAlign** on neck feature P3 → MLP → 3-way softmax (severity tier) | Per frame: `box_xyxy` (original pixels), `spark_conf`, `tier` ∈ {Normal spark, Spark, Excessive spark}, `tier_conf` |
-| YOLO11n multiclass spark detector          | Full YOLO11n **DetectionModel**                                     | One RGB frame; letterbox **640×640**                                                                                                                   | Single **Detect** `nc=3` (each tier is a detection class)                                                         | Per frame: tier-labelled boxes (optional multiclass checkpoint)                                                     |
-| Overhead line YOLO (insulator)             | YOLO11n                                                             | Full-resolution frame; optional temporal subsampling                                                                                                   | **Detect** `nc=1` section insulator                                                                               | Box list + confidences per sampled frame                                                                            |
-| Overhead line YOLO (neutral section)       | YOLO11n                                                             | Detection crops (two-stage pipeline)                                                                                                                   | **Detect** `nc=1` phase break / neutral section                                                                   | Crop boxes + confidences                                                                                            |
-| ViViT-B clip                               | `google/vivit-b-16x2-kinetics400`                                   | **32** RGB frames per clip; uniform temporal sample with configurable trim from clip start/end; optional left/right crop via auxiliary side classifier | `VivitForVideoClassification` linear head: `num_labels=3` (overlap / phase break / section insulator) or `num_labels=20` (full PS class list)    | Softmax vector over clip classes                                                                                    |
+| Kick-off stage | Implementation |
+| -------------- | -------------- |
+| A | Two clips × T frames; fixed OSD rectangle masks telemetry pixels |
+| S | RF-DETR-Seg-S → pantograph + contact ROI mask (MTR item 3) |
+| B | Per-frame **`arc`** score → median w=3 → hysteresis (on≥2 off≥1) → duration bands 8–9 |
+| C | **`arc`**, `section_insulator`, `neutral_section` boxes; **per query** class (multiple classes per frame allowed) |
+| T | At **t_peak**: pad **`arc` box** on H₀×W₀ → **224×224** → DINOv2 + tier MLP → classes **1–4** |
+| D | **32×224²** ViViT-B: overlap **6** and false-positive **3.1–3.10** when no contact arc |
+| E | Layered record; OCS twin SI vs ORCR L-R-L-R-L for class **7** |
 
-**Primary spark frame model — YOLO11n object detection with RoI severity classification**
+**Shared pantograph tensor (seg + det).** One uniform resize **864×480** (16∶9, no letterbox) from H₀×W₀; ~415k active pixels; width divisible by **12** (seg patches) and **16** (det patches). Section-insulator training at native ~**1536 px** long side may use a separate forward where labels require it; arc path uses the shared **864×480** tensor. Comparison of letterbox vs stretch: `system-architecture/figures/letterbox-vs-stretch-1920x1080.png`.
 
-This is a **custom multi-task extension of YOLO11n**. Architecturally it is:
+**Registry inventory (production)**
 
-- A **single-stage object detector** (YOLO family, nano variant) that predicts one bounding-box class (spark region).
-- Plus a **region classifier** on pooled neck features for each predicted box (the same pattern as Faster R-CNN’s box head, but the RoIs come from the YOLO detections on the shared P3 map).
+| Network | Base | Input | Outputs |
+| ------- | ---- | ----- | ------- |
+| RF-DETR-Seg-S | COCO RF-DETR-Seg + DINOv2 | 864×480 RGB / frame | Pantograph mask 864×480 |
+| RF-DETR-S | COCO RF-DETR-S + DINOv2 | Masked 864×480 / frame; 224² crop at peak | Boxes + **`arc`** s(t); tier **1–4** at peak |
+| ViViT-B-16×2 | `google/vivit-b-16x2-kinetics400` | 32×224² / clip | Logits: overlap + FP classes |
 
-One forward pass through the shared trunk per frame:
+**Model architecture (layers and tensors).**
 
-1. **Convolutional trunk** — Pretrained YOLO11n modules 0–22 (PAN-FPN neck) yield P3, P4, P5 feature maps (P3 stride 8).
-2. **Detection head** — Ultralytics **Detect** head with `nc=1`. Trained with **v8DetectionLoss**; at inference, non-maximum suppression (`conf` / IoU thresholds; demonstration default `conf=0.45`).
-3. **RoI severity classifier** — For each box after NMS, **RoIAlign** on P3 (`4×4` bins, scale 1/8) → flatten → two-layer MLP (hidden **128**, ReLU) → **three** logits → softmax for mutually exclusive spark tiers. Tier strings match identified classes 1–3 in item **2.3.2**.
+**Cumulative depth.** Rows in the specification table first appear at the depth shown (alarm → preprocess → seg → det/time → tiers → clip → fusion → train gate).
 
-**Training** — Letterbox 640; augmentations on the train split; **120** epochs, cosine learning rate; detection loss plus tier cross-entropy on ground-truth boxes. One checkpoint file per modality and line in the model registry.
+| Depth | Stage |
+| ----- | ----- |
+| 0 | 0 alarm tensors |
+| 1 | 1 preprocess |
+| 2 | 2 seg ROI |
+| 3 | 3 detect + time |
+| 4 | 4 tiers |
+| 5 | 5 clip D |
+| 6 | 6 fusion |
+| 7 | 7 train gate |
 
-**Yellow flame** (identified class 4 in item **2.3.2**) is labelled via twenty-class ViViT training or a future four-way RoI head when data allows; the current RoI classifier emits three tier logits.
+**Running forward specification** (T≈125, H₀×W₀ typically 1920×1080). Shapes like `2880×384` are **grid cells × feature width**, not per-cell class labels until a task head runs.
 
-**Alternate frame model — YOLO11n multiclass detection (**`nc=3`**)**
+| ID | Tensor in | Transform | Tensor out | Depth ≥ |
+| -- | --------- | --------- | ---------- | ------- |
+| A0 | alarm_id | OPMS API · left + right clip | 2 × (T×H₀×W₀×3)  T≈125  RGB | 0 |
+| A1 | H₀×W₀ | multiply OSD mask (fixed rect) | same shape · telemetry zeroed | 1 |
+| A2 | modality tag | route stream | VL tensor  ·  IR tensor (duplicate weights) | 1 |
+| S0 | H₀×W₀ frame VL or IR | resize → 864×480 (16∶9, shared) + normalize | 864×480×3  pantograph tensor | 2 |
+| S1 | 864×480 | patch embed  p=12 | 72×40 grid → 2880 tokens × d=384 | 2 |
+| S2 | 2880×384 | DINOv2 windowed-small ×12 blocks (2 windows) | 2880×384 | 2 |
+| S3 | blocks {3,6,9,12} | FPN projector → P4 | memory map  d→256 | 2 |
+| S4 | 100 queries ×256 | DETR decoder ×4  (8 SA · 16 CA heads) | 100 × (cls + mask coeffs) | 2 |
+| S5 | mask coeffs | bilinear upsample | mask ∈ {0,1}^{864×480}  pantograph ROI | 2 |
+| C0 | 864×480×3 ∧ ROI mask | mask gate (same resize as S0) | 864×480×3  RF-DETR-S | 3 |
+| C1 | 864×480 | patch embed  p=16 | 54×30 → 1620 tokens × d=384 | 3 |
+| C2 | 1620×384 | same DINOv2 family · separate weights | 1620×384 | 3 |
+| C3 | 300 queries ×256 | DETR decoder ×3 | 300 × (cls logits + box) | 3 |
+| C4 | cls head | argmax over {arc, SI, neutral, ∅} | boxes + scores per frame | 3 |
+| B0 | arc class score | max over 300 queries each frame | s(t)  scalar per frame | 3 |
+| B1 | s(t) | median filter w=3 | s′(t) | 3 |
+| B2 | s′(t) | hysteresis on≥2 off≥1 | t_start, t_peak, t_end, Δt ms | 3 |
+| T0 | t_peak · arc box on H₀×W₀ | expand pad · resize crop | 224×224×3  source pixels | 4 |
+| T1 | 224² | patch embed p=16 · DINOv2 (det checkpoint) | 14×14 tokens ×384 | 4 |
+| T2 | 196×384 | tier head (GAP + MLP) | 4 logits  tiers 1–4 | 4 |
+| D0 | 32 frames ×224² | uniform sample over T | clip tensor  stage D | 5 |
+| D1 | clip | video encoder (fine-tuned) | class logits overlap-6 + FP 3.1–3.10 | 5 |
+| E0 | Δt, tier, boxes, D logits, map row | Appendix D + contact-point rule | layered record draft | 6 |
+| E1 | traction OCS | overlap=4-wire · §7=twin SI | equipment fields | 6 |
+| E2 | traction ORCR | overlap=stagger · §7=L-R-L-R-L | equipment fields | 6 |
+| M0 | verified labels | retrain trigger | candidate checkpoint | 7 |
+| M1 | held-out alarms | per-class F1 gate | registry deploy | 7 |
 
-Standard ultralytics **DetectionModel**: three detection classes (normal spark, spark, excessive spark) on one **Detect** head. Used when comparing multiclass detection against detect-plus-RoI training.
+##### Neural network #1 · RF-DETR-Seg-S (MTR item 3)
 
-**Overhead line YOLO pair**
+```mermaid
+flowchart LR
+  I["Input 864×480"] --> P["Patches 72×40 p12"]
+  P --> E["DINOv2 x12"]
+  E --> M["Memory 2880×256"]
+  M --> D["Decoder x4"]
+  D --> Q["Queries 100×256"]
+  Q --> Mask["Mask 864×480"]
+```
 
-Two independent Ultralytics **YOLO** checkpoints:
+| Layer | Input shape | Output shape | Purpose | Mechanism |
+| ----- | ----------- | ------------ | ------- | ----------- |
+| 0 · input | H₀×W₀ RGB (VL or IR) | B×3×480×864 | Put every camera frame on the same canvas the weights expect. Keep 16∶9 so the pantograph is not squashed and there are no gray bars. | Uniform resize from H₀×W₀ to 864×480 |
+| 1 · patch embed | B×3×480×864 | B×2880×384 | Grid on the 864×480 frame: 72 columns × 40 rows = 2880 cells. Each cell is one tiny 12×12-pixel image (12 pixels wide, 12 pixels tall, RGB). The model reads each tiny image once. On 1080p before resize, each 12×12 cell matches roughly 27×27 camera pixels. Output is one description per cell (not a full pantograph outline yet). | Conv2d 12×12, stride 12: each 12×12×3 patch → one 384-number vector (2880 vectors total) |
+| 2 · pos embed | B×2880×384 | B×2880×384 | Patch embed throws away the grid — the network only sees a numbered list of 2880 descriptions. Two patches can look alike (bright metal vs glare). On a cab view, sky is usually top rows, pantograph lower-centre — position tells the model which list entries are allowed to form the pantograph. Without this, swapping list order would not change the answer; on a real image, order (screen location) must matter. | Add a fixed 72×40 position signature to each of the 2880 vectors |
+| 3–14 · encoder | B×2880×384 | B×2880×384 | A single 12×12 patch cannot know if bright pixels are spark, glare, or sky reflection — neighbours provide context. After 12 rounds, each cell’s description uses evidence from across the frame (wire next to horn, sky above windows). | 12× DINOv2 ViT block (self-attention + MLP) |
+| 3a · one ViT block (×12) | B×2880×384 | B×2880×384 | One refinement round: every cell may revise its description after comparing with all 2879 other cells. Example: a bright cell borrows context from cells below it (collector) vs cells above (sky). | Multi-head self-attention over 2880 positions, residual add, MLP per position |
+| 15 · FPN projector | 4× B×2880×384 (layers 3,6,9,12) | B×2880×256 | Thin horn edges need shallow layers; large pantograph bulk needs deeper layers. Fuse four depths into one 2880-cell workbook (256 numbers per cell) for drawing the outline. | Concat/project multi-depth encoder outputs → 256-d per grid cell |
+| 16 · query embed | (100 learned slots) | B×100×256 | Start 100 empty ‘object slots’ (not tied to image pixels yet). Training assigns one slot to mean ‘the pantograph instance’; other slots soak up duplicate/background predictions. | Lookup table: slot index → initial 256-number vector |
+| 17–20 · decoder (×4) | B×100×256 slots, B×2880×256 image workbook | B×100×256 | Each slot asks the 2880-cell workbook: which cells belong to my object? Four passes move slots from blank guesses to aligning with the real pantograph region. | 4× DETR decoder (slot self-attn, then slots attend to 2880 cells) |
+| 17a · one decoder layer | B×100×256 slots, B×2880×256 workbook | B×100×256 slots | One pass: slots coordinate with each other, then pull evidence from the image grid, then update slot vectors. | Self-attn on 100 slots → cross-attn slots×2880 → FFN |
+| 21 · class head | B×100×256 | B×100×(K+1) logits | Pick which candidate is the real pantograph (discard the rest). | Linear layer per query → class scores |
+| 22 · mask head | B×100×256 + memory | B×100×480×864 | Draw inside/outside for every pixel at full frame size. Winning mask = MTR ROI (where arcs are allowed) + contour for the UI. | Query vectors dot-product with upsampled memory → mask logits |
 
-- **Insulator model** — full-frame object detection; class vocabulary is a single section-insulator label.
-- **Neutral-section model** — runs on crops from the labelling export (crop-level box labels). Each head uses standard YOLO box regression and class confidence.
+##### Neural network #2 · RF-DETR-S — full-frame pass (arc + equipment)
 
-Equipment segment post-processing (minimum frame count, duration ms, gap bridging on timestamps) is **algorithmic** post-processing on detector scores.
+```mermaid
+flowchart LR
+  I["Masked 864×480"] --> P["Patches 54×30 p16"]
+  P --> E["DINOv2 x12"]
+  E --> M["Memory 1620×256"]
+  M --> D["Decoder x3"]
+  D --> Q["Queries 300×256"]
+  Q --> H["Class 5 + Box 4 per query"]
+```
 
-**ViViT-B clip classifiers**
+| Layer | Input shape | Output shape | Purpose | Mechanism |
+| ----- | ----------- | ------------ | ------- | ----------- |
+| 0 · input | H₀×W₀ masked frame | B×3×480×864 | Run detection only inside the pantograph region from seg. Stop sunlight on buildings/windows from being scored as arcs. | Element-wise multiply RGB by ROI mask (outside = 0) |
+| 1 · patch embed | B×3×480×864 | B×1620×384 | Grid on the same 864×480 frame: 54 columns × 30 rows = 1620 cells. Each cell is one 16×16-pixel image (16×16 RGB). One read per cell for spark / hardware / background. | Conv2d 16×16, stride 16: each 16×16×3 patch → one 384-number vector (1620 vectors total) |
+| 2–13 · encoder | B×1620×384 | B×1620×384 | Use surrounding metal/context so a weak spark is not read as noise. Separate weights from the segmentation model. | 12× DINOv2 ViT block on 54×30 grid |
+| 14 · projector | 4× B×1620×384 (layers 3,6,9,12) | B×1620×256 | Fuse shallow + deep features into one 1620-cell workbook for box placement. | FPN-style multi-scale → 256 numbers per cell |
+| 15 · query embed | (300 learned slots) | B×300×256 | Hold up to 300 draft rectangles per frame. Room for multiple arcs plus section insulator / neutral section boxes. | Learned embedding table, 300 rows |
+| 16–18 · decoder (×3) | B×300×256 slots, B×1620×256 workbook | B×300×256 | Each of 300 draft boxes asks the 1620-cell grid where an arc or hardware piece is. Three passes nudge boxes onto real sparks/clamps and away from empty regions. | 3× DETR decoder (slot self-attn, then slots attend to 1620 cells) |
+| 19 · class head | B×300×256 | B×300×5 | Label each box: arc, section insulator, neutral section, or empty. Arc scores feed the per-frame spark timeline. | Linear → 5 class logits per query |
+| 20 · box head | B×300×256 | B×300×4 | Store box centre and size for each detection. Map back to original 1080p for tier crop and hysteresis timing. | Linear → (cx, cy, w, h) in [0,1] per query |
 
-Architecture follows Hugging Face **VivitForVideoClassification**: patch embedding over a spatio-temporal tube, transformer encoder, linear classifier.
+##### Neural network #2 · RF-DETR-S — tier branch at t_peak (same checkpoint)
 
-- **Three-class clip head (**`num_labels=3`**)** — Overlap, Phase Break, Section Insulator.
-- **Twenty-class clip head (**`num_labels=20`**)** — softmax over every identified and false-positive name in item **2.3.2**.
-- **Preprocessor** — `VivitImageProcessor` with `interpolate_pos_encoding=True` at inference when frame count differs from pretraining.
-- **Optional side auxiliary** — small ViViT-based left/right camera classifier crops the horizontal field before the main clip forward pass.
+```mermaid
+flowchart LR
+  C["Peak crop 224²"] --> P["Patches 14×14"]
+  P --> E["DINOv2 shared"]
+  E --> T["Tier 4 logits"]
+```
 
-Training defaults: Adam-style fine-tuning (`lr≈2e-5`), small batch, few epochs on jsonl manifests built from curated clips.
+| Layer | Input shape | Output shape | Purpose | Mechanism |
+| ----- | ----------- | ------------ | ------- | ----------- |
+| 21 · crop (peak only) | t_peak, arc box | B×3×224×224 | Magnify plasma + contact strip on source resolution, not 864×480 det grid. One crop per alarm after peak is known. | Pad box on H₀×W₀ → resize 224×224 |
+| 22 · patch embed | B×3×224×224 | B×196×384 | Same patch grid family as det (p=16), smaller field of view. | Conv patchify 16×16 → 14×14 tokens |
+| 23 · DINOv2 trunk | B×196×384 | B×196×384 | Reuse RF-DETR-S backbone weights (shared checkpoint with full-frame det). Fine texture for tiers 1–3 vs 4 without four det classes. | 12× windowed ViT block (same module as C2) |
+| 24 · tier head | B×196×384 | B×4 | One mutually exclusive tier per alarm (taxonomy 2.1–2.4). Does not run every frame; does not replace arc cls for s(t). | Token GAP + linear → 4 logits |
+
+##### Neural network #3 · ViViT-B stage D (overlap + false alarm)
+
+```mermaid
+flowchart LR
+  F["32 frames 224²"] --> U["Tubelet embed"]
+  U --> X["ViViT x12"]
+  X --> Pool["Pool 768-d"]
+  Pool --> H["FP + overlap head"]
+```
+
+| Layer | Input shape | Output shape | Purpose | Mechanism |
+| ----- | ----------- | ------------ | ------- | ----------- |
+| 0 · input | clip ±1 s trim | B×32×3×224×224 | Represent the whole alarm clip, not a single frame. Capture motion and scene context for false-positive vs overlap. | Uniform sample 32 frames across trimmed clip |
+| 1 · tubelet embed | 32 frames | B×N×768 | Fold short stretches of time + space into chunks. Fewer pieces than 32 separate full-frame ViTs. | 3D conv tubelets (16×16 spatial, depth 2 frames) |
+| 2–13 · transformer | B×N×768 | B×N×768 | Relate chunks across the clip (e.g. sustained glare vs train at overlap). Whole-clip semantics for stage D. | 12× ViViT transformer block |
+| 14 · pool | B×N×768 | B×768 | Collapse all clip chunks into one 768-number description of the whole alarm. | CLS token or mean over N chunk vectors |
+| 15 · head | B×768 | B×C logits | Assign clip-level FP class or overlap (taxonomy stage D). Does not replace per-frame arc boxes. | Linear classifier → C taxonomy labels |
 
 **Scoring rules after neural outputs**
 
-- **Arc segments** — From per-frame `spark_conf` series: threshold, then merge runs separated by gaps ≤ **250 ms** (demonstration spark worker). Yields `start_ms`, `end_ms`, `duration_ms` for identified classes 8–9 (item **2.3.2**) once Engineer-agreed thresholds are applied.
-- **Peak selection** — Highest `spark_conf` box (tie-break `tier_conf`) defines the default tier for queue display.
-- **Overhead line equipment naming** — Rule layer over detector boxes, landmark session, and user mapping table (PS Appendix D); see item **2.3.2**.
-- Inference hosts load one model family per worker process (item **2.1.2**). Registry versions in item **2.1.4** record family id, `num_labels` or tier count, and inference hyperparameters (`conf`, `num_frames`, trim seconds).
+- **Arc segments (8–9)** — From per-frame **`arc`** scores (B0–B2); merge gaps ≤ **250 ms**; full source video per PS §5.5.4.
+- **Peak** — Frame with max **`arc`** score selects **t_peak** and tier crop.
+- **Equipment 5–7** — Detector boxes plus multi-frame fusion (OCS two SI vs ORCR stagger); mapping table PS §5.5.5.
+- **False alarm** — No contact **`arc`** → clip classifier path only; Eunice rule: flash away from collector is false alarm.
+- Registry records family id, modality, line, and inference hyperparameters (item **2.1.4**).
 
 #### 2.3.2 Alarm class labels and OHL equipment naming
 

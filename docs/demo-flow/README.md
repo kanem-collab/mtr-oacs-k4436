@@ -70,28 +70,7 @@ This is the same loop East Rail runs in production (IRSC paper, slide 9: inferen
 
 ## Target architecture
 
-The delivered system extends this demo rather than replacing it: the screens, the workflow, and the predictions-versus-truth discipline carry over; the suggestion source, the store, and the training machinery are added around them.
-
-The architecture is two flows of different shape, so it is drawn as two top-down diagrams: the per-alarm path is a straight line, and the training loop is a cycle.
-
-**Per-alarm path, top to bottom:**
-
-```mermaid
-flowchart TD
-  OPMS["OPMS alarms via API"] --> DB["Alarm database<br/>one row per alarm"]
-  DB --> SPARK["Spark detector<br/>scores every frame of both cameras"]
-  SPARK -->|"arc found"| DUR["Hysteresis<br/>start, end, duration band"]
-  SPARK -->|"no arc"| FPC["False-alarm clip classifier"]
-  DUR --> SEV["Severity classifier<br/>spark type from the peak frame"]
-  DUR --> EQ["Structure detector<br/>insulator + neutral section"]
-  DUR --> CTX["Clip context classifier<br/>overlap"]
-  DUR --> REC["Alarm record<br/>type + duration + equipment"]
-  SEV --> REC
-  EQ --> REC
-  CTX --> REC
-  FPC -->|"false-alarm class"| REC
-  REC --> MMI["MMI<br/>reviewer confirms or corrects each layer"]
-```
+**ML PRD:** [`../ai/system-architecture.md`](../ai/system-architecture.md) **§2.3**.
 
 **Training loop, read strictly top to bottom; the restart is the final box, not a drawn back edge:**
 
@@ -112,7 +91,7 @@ flowchart TD
 | Component | Role |
 |---|---|
 | Alarm intake | Pulls OPMS alarms and media; the only entry point into the alarm database |
-| Model worker | Batch job that runs the four models per alarm and writes the layered suggestion; upgraded only through the registry, never edits reviewer truth |
+| Model worker | Batch job that runs seg + RF-DETR-S (det+tier) + clip ViViT per alarm; upgraded only through the registry, never edits reviewer truth |
 | Alarm record | One row per alarm: spark type, duration, equipment, or the false-alarm class when no arc exists |
 | MMI | The demo app grown up: same screens and API surface, database-backed, multi-user |
 | Label Studio | The annotation tool where bulk labels are made: arc and equipment boxes, spark-tier crops, FP clip classes, arc time spans; worker predictions arrive as pre-labels, verified labels export to training |

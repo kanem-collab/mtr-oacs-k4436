@@ -39,7 +39,7 @@ import { labelStudioProjectDataUrl, labelStudioTaskUrl } from "../labelStudioOpe
  *
  * DO NOT DELETE OR OVERWRITE unless the product owner explicitly asks.
  * Live verification with real APIs: `Verification.tsx`
- * Spec: docs/ai/demo-flow/verification-page-mockup.md
+ * Spec: docs/demo-flow/verification-page-mockup.md
  */
 
 const MOCK_LS_PROJECT_ID = 5;
