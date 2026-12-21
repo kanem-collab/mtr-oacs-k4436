@@ -3,7 +3,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     Boolean,
@@ -20,10 +20,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from oacs.core.db import Base, sql_in
 from oacs.models.alarms._common import SOURCES, VERIFICATION_STATUSES
+
+if TYPE_CHECKING:
+    from oacs.models.alarms.media_file import MediaFile
 
 
 class Alarm(Base):
@@ -76,6 +79,15 @@ class Alarm(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), server_onupdate=FetchedValue()
+    )
+
+    # The database deletes the files' rows with the alarm (ON DELETE CASCADE); passive_deletes
+    # leaves that to it instead of loading them first.
+    media: Mapped[list["MediaFile"]] = relationship(
+        back_populates="alarm",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="(MediaFile.camera, MediaFile.kind)",
     )
 
     __table_args__ = (

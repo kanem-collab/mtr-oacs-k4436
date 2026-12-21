@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -16,10 +17,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from oacs.core.db import Base, sql_in
 from oacs.models.alarms._common import CAMERAS, MEDIA_KINDS, SHA256_BYTES, SPECTRUMS, VARIANTS
+
+if TYPE_CHECKING:
+    from oacs.models.alarms.alarm import Alarm
 
 
 class MediaFile(Base):
@@ -51,6 +55,8 @@ class MediaFile(Base):
     height: Mapped[int | None] = mapped_column(Integer)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    alarm: Mapped["Alarm"] = relationship(back_populates="media")
 
     __table_args__ = (
         CheckConstraint(sql_in("kind", MEDIA_KINDS), name="kind"),
