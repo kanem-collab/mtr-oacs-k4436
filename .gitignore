@@ -10,8 +10,8 @@
 node_modules/
 **/node_modules/
 
-# Demo WebMMI (see demo/README.md)
-demo/app/client/dist/
+# Web client build (see frontend/README.md)
+frontend/dist/
 
 # Logs
 *.log

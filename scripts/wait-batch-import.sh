@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Poll a staging batch until it is complete, select all rows, import them to the alarm queue.
 #
-#   OACS_USERNAME=admin OACS_PASSWORD=... bash demo/scripts/wait-batch-import.sh [BATCH_ID] [merge|replace]
+#   OACS_USERNAME=admin OACS_PASSWORD=... bash scripts/wait-batch-import.sh [BATCH_ID] [merge|replace]
 #
 # OACS_POLL_SECONDS sets how often to check (default 30). OACS_URL is the backend (default
 # http://127.0.0.1:8000; http://127.0.0.1:8080 through the

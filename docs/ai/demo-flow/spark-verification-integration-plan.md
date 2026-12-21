@@ -54,7 +54,7 @@ mtr-overhead-line-alarm/
 │           └── analytics.ts                M
 ```
 
-After integration, **delete** `demo/app/client/src/pages/VerificationNext.tsx` and its `/verify-next` route (cleanup once `Verification.tsx` owns the UX).
+After integration, **delete** `frontend/src/pages/VerificationNext.tsx` and its `/verify-next` route (cleanup once `Verification.tsx` owns the UX).
 
 ---
 

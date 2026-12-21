@@ -137,7 +137,7 @@ def main() -> int:
         print(f"[{i}/5] {event_id} done", flush=True)
 
     print("wrote", EQUIP_JSONL, SPARK_JSONL)
-    print("restart OACS or: npm run demo:sync-queue (demo/app)")
+    print("restart OACS or: cd backend && uv run oacs demo sync-queue")
     return rc
 
 
