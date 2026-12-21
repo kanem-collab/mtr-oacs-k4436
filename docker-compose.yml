@@ -1,26 +1,29 @@
-# OACS WebMMI in Docker.
+# OACS in Docker: the backend (API, Celery worker and beat, PostgreSQL, Redis; defined in
+# backend/docker-compose.yml) with the repo's demo data, and the web client served by nginx.
 #
-#   docker compose up --build      # build + start, then open http://localhost:8787
-#   docker compose down            # stop
+#   docker compose up --build -d                  # build and start; open http://localhost:8080
+#   docker compose run --rm migrate               # once, and after pulling new migrations
+#   docker compose exec api oacs create-user --username admin --display-name "OACS Admin"
+#   docker compose down                           # stop (add -v to delete the database)
 #
-# The UI and API share one port. By default the port is published on
-# 127.0.0.1 only, so nobody else on the network can reach the app.
-# Set OACS_BIND=0.0.0.0 to share it on the LAN deliberately (there is no login).
-# Set OACS_PORT to use a different host port.
+# nginx serves the page and forwards /api/v1 to the API, so both share one origin and the
+# session cookie works over plain HTTP (OACS_ENVIRONMENT=local; see the README before using
+# another environment over HTTP). Ports are published on 127.0.0.1 only: OACS_BIND=0.0.0.0
+# shares the web port on the LAN deliberately, OACS_PORT changes it (default 8080).
+
+include:
+  - path:
+      - backend/docker-compose.yml
+      - backend/docker-compose.demo-data.yml
 
 services:
-  app:
+  web:
     build:
-      context: .
-      dockerfile: demo/app/Dockerfile
-    image: oacs-webmmi:local
-    init: true
+      context: demo/app
+    image: oacs-web:local
     ports:
-      - "${OACS_BIND:-127.0.0.1}:${OACS_PORT:-8787}:8787"
-    volumes:
-      # Read-write: labels, catalog rebuilds and browser-safe .browser.mp4
-      # copies of clips are written here.
-      - ./data:/repo/data
-      # Read-only: YOLO / ViViT weights (see LOCAL-DATA.md).
-      - ./models:/repo/models:ro
+      - "${OACS_BIND:-127.0.0.1}:${OACS_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped

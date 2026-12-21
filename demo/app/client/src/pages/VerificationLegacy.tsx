@@ -71,6 +71,7 @@ import {
   type EquipmentDetectionBox,
   type EquipmentDetectionSegment,
   type EventView,
+  equipmentDetectionsExportUrl,
 } from "../api";
 import {
   HUMAN_LABELS,
@@ -919,9 +920,7 @@ export function Verification() {
     }
   };
 
-  const equipmentExportUrl = event
-    ? `/api/events/${event.event_id}/equipment-detections/export`
-    : "#";
+  const equipmentExportUrl = event ? equipmentDetectionsExportUrl(event.event_id) : "#";
 
   const buildSegmentsFromBoxes = (
     boxes: EquipmentDetectionBox[],

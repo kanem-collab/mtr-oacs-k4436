@@ -5,10 +5,12 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
 
 PYTHON="${ROOT}/.venv-yolo/bin/python"
+# The backend CLI (oacs demo ...), from the backend's venv (cd backend && uv sync).
+OACS="${OACS:-${ROOT}/backend/.venv/bin/oacs}"
 
 echo "== 1/5 Clear alarm queue flags (all catalog rows) =="
-cd "${ROOT}/demo/app"
-npx --yes tsx scripts/clear-alarm-queue.ts
+cd "${ROOT}/backend"
+"${OACS}" demo clear-queue
 
 echo "== 2/5 Remove demo event rows from detection JSONL + frame/video dirs =="
 "${PYTHON}" - <<PY
@@ -63,7 +65,7 @@ echo "== 4/5 Run OHL + spark detection on five taxonomy clips =="
 "${PYTHON}" ai/scripts/detect_demo_v21_queue.py
 
 echo "== 5/5 Sync store: load JSONL + configure demo alarm queue =="
-cd "${ROOT}/demo/app"
-npm run demo:sync-queue
+cd "${ROOT}/backend"
+"${OACS}" demo sync-queue
 
-echo "Done. OACS tsx watch will reload store on next request; refresh the alarm queue UI."
+echo "Done. The backend reads the changed files on its next request; refresh the alarm queue UI."

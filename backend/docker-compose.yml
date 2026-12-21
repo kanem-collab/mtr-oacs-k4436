@@ -4,7 +4,11 @@
 #   docker compose run --rm migrate    # apply database migrations
 #   docker compose down                # stop (add -v to delete the database)
 #
-# Ports are published on 127.0.0.1 only.
+# Ports are published on 127.0.0.1 only. OACS_API_PORT, OACS_DB_PORT and OACS_REDIS_PORT
+# change the host ports (defaults 8000, 5432, 6379).
+#
+# The repo root's docker-compose.yml includes this file and adds the web client (nginx) and the
+# demo data mounts; see the README.
 
 x-app-env: &app-env
   OACS_ENVIRONMENT: local
@@ -26,7 +30,7 @@ services:
       POSTGRES_PASSWORD: oacs
       POSTGRES_DB: oacs
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${OACS_DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -40,7 +44,7 @@ services:
     # Broker data is transient in development; no persistence.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${OACS_REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -53,7 +57,7 @@ services:
       <<: *app-env
       OACS_CORS_ORIGINS: '["http://localhost:5173"]'
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${OACS_API_PORT:-8000}:8000"
     depends_on: *app-deps
 
   worker:

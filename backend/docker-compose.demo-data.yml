@@ -1,0 +1,26 @@
+# Adds the repository's demo files to the API container: the demo routes (alarm queue,
+# verification, media, AI runs, uploads) read and write them, as the old Node demo server did.
+# Included by the repo root's docker-compose.yml; on its own, from backend/:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.demo-data.yml up --build
+#
+# Paths are relative to backend/. data/ is read-write (labels, catalog, uploads, browser-safe
+# video copies); the rest is read-only. On Linux the files must be writable by the container's
+# oacs user (or run the service with user: "<your uid>:<your gid>").
+
+services:
+  api:
+    environment:
+      OACS_DEMO_REPO_ROOT: /repo
+      OACS_MEDIA_ROOT: /repo/data
+      # The page's origins: the Vite dev server, and nginx (the web service). The WebSocket
+      # accepts only these.
+      OACS_CORS_ORIGINS: '["http://localhost:5173", "http://localhost:${OACS_PORT:-8080}"]'
+      # nginx (the web service) forwards requests: trust its X-Forwarded-* headers. The API port
+      # is published on 127.0.0.1 only.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - ../data:/repo/data
+      - ../models:/repo/models:ro
+      - ../ai:/repo/ai:ro
+      - ../datasets:/repo/datasets:ro

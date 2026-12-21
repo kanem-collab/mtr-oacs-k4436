@@ -13,13 +13,5 @@ export default defineConfig({
       interval: 400,
       ignored: ["**/node_modules/**", "**/.git/**", "**/data/**"],
     },
-    proxy: {
-      // The demo server's routes. The OACS backend (/api/v1) is called directly; see
-      // VITE_OACS_API_URL in src/api.ts.
-      "/api": {
-        target: "http://localhost:8787",
-        changeOrigin: true,
-      },
-    },
   },
 });

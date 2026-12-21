@@ -1,35 +1,16 @@
 {
-  "name": "oacs-demo-server",
+  "name": "oacs-demo",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
-  "description": "OACS Demo backend API (catalog, labels, arc segments, media streaming).",
+  "description": "Shortcuts for the OACS web client (client/) and the demo-queue commands of the backend CLI (backend/: oacs demo ...).",
   "scripts": {
-    "dev:server": "tsx server/index.ts",
-    "dev:client": "npm --prefix client run dev",
-    "dev": "concurrently -n server,client -c blue,green \"npm run dev:server\" \"npm run dev:client\"",
-    "build": "tsc -p tsconfig.json",
+    "dev": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
     "build:client": "npm --prefix client run build",
-    "start": "tsx server/index.ts",
-    "start:watch": "tsx watch --clear-screen=false server/index.ts",
-    "watch": "concurrently -n server,client -c blue,green \"npm run start:watch\" \"npm run build:client:watch\"",
-    "build:client:watch": "npm --prefix client run build:watch",
-    "demo:sync-queue": "tsx scripts/sync-demo-queue.ts",
-    "demo:detect-and-queue": "bash -c 'cd ../.. && .venv-yolo/bin/python ai/scripts/detect_demo_v21_queue.py && npm run demo:sync-queue'",
+    "demo:sync-queue": "cd ../../backend && .venv/bin/oacs demo sync-queue",
+    "demo:clear-queue": "cd ../../backend && .venv/bin/oacs demo clear-queue",
+    "demo:validate-detections": "cd ../../backend && .venv/bin/oacs demo validate-detections",
+    "demo:detect-and-queue": "bash -c 'cd ../.. && .venv-yolo/bin/python ai/scripts/detect_demo_v21_queue.py' && npm run demo:sync-queue",
     "demo:reset-and-queue": "bash scripts/reset-demo-v21-pipeline.sh"
-  },
-  "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.19.2",
-    "multer": "^2.2.0"
-  },
-  "devDependencies": {
-    "@types/cors": "^2.8.17",
-    "@types/express": "^4.17.21",
-    "@types/multer": "^2.1.0",
-    "@types/node": "^20.14.0",
-    "concurrently": "^8.2.2",
-    "tsx": "^4.16.0",
-    "typescript": "^5.5.0"
   }
 }

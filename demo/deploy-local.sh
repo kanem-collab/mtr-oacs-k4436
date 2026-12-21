@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Full local deploy: ML venvs (optional skip), single-port API+SPA.
-# Default: hot reload (tsx watch + vite build --watch). Set HOT_RELOAD=0 for one-shot prod build.
+# Local setup and run: ML venvs (optional), the event catalog, Label Studio's local user, then
+#   HOT_RELOAD=1 (default): the backend (uvicorn --reload, :8000) and the web client's Vite dev
+#                           server (:5173), in this terminal; Ctrl+C stops both.
+#   HOT_RELOAD=0:           the Docker stack (backend + nginx web on :8080), in the background.
+# The backend needs PostgreSQL and Redis (see backend/README.md) and backend/.env.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -34,30 +37,25 @@ if [[ -x "$LS_PY" ]]; then
     --email oacs@local --password oacs-local --make-superuser >/dev/null
 fi
 
-if [[ ! -f "$ROOT/demo/app/.env" ]]; then
-  echo "[deploy] writing demo/app/.env (Label Studio oacs@local) ..."
-  cat >"$ROOT/demo/app/.env" <<'EOF'
-LABEL_STUDIO_URL=http://127.0.0.1:8081
-LABEL_STUDIO_EMAIL=oacs@local
-LABEL_STUDIO_PASSWORD=oacs-local
-LABEL_STUDIO_DEFAULT_PROJECT_TITLE=MTR_demo
-EOF
+if [[ ! -f "$ROOT/backend/.env" ]]; then
+  echo "[deploy] writing backend/.env from backend/.env.example (review it) ..."
+  cp "$ROOT/backend/.env.example" "$ROOT/backend/.env"
 fi
 
-cd "$ROOT/demo/app"
-npm install
-npm --prefix client install
-
-export PORT="${PORT:-8787}"
-HOT_RELOAD="${HOT_RELOAD:-1}"
-
-if [[ "$HOT_RELOAD" == "1" ]]; then
-  echo "[deploy] OACS on http://localhost:$PORT (API + UI, hot reload)"
-  echo "[deploy] Server restarts on demo/app/server changes; UI rebuilds on client/src changes."
-  npm run build:client
-  exec npm run watch
+if [[ "${HOT_RELOAD:-1}" != "1" ]]; then
+  echo "[deploy] Docker: backend + web on http://localhost:${OACS_PORT:-8080}"
+  docker compose up --build -d
+  docker compose run --rm migrate
+  echo "[deploy] First time only: docker compose exec api oacs create-user --username admin --display-name 'OACS Admin'"
+  exit 0
 fi
 
-echo "[deploy] OACS on http://localhost:$PORT (API + UI, production build)"
-npm run build:client
-exec npm start
+echo "[deploy] backend: uv sync + migrations ..."
+(cd "$ROOT/backend" && uv sync && uv run alembic upgrade head)
+npm --prefix "$ROOT/demo/app/client" install
+
+echo "[deploy] OACS: API http://localhost:8000, UI http://localhost:5173 (hot reload)"
+(cd "$ROOT/backend" && exec uv run uvicorn oacs.main:create_app --factory --reload) &
+BACKEND_PID=$!
+trap 'kill "$BACKEND_PID" 2>/dev/null' EXIT
+npm --prefix "$ROOT/demo/app/client" run dev

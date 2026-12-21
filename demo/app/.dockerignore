@@ -1,0 +1,5 @@
+# Only client/ and nginx/ are needed; dependencies and the build are made in the image.
+**/node_modules
+**/dist
+.env
+scripts

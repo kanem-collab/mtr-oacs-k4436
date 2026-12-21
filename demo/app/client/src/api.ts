@@ -538,10 +538,16 @@ export interface LiveMetrics {
 }
 
 /**
- * The OACS FastAPI backend, which the browser calls directly (there is no dev proxy for it).
- * It must be on the same site as the page (both `localhost`, not one `127.0.0.1`), or the
- * browser will not send the SameSite=strict session cookie; and the page's origin must be in
- * the backend's OACS_CORS_ORIGINS.
+ * The OACS FastAPI backend, which serves every API call.
+ *
+ * Development (`npm run dev`): the browser calls it directly at http://localhost:8000 (the
+ * default). It must be on the same site as the page (both `localhost`, not one `127.0.0.1`), or
+ * the browser will not send the SameSite=strict session cookie; and the page's origin must be
+ * in the backend's OACS_CORS_ORIGINS.
+ *
+ * Docker (nginx serves the page and forwards /api/v1 to the backend): the image is built with
+ * VITE_OACS_API_URL set to the empty string. `??` keeps "", so every URL is relative
+ * (`/api/v1/...`) and page and API share one origin.
  */
 export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://localhost:8000").replace(
   /\/$/,
@@ -979,6 +985,10 @@ export async function fetchNextUnverified(current?: {
 
 export const mediaUrl = (path: string | null) =>
   path ? `${DEMO}/media?path=${encodeURIComponent(path)}` : "";
+
+/** One event's OHL equipment detections as a download (an <a href>, so the session cookie goes with it). */
+export const equipmentDetectionsExportUrl = (eventId: string) =>
+  `${DEMO}/events/${encodeURIComponent(eventId)}/equipment-detections/export`;
 
 export const exportUrl = (name: string, filter?: string) =>
   `${DEMO}/exports/${name}${filter ? `?filter=${filter}` : ""}`;
