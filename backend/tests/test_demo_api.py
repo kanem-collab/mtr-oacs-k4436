@@ -6,6 +6,7 @@ Each test works on a temporary copy of a small demo data tree.
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -267,14 +268,65 @@ async def test_verdicts(demo: AsyncClient, root: Path) -> None:
         json={"verdict": "incorrect", "reviewer": "rev", "detection": detection},
     )
     view = incorrect.json()
-    # As the Node server stored it: the route passes the detection where store.js expects
-    # the verdict string (see DemoStore.record_verdict).
-    assert view["detection_verdict"] == {**detection, "verdict": "incorrect"}
+    assert view["detection_verdict"] == "incorrect"
+    assert view["detection_verdicts"]["d1"]["verdict"] == "incorrect"
+    assert view["detection_verdicts"]["d1"]["side"] == "left"
     assert view["human_label"] == "No Arc"  # an earlier label is kept
     queued = read_jsonl(root / "data/curated/retraining/next-batch.jsonl")
     assert queued[0]["event_id"] == "101"
     assert queued[0]["clip_mp4"] is None  # no source video in the test tree
-    assert labels(root, "activity_log.jsonl")[-1]["actor"] == "rev"
+    last = labels(root, "activity_log.jsonl")[-1]
+    assert last["actor"] == "rev"
+    assert last["action"] == "flag_incorrect"
+    assert last["detail"] == "d1: incorrect"
+
+
+async def test_verdicts_per_detection(demo: AsyncClient, root: Path) -> None:
+    """Each detection keeps its own verdict; the event is verified once all have one."""
+
+    def det(i: int) -> dict[str, object]:
+        return {
+            "detection_id": f"d{i}",
+            "side": "right",
+            "start_ms": i * 100,
+            "end_ms": i * 100 + 50,
+        }
+
+    async def send(i: int, verdict: str) -> dict[str, Any]:
+        res = await demo.post(
+            f"{API}/events/102/verdict",
+            json={"verdict": verdict, "detection": det(i), "total_ai_detections": 2},
+        )
+        assert res.status_code == 200
+        body: dict[str, Any] = res.json()
+        return body
+
+    first = await send(1, "incorrect")
+    assert first["verification_status"] == "unverified"  # 1 of 2 detections reviewed
+    assert first["detection_verdict"] == "incorrect"
+    assert first["human_label"] == "Detection incorrect"
+    assert first["retrain"] is not None
+    assert first["detection_verdicts"]["d1"]["ls_task_id"] is None
+
+    second = await send(2, "correct")
+    assert second["verification_status"] == "verified"
+    assert set(second["detection_verdicts"]) == {"d1", "d2"}
+    assert second["detection_verdict"] == "incorrect"  # d1 is still incorrect
+    assert second["retrain"] == first["retrain"]  # kept by a correct verdict
+    assert "ls_task_id" not in second["detection_verdicts"]["d2"]
+
+    changed = await send(1, "correct")  # a new verdict replaces d1's
+    assert changed["detection_verdicts"]["d1"]["verdict"] == "correct"
+    assert changed["detection_verdict"] == "correct"
+    assert changed["human_label"] == "Detection correct"
+
+    saved = {r["event_id"]: r for r in labels(root, "human_labels.jsonl")}["102"]
+    assert set(saved["detection_verdicts"]) == {"d1", "d2"}
+    assert [e["detail"] for e in labels(root, "activity_log.jsonl")[-3:]] == [
+        "d1: incorrect",
+        "d2: correct",
+        "d1: correct",
+    ]
 
 
 async def test_label_studio_window_validation(demo: AsyncClient) -> None:

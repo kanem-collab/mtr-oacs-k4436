@@ -314,45 +314,76 @@ class DemoStore:
     # ------------------------------------------------------------------ mutations
 
     async def record_verdict(
-        self, event_id: str, verdict: Any, reviewer: Any, retrain: Any
+        self,
+        event_id: str,
+        target: dict[str, Any],
+        reviewer: Any,
+        retrain: Any,
+        total_ai: int | None = None,
     ) -> dict[str, Any] | None:
-        """store.js recordVerdict(eventId, verdict, reviewer, retrain), as the route calls it.
+        """Record a reviewer's verdict on one AI detection.
 
-        The Node route passes the detection target object as ``verdict`` (and a fifth argument
-        store.js ignores), so the comparisons with "correct" and "incorrect" below are false
-        for it. Kept as is, so the files and responses stay what the Node server produced.
+        ``target`` is ``{detection_id, side, start_ms, end_ms, verdict}``. Each detection's
+        verdict is kept in ``detection_verdicts`` under its ID (a new verdict replaces that
+        detection's old one). The event is verified once ``total_ai`` detections have one;
+        without ``total_ai`` a single verdict verifies it. ``detection_verdict`` and the
+        ``Detection correct/incorrect`` label sum up all verdicts: incorrect if any is.
+
+        (The Node store took a verdict string here while its route passed this target, so it
+        never kept per-detection verdicts; this replaces that behaviour.)
         """
+        verdict = target["verdict"]
         async with self.lock:
             self.refresh()
             if event_id not in self.catalog:
                 return None
             prev = self.labels.get(event_id)
-            state: dict[str, Any] = {
-                "human_label": "Detection correct"
-                if js.strict_equals(verdict, "correct")
-                else "Detection incorrect",
-                "reviewer": reviewer,
-                "reviewed_at": js.iso_now(),
-                "verification_status": "verified",
-                "detection_verdict": verdict,
-                "retrain": retrain if js.strict_equals(verdict, "incorrect") else None,
+            now = js.iso_now()
+
+            verdicts: dict[str, Any] = dict(get(prev, "detection_verdicts") or {})
+            entry: dict[str, Any] = {
+                "detection_id": target["detection_id"],
+                "side": target["side"],
+                "start_ms": target["start_ms"],
+                "end_ms": target["end_ms"],
+                "verdict": verdict,
+                "reviewed_at": now,
             }
+            if verdict == "incorrect":
+                entry["ls_task_id"] = js.coalesce(get(retrain, "task_id"), None)
+            verdicts[str(target["detection_id"])] = entry
+
+            any_incorrect = any(v.get("verdict") == "incorrect" for v in verdicts.values())
+            overall = "incorrect" if any_incorrect else "correct"
+            all_reviewed = total_ai is None or len(verdicts) >= total_ai
+
+            human_label: Any = "Detection incorrect" if any_incorrect else "Detection correct"
             prev_label = get(prev, "human_label")
             if truthy(prev_label) and prev_label not in (
                 "Detection correct",
                 "Detection incorrect",
             ):
-                state["human_label"] = prev_label
-            self.labels[event_id] = state
+                human_label = prev_label
+
+            self.labels[event_id] = {
+                "human_label": human_label,
+                "reviewer": reviewer,
+                "reviewed_at": now,
+                "verification_status": "verified" if all_reviewed else "unverified",
+                "detection_verdict": overall,
+                "detection_verdicts": verdicts,
+                # The latest incorrect verdict's retraining record; a correct one keeps it.
+                "retrain": retrain
+                if verdict == "incorrect"
+                else js.coalesce(get(prev, "retrain"), None),
+            }
             self._persist_labels()
             self._log(
                 {
                     "actor": reviewer,
-                    "action": "flag_incorrect"
-                    if js.strict_equals(verdict, "incorrect")
-                    else "mark_correct",
+                    "action": "flag_incorrect" if verdict == "incorrect" else "mark_correct",
                     "event_id": event_id,
-                    "detail": verdict,
+                    "detail": f"{target['detection_id']}: {verdict}",
                 }
             )
             return self._view_after_write(event_id)

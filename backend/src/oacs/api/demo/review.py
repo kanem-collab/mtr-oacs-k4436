@@ -4,6 +4,7 @@ POST /events/{id}/verdict, PUT /events/{id}/label, PUT /events/{id}/segments,
 POST /events/{id}/comments. Each answers with the event as it now is.
 """
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -89,9 +90,9 @@ async def verdict(event_id: str, request: Request, store: Store, paths: Paths) -
     retrain = await handle_detection_verdict(
         paths, existing, target, reviewer, project_id, project_title
     )
-    # The Node route passes the target where store.js expects the verdict string; see
-    # DemoStore.record_verdict.
-    view = await store.record_verdict(event_id, target, reviewer, retrain)
+    total = js.to_number(get(body, "total_ai_detections"))
+    total_ai = int(total) if math.isfinite(total) and total > 0 else None
+    view = await store.record_verdict(event_id, target, reviewer, retrain, total_ai)
     return error(404, NOT_FOUND) if view is None else js_json(view)
 
 
