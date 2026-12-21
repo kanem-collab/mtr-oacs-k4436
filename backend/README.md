@@ -28,6 +28,13 @@ Create the first account (there is no default one). The password is asked for tw
 uv run oacs create-user --username admin --display-name "OACS Admin"
 ```
 
+Load demo alarms, so the queue has data before OPMS access arrives (see Alarms and media):
+
+```bash
+uv run oacs seed-alarms              # the demo catalog in ../data, with its video and images
+uv run oacs seed-alarms --dummy 200  # or 200 made-up alarms without files, if there is no data/
+```
+
 Open http://localhost:8000/docs for the interactive API docs.
 
 To run everything in containers instead: `docker compose up --build`.
@@ -57,7 +64,8 @@ backend/
   src/oacs/
     main.py             create_app(): middleware, routers, startup and shutdown
     settings.py         configuration from OACS_* environment variables
-    core/               infrastructure only: db, errors, logging, request IDs, events, realtime
+    core/               infrastructure only: db, errors, logging, request IDs, events, realtime,
+                        media storage, HTTP byte ranges
     jobs/               Celery app and schedule, worker DB sessions, an example job
     models/             database tables, one package per domain, one file per table
     schemas/            Pydantic request and response models, one package per domain
@@ -174,6 +182,33 @@ The browser never sees the token, and nothing goes in `localStorage`.
 - A nightly job (`auth.purge_expired`, 03:15 Hong Kong time, run by beat) deletes sessions
   that ended over 30 days ago (`OACS_SESSION_RETENTION_DAYS`) and sign-in log rows past 180 days.
 - Not yet: roles and permissions, password change, rate limiting per user.
+
+## Alarms and media
+
+Tables: `lines` and `trains` (a line can have several monitored trains), `alarms` (one row per
+OPMS alarm, fields from the NANNAR openAPI v1.5) and `media_files` (where each clip and image is
+stored). The migration creates them empty.
+
+| Endpoint | |
+| -------- | - |
+| `GET /api/v1/alarms` | The queue, newest first. Filters: `line`, `train`, `from`/`to` (operating days, inclusive), `track`, `fault_type`, `fault_section`, `grade`, `context_label`, `status`, `media_complete`; repeat one to match any of several values. `limit` (default 50, at most 200) and `cursor` (the previous page's `next_cursor`). |
+| `GET /api/v1/alarms/filters` | The values each filter can take, for dropdowns. |
+| `GET /api/v1/alarms/{alarm_id}` | One alarm with all its fields and files. |
+| `GET /api/v1/media/{media_id}/content` | Streams a file. Supports `Range` (206/416), so `<video>` can seek. |
+
+- **Writing alarms:** every source goes through `upsert_alarm()` in
+  `services/alarms/ingest.py`. Importing the same (source, line, alarm ID) again updates the row,
+  replaces its files, and never changes `verification_status`. The OPMS connector will use it too.
+- **Demo data:** `oacs seed-alarms` writes `source = 'demo'` rows. From the catalog it keeps the
+  real event IDs, dates, location types and files, and makes up the OPMS fields (the catalog has
+  none) from a generator seeded with the event ID, so every machine gets the same data. Undated
+  events are skipped. `--reset` deletes all demo alarms first; `--seed N` changes the made-up
+  values. The operating day assumes a 01:00 cut-off until MTR confirms each line's.
+- **Files** are read through `core/storage.py` by key, never by path. Keys are relative to
+  `OACS_MEDIA_ROOT` (default `../data`, for running from `backend/`). Moving to S3 will be a new
+  storage class chosen by settings.
+- **Not yet:** station and chainage (waiting on NANNAR's section format and MTR's mapping table),
+  labels and verdicts, the OPMS connector.
 
 ## Conventions
 
