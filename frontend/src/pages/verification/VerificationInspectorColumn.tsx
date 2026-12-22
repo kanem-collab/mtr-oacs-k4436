@@ -1,23 +1,15 @@
 import {
+  CheckCircleFilled,
   CheckOutlined,
+  CloseCircleFilled,
   CloseOutlined,
-  LinkOutlined,
+  ExportOutlined,
   StepBackwardOutlined,
   StepForwardOutlined,
+  WarningOutlined,
 } from "@ant-design/icons";
-import {
-  Button,
-  Card,
-  Col,
-  Descriptions,
-  Image,
-  Input,
-  List,
-  Select,
-  Space,
-  Tag,
-  Typography,
-} from "antd";
+import { Button, Image, Input, Select, Tooltip, theme } from "antd";
+import dayjs from "dayjs";
 import type { EventView } from "../../api";
 import { ReadOnly } from "../../components/ReadOnly";
 import { modelArcText } from "../../constants";
@@ -26,17 +18,20 @@ import type { useLabelStudioProjects } from "../../hooks/useLabelStudioProjects"
 import { nearestAvailableFrameIndex } from "./availableVideoFrames";
 import { fmtTimelineMs } from "./fmt";
 import { CLASSES, cls, type Det, type UiSide as Side } from "./mapEventToDetections";
+import { Pill, SIDE_COLOR } from "./VerificationSection";
 
 type LabelStudio = ReturnType<typeof useLabelStudioProjects>;
 
-export interface VerificationInspectorColumnProps {
-  event: EventView;
-  dark: boolean;
-  labelStudio: LabelStudio;
+const KIND_NAME: Record<Det["kind"], string> = { ai: "AI detection", human: "Reviewer label", staged: "New label, not saved" };
+
+/* ---- The selected detection -------------------------------------------------------------- */
+
+export interface DetectionPanelProps {
+  /** Without it, verdicts and saved labels are read-only. */
+  canReview: boolean;
+  selected: Det;
   saving: boolean;
-  selected: Det | null;
   setSelectedId: (id: string | null) => void;
-  lsJobs: Det[];
   taskUrl: (taskId: number | null) => string | null;
   setStaged: React.Dispatch<React.SetStateAction<Det[]>>;
   setDetections: React.Dispatch<React.SetStateAction<Det[]>>;
@@ -52,19 +47,15 @@ export interface VerificationInspectorColumnProps {
   revertIncorrect: (d: Det) => void;
   restageSaved: (d: Det) => void;
   deleteSaved: (d: Det) => void;
-  commentText: string;
-  setCommentText: (t: string) => void;
-  handleComment: () => Promise<void>;
-  /** Without it, verdicts, saved labels and comments are read-only. */
-  canReview: boolean;
 }
 
-export function VerificationInspectorColumn(props: VerificationInspectorColumnProps) {
+/** What the reviewer picked on the timeline, and what they can do with it. */
+export function DetectionPanel(props: DetectionPanelProps) {
   const {
-    event,
+    canReview,
     selected,
+    saving,
     setSelectedId,
-    lsJobs,
     taskUrl,
     setStaged,
     setDetections,
@@ -73,356 +64,328 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
     inspectorSegmentFrames,
     sideTime,
     stepInspectorFrame,
-    labelStudio,
-    saving,
     vlmRun,
     vlmEvidenceFor,
     setVerdict,
     revertIncorrect,
     restageSaved,
     deleteSaved,
-    commentText,
-    setCommentText,
-    handleComment,
-    canReview,
   } = props;
+  const { token } = theme.useToken();
+  const c = cls(selected.classId);
+  const atFrame = nearestAvailableFrameIndex(inspectorSegmentFrames, sideTime[selected.side]);
 
   return (
-    <Col xs={24} lg={8}>
-      <Card
-        size="small"
-        title={
-          selected
-            ? `Inspector — ${selected.kind === "ai" ? "AI Detection" : selected.kind === "human" ? "Human Label" : "Staged"}`
-            : "Inspector"
-        }
-        style={{ marginBottom: 12 }}
-        extra={
-          selected ? (
-            <Button size="small" type="text" icon={<CloseOutlined />} onClick={() => setSelectedId(null)} />
-          ) : null
-        }
-      >
-        {!selected ? (
-          <div>
-            <Typography.Text strong style={{ fontSize: 12 }}>
-              Label Studio jobs ({lsJobs.length})
-            </Typography.Text>
-            <div style={{ marginTop: 6 }}>
-              {lsJobs.length ? (
-                lsJobs.map((d) => (
-                  <div
-                    key={d.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      padding: "4px 6px",
-                      borderRadius: 6,
-                      fontSize: 12,
-                      cursor: "pointer",
-                    }}
-                    onClick={() => {
-                      const href = taskUrl(d.lsTaskId);
-                      if (href) window.open(href, "_blank");
-                    }}
-                  >
-                    <Tag color="blue">{d.pendingSync ? "⟳ queued" : `LS #${d.lsTaskId}`}</Tag>
-                    <span>{cls(d.classId).name}</span>
-                    <span style={{ color: "#8c8c8c" }}>
-                      {d.side} · {fmtTimelineMs(d.start)}–{fmtTimelineMs(d.end)}
-                    </span>
-                    <Button size="small" type="text" icon={<LinkOutlined />} style={{ marginLeft: "auto" }} />
-                  </div>
-                ))
-              ) : (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  No Label Studio jobs.
-                </Typography.Text>
-              )}
-            </div>
+    <div className="vf-det">
+      <div className="vf-det-head">
+        <span className="vf-swatch" style={{ background: c.color, width: 12, height: 12 }} />
+        <div style={{ minWidth: 0 }}>
+          <div className="vf-det-class">{c.name}</div>
+          <div className="vf-section-hint" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {KIND_NAME[selected.kind]} · <span style={{ color: SIDE_COLOR[selected.side] }}>●</span>{" "}
+            {selected.side === "L" ? "left" : "right"} · {fmtTimelineMs(selected.start)}–{fmtTimelineMs(selected.end)}
           </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <Tag
-                style={{
-                  background: cls(selected.classId).color,
-                  color: selected.classId === "yellow" ? "#000" : "#fff",
-                  border: "none",
-                  margin: 0,
-                  fontSize: 12,
-                }}
-              >
-                {cls(selected.classId).name}
-              </Tag>
-              <Typography.Text type="secondary" style={{ marginLeft: "auto", fontSize: 12 }}>
-                {selected.side === "L" ? "Left Camera" : "Right Camera"}
-              </Typography.Text>
-            </div>
-            {selected.kind === "staged" ? (
-              <>
-                <Descriptions size="small" column={3} bordered>
-                  <Descriptions.Item label="start">{fmtTimelineMs(selected.start)}</Descriptions.Item>
-                  <Descriptions.Item label="end">{fmtTimelineMs(selected.end)}</Descriptions.Item>
-                  <Descriptions.Item label="dur">{Math.round(selected.end - selected.start)} ms</Descriptions.Item>
-                </Descriptions>
-                <Space wrap>
-                  <Select
-                    value={selected.classId}
-                    onChange={(v) =>
-                      setStaged((prev) => prev.map((x) => (x.id === selected.id ? { ...x, classId: v } : x)))
-                    }
-                    style={{ minWidth: 180 }}
-                    options={CLASSES.map((c) => ({ value: c.id, label: c.name }))}
-                  />
-                  <Button
-                    danger
-                    icon={<CloseOutlined />}
-                    onClick={() => {
-                      setStaged((prev) => prev.filter((x) => x.id !== selected.id));
-                      setSelectedId(null);
-                    }}
-                  >
-                    Delete staged bar
-                  </Button>
-                </Space>
-              </>
-            ) : selected.kind === "human" ? (
-              <>
-                <Descriptions size="small" column={3} bordered>
-                  <Descriptions.Item label="start">{fmtTimelineMs(selected.start)}</Descriptions.Item>
-                  <Descriptions.Item label="end">{fmtTimelineMs(selected.end)}</Descriptions.Item>
-                  <Descriptions.Item label="dur">{Math.round(selected.end - selected.start)} ms</Descriptions.Item>
-                </Descriptions>
-                {selected.lsTaskId ? (
-                  <Button
-                    block
-                    icon={<LinkOutlined />}
-                    href={taskUrl(selected.lsTaskId) ?? undefined}
-                    target="_blank"
-                    disabled={!taskUrl(selected.lsTaskId)}
-                  >
-                    Label Studio task #{selected.lsTaskId}
-                  </Button>
-                ) : selected.pendingSync ? (
-                  <div style={{ textAlign: "center" }}>
-                    <Tag>⟳ pending sync</Tag>
-                  </div>
-                ) : null}
-                <ReadOnly allowed={canReview}>
-                <Space>
-                  <Button onClick={() => restageSaved(selected)}>Edit (re-stage)</Button>
-                  <Button danger icon={<CloseOutlined />} onClick={() => deleteSaved(selected)}>
-                    Delete
-                  </Button>
-                </Space>
-                </ReadOnly>
-              </>
-            ) : (
-              <>
-                {inspectorPreviewUrl ? (
-                  <Image
-                    key={`${selected.id}-${inspVideoFrame}-${props.inspectorTimelineMs}`}
-                    src={inspectorPreviewUrl}
-                    alt="Current video frame"
-                    style={{ borderRadius: 6, width: "100%" }}
-                    preview={{ src: inspectorPreviewUrl, mask: "Zoom" }}
-                  />
-                ) : (
-                  <Descriptions size="small" column={3} bordered>
-                    <Descriptions.Item label="start">{fmtTimelineMs(selected.start)}</Descriptions.Item>
-                    <Descriptions.Item label="end">{fmtTimelineMs(selected.end)}</Descriptions.Item>
-                    <Descriptions.Item label="dur">{Math.round(selected.end - selected.start)} ms</Descriptions.Item>
-                  </Descriptions>
-                )}
-              </>
-            )}
+        </div>
+        <Button
+          size="small"
+          type="text"
+          icon={<CloseOutlined />}
+          aria-label="Deselect"
+          style={{ marginLeft: "auto" }}
+          onClick={() => setSelectedId(null)}
+        />
+      </div>
+
+      {selected.kind === "staged" && (
+        <div style={{ display: "flex", gap: 8 }}>
+          <Select
+            value={selected.classId}
+            onChange={(v) => setStaged((prev) => prev.map((x) => (x.id === selected.id ? { ...x, classId: v } : x)))}
+            style={{ flex: 1, minWidth: 0 }}
+            options={CLASSES.map((k) => ({ value: k.id, label: k.name }))}
+          />
+          <Button
+            danger
+            onClick={() => {
+              setStaged((prev) => prev.filter((x) => x.id !== selected.id));
+              setSelectedId(null);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      )}
+
+      {selected.kind === "human" && (
+        <div style={{ display: "flex", gap: 8 }}>
+          {selected.lsTaskId ? (
+            <Button
+              icon={<ExportOutlined />}
+              href={taskUrl(selected.lsTaskId) ?? undefined}
+              target="_blank"
+              disabled={!taskUrl(selected.lsTaskId)}
+            >
+              LS #{selected.lsTaskId}
+            </Button>
+          ) : selected.pendingSync ? (
+            <span className="vf-section-hint" style={{ alignSelf: "center" }}>
+              ⟳ Syncing
+            </span>
+          ) : null}
+          <div style={{ marginLeft: "auto" }}>
+            <ReadOnly allowed={canReview}>
+              <div style={{ display: "flex", gap: 8 }}>
+                <Button onClick={() => restageSaved(selected)}>Edit</Button>
+                <Button danger onClick={() => deleteSaved(selected)}>
+                  Delete
+                </Button>
+              </div>
+            </ReadOnly>
           </div>
-        )}
-      </Card>
-      {selected?.kind === "ai" && (
+        </div>
+      )}
+
+      {selected.kind === "ai" && (
         <>
-          <Card size="small" title="AI Detection Confidence" style={{ marginBottom: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-              <Button
-                icon={<StepBackwardOutlined />}
-                disabled={
-                  inspectorSegmentFrames.length === 0 ||
-                  nearestAvailableFrameIndex(inspectorSegmentFrames, sideTime[selected.side]) <= 0
-                }
-                onClick={() => stepInspectorFrame(-1)}
-              >
-                Previous frame
-              </Button>
-              <Button
-                icon={<StepForwardOutlined />}
-                disabled={
-                  inspectorSegmentFrames.length === 0 ||
-                  nearestAvailableFrameIndex(inspectorSegmentFrames, sideTime[selected.side]) >=
-                    inspectorSegmentFrames.length - 1
-                }
-                onClick={() => stepInspectorFrame(1)}
-              >
-                Next frame
-              </Button>
-              <Typography.Text
-                type="secondary"
-                style={{ fontSize: 12, fontVariantNumeric: "tabular-nums", marginLeft: "auto" }}
-              >
-                Frame {inspVideoFrame} · {fmtTimelineMs(sideTime[selected.side])}
-              </Typography.Text>
+          {inspectorPreviewUrl && (
+            <div className="vf-det-preview">
+              <Image
+                key={`${selected.id}-${inspVideoFrame}-${props.inspectorTimelineMs}`}
+                src={inspectorPreviewUrl}
+                alt="Detected frame"
+                preview={{ src: inspectorPreviewUrl, mask: "Zoom" }}
+              />
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 12.5 }}>
+          )}
+          <div className="vf-det-stats">
+            <span>
+              Spark <strong>{((selected.baseConf ?? 0) * 100).toFixed(0)}%</strong>
+            </span>
+            {selected.tierConf ? (
               <span>
-                {selected.tierConf ? "Spark" : "Confidence"}: <b>{((selected.baseConf ?? 0) * 100).toFixed(0)}%</b>
+                Tier <strong>{(selected.tierConf * 100).toFixed(0)}%</strong>
               </span>
-              {selected.tierConf && (
-                <span>
-                  {cls(selected.classId).name}: <b>{(selected.tierConf * 100).toFixed(0)}%</b>
-                </span>
-              )}
-              <span style={{ marginLeft: "auto" }}>
-                Timestamp: <b>{(sideTime[selected.side] / 1000).toFixed(2)} s</b>
+            ) : null}
+            <span>
+              <strong>{Math.round(selected.end - selected.start)}</strong> ms
+            </span>
+            {inspectorSegmentFrames.length > 0 && (
+              <span className="vf-det-step">
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<StepBackwardOutlined />}
+                  aria-label="Previous detected frame"
+                  disabled={atFrame <= 0}
+                  onClick={() => stepInspectorFrame(-1)}
+                />
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>Frame {inspVideoFrame}</span>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<StepForwardOutlined />}
+                  aria-label="Next detected frame"
+                  disabled={atFrame >= inspectorSegmentFrames.length - 1}
+                  onClick={() => stepInspectorFrame(1)}
+                />
               </span>
+            )}
+          </div>
+
+          {vlmRun && c.spark && (
+            <div className="vf-section-hint" style={{ marginBottom: 10 }}>
+              <Pill color={selected.vlm === "holds" ? token.colorSuccess : token.colorError}>
+                AI Validation: {selected.vlm === "holds" ? "holds" : "does not hold"}
+              </Pill>{" "}
+              {vlmEvidenceFor(selected) ||
+                modelArcText(selected.vlm === "holds" ? true : selected.vlm === "notholds" ? false : null)}
             </div>
-          </Card>
-          <Card size="small" style={{ marginBottom: 12 }}>
-            {vlmRun && cls(selected.classId).spark ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <Tag color={selected.vlm === "holds" ? "success" : "error"} style={{ margin: 0 }}>
-                  {selected.vlm === "holds" ? "Correct" : "Incorrect"}
-                </Tag>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  AI reasoning:{" "}
-                  {vlmEvidenceFor(selected) ||
-                    modelArcText(selected.vlm === "holds" ? true : selected.vlm === "notholds" ? false : null)}
-                </Typography.Text>
+          )}
+
+          <ReadOnly allowed={canReview}>
+            {!selected.verdict ? (
+              <div className="vf-verdict-row">
+                <Button
+                  color="green"
+                  variant="solid"
+                  icon={<CheckOutlined />}
+                  loading={saving}
+                  onClick={() => void setVerdict(selected, "correct")}
+                >
+                  Correct
+                </Button>
+                <Button danger icon={<CloseOutlined />} loading={saving} onClick={() => void setVerdict(selected, "incorrect")}>
+                  Incorrect
+                </Button>
+              </div>
+            ) : selected.verdict === "correct" ? (
+              <div className="vf-verdict-done" style={{ background: `${token.colorSuccess}14`, color: token.colorSuccess }}>
+                <CheckCircleFilled />
+                Marked correct
+                <Button
+                  size="small"
+                  type="text"
+                  style={{ marginLeft: "auto" }}
+                  onClick={() => setDetections((prev) => prev.map((x) => (x.id === selected.id ? { ...x, verdict: null } : x)))}
+                >
+                  Undo
+                </Button>
               </div>
             ) : (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                AI Validation: not run
-              </Typography.Text>
-            )}
-          </Card>
-          <ReadOnly allowed={canReview}>
-          <Card size="small" style={{ marginBottom: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <Typography.Text strong style={{ fontSize: 13, flexShrink: 0 }}>
-                {selected.verdict === "correct"
-                  ? `✓ Segment marked correct${selected.lsTaskId ? ` · LS #${selected.lsTaskId}` : ""}`
-                  : selected.verdict === "incorrect"
-                    ? `✗ Segment marked incorrect${selected.lsTaskId ? ` · LS #${selected.lsTaskId}` : ""}${selected.pendingSync ? " — ⟳ pending sync" : ""}`
-                    : "Is this entire detection segment correct?"}
-              </Typography.Text>
-              {!selected.verdict ? (
-                <div
-                  style={{
-                    flex: 1,
-                    display: "flex",
-                    justifyContent: "center",
-                    minWidth: 220,
-                    padding: "0 8px",
-                  }}
-                >
-                  <div style={{ width: "100%", maxWidth: 280 }}>
-                    <LabelStudioProjectSelect
-                      align="center"
+              <div className="vf-verdict-done" style={{ background: `${token.colorError}14`, color: token.colorError }}>
+                <CloseCircleFilled />
+                Marked incorrect{selected.pendingSync ? " · syncing" : ""}
+                <span style={{ marginLeft: "auto", display: "inline-flex", gap: 4 }}>
+                  {selected.lsTaskId && (
+                    <Button
                       size="small"
-                      value={labelStudio.projectId}
-                      onChange={labelStudio.setProjectId}
-                    />
-                  </div>
-                </div>
-              ) : null}
-              <div
-                style={{
-                  marginLeft: selected.verdict ? "auto" : undefined,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  flexShrink: 0,
-                }}
-              >
-                {!selected.verdict ? (
-                  <>
-                    <Button
-                      type="primary"
-                      icon={<CheckOutlined />}
-                      loading={saving}
-                      onClick={() => void setVerdict(selected, "correct")}
+                      type="text"
+                      icon={<ExportOutlined />}
+                      href={taskUrl(selected.lsTaskId) ?? undefined}
+                      target="_blank"
+                      disabled={!taskUrl(selected.lsTaskId)}
                     >
-                      Correct
+                      #{selected.lsTaskId}
                     </Button>
-                    <Button
-                      danger
-                      icon={<CloseOutlined />}
-                      loading={saving}
-                      onClick={() => void setVerdict(selected, "incorrect")}
-                    >
-                      Incorrect
-                    </Button>
-                  </>
-                ) : selected.verdict === "correct" ? (
-                  <Button
-                    onClick={() =>
-                      setDetections((prev) => prev.map((x) => (x.id === selected.id ? { ...x, verdict: null } : x)))
-                    }
-                  >
-                    Undo
+                  )}
+                  <Button size="small" type="text" danger onClick={() => revertIncorrect(selected)}>
+                    Revert
                   </Button>
-                ) : (
-                  <>
-                    {selected.lsTaskId && (
-                      <Button
-                        type="link"
-                        icon={<LinkOutlined />}
-                        href={taskUrl(selected.lsTaskId) ?? undefined}
-                        target="_blank"
-                        disabled={!taskUrl(selected.lsTaskId)}
-                      >
-                        LS #{selected.lsTaskId}
-                      </Button>
-                    )}
-                    <Button danger type="text" onClick={() => revertIncorrect(selected)}>
-                      Revert
-                    </Button>
-                  </>
-                )}
+                </span>
               </div>
-            </div>
-          </Card>
+            )}
           </ReadOnly>
         </>
       )}
-      <Card size="small" title="Comments" style={{ marginBottom: 12 }}>
-        <List
-          size="small"
-          dataSource={event.comments}
-          locale={{ emptyText: "—" }}
-          renderItem={(c) => (
-            <List.Item style={{ padding: "2px 0" }}>
-              <Typography.Text style={{ fontSize: 12 }}>
-                <strong>{c.author}</strong> — {c.text}
-              </Typography.Text>
-            </List.Item>
-          )}
-        />
-        <ReadOnly allowed={canReview}>
-        <Space.Compact style={{ width: "100%", marginTop: 8 }}>
-          <Input
-            size="small"
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            onPressEnter={() => void handleComment()}
-            placeholder="Comment"
-          />
-          <Button size="small" onClick={() => void handleComment()}>
-            Add
-          </Button>
-        </Space.Compact>
-        </ReadOnly>
-      </Card>
-    </Col>
+    </div>
   );
+}
+
+/* ---- Label Studio: where incorrect detections go, and the jobs sent ---------------------------- */
+
+export function LabelStudioPanel({
+  canReview,
+  labelStudio,
+  lsJobs,
+  taskUrl,
+}: {
+  canReview: boolean;
+  labelStudio: LabelStudio;
+  lsJobs: Det[];
+  taskUrl: (taskId: number | null) => string | null;
+}) {
+  const { token } = theme.useToken();
+  const catalog = labelStudio.catalog;
+  // Not set up, or no projects: one quiet line, with the details on hover.
+  if (catalog && !catalog.projects.length) {
+    return (
+      <Tooltip
+        title={`No Label Studio projects found${catalog.error ? `: ${catalog.error}` : ""}. Run .venv-labelstudio/bin/python ai/scripts/setup_labelstudio_mtr_demo_project.py and restart the OACS server.`}
+      >
+        <div className="vf-ls-off">
+          <WarningOutlined style={{ color: token.colorWarning }} />
+          Label Studio is not set up, so incorrect detections cannot be sent.
+        </div>
+      </Tooltip>
+    );
+  }
+  return (
+    <div>
+      <ReadOnly allowed={canReview}>
+        <LabelStudioProjectSelect size="small" value={labelStudio.projectId} onChange={labelStudio.setProjectId} />
+      </ReadOnly>
+      {lsJobs.length > 0 && (
+        <div className="vf-jobs" style={{ marginTop: 8 }}>
+          {lsJobs.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className="vf-job"
+              onClick={() => {
+                const href = taskUrl(d.lsTaskId);
+                if (href) window.open(href, "_blank", "noopener");
+              }}
+            >
+              <span className="vf-swatch" style={{ background: cls(d.classId).color }} />
+              <span>{cls(d.classId).name}</span>
+              <span className="vf-job-meta">
+                {d.side} · {fmtTimelineMs(d.start)}
+              </span>
+              <span style={{ marginLeft: "auto" }} className="vf-job-meta">
+                {d.pendingSync ? "⟳ queued" : `#${d.lsTaskId}`}
+              </span>
+              <ExportOutlined style={{ color: token.colorTextTertiary }} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---- Notes ---------------------------------------------------------------------------------- */
+
+export function NotesPanel({
+  canReview,
+  event,
+  commentText,
+  setCommentText,
+  handleComment,
+}: {
+  canReview: boolean;
+  event: EventView;
+  commentText: string;
+  setCommentText: (t: string) => void;
+  handleComment: () => Promise<void>;
+}) {
+  return (
+    <div>
+      {event.comments.length === 0 ? (
+        <div className="vf-section-hint" style={{ marginBottom: 10 }}>
+          No notes on this alarm yet.
+        </div>
+      ) : (
+        <div className="vf-notes">
+          {event.comments.map((c) => (
+            <div key={c.comment_id} className="vf-note">
+              <span className="vf-avatar">{initials(c.author)}</span>
+              <div style={{ minWidth: 0 }}>
+                <div className="vf-note-author">
+                  {c.author}
+                  <span title={dayjs(c.created_at).format("D MMM YYYY, HH:mm")}>{dayjs(c.created_at).format("D MMM, HH:mm")}</span>
+                </div>
+                <div className="vf-note-text">{c.text}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <ReadOnly allowed={canReview}>
+        <Input.TextArea
+          value={commentText}
+          onChange={(e) => setCommentText(e.target.value)}
+          onPressEnter={(e) => {
+            if (!e.shiftKey) {
+              e.preventDefault();
+              void handleComment();
+            }
+          }}
+          placeholder="Add a note…"
+          autoSize={{ minRows: 2, maxRows: 6 }}
+        />
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+          <Button size="small" type="primary" disabled={!commentText.trim()} onClick={() => void handleComment()}>
+            Add note
+          </Button>
+        </div>
+      </ReadOnly>
+    </div>
+  );
+}
+
+/** "Wong Ka Ho" -> "WK". */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase();
 }

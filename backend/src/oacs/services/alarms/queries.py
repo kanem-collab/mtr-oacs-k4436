@@ -126,6 +126,12 @@ async def line_codes(session: AsyncSession) -> list[str]:
     return list(await session.scalars(select(Line.code).order_by(Line.code)))
 
 
+async def count_alarms(session: AsyncSession, filters: AlarmFilters) -> int:
+    """How many alarms match the filters, across every page."""
+    query = apply_filters(select(func.count()).select_from(Alarm), filters)
+    return (await session.execute(query)).scalar_one()
+
+
 @dataclass(frozen=True)
 class FilterValues:
     lines: list[tuple[str, str, list[str]]]  # (code, name, train numbers)

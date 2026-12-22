@@ -11,6 +11,7 @@ from oacs.services.alarms.queries import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
     AlarmFilters,
+    count_alarms,
     list_alarms,
 )
 
@@ -41,7 +42,7 @@ async def alarm_queue(
 
     Repeat a filter to match any of several values (``?line=tml&line=tcl``). ``from`` and ``to``
     are operating days, inclusive. Pass the response's ``next_cursor`` as ``cursor`` for the next
-    page.
+    page. ``total`` counts every alarm that matches the filters, on all pages.
     """
     filters = AlarmFilters(
         lines=tuple(line),
@@ -57,4 +58,7 @@ async def alarm_queue(
         media_complete=media_complete,
     )
     alarms, next_cursor = await list_alarms(db, filters, limit=limit, cursor=cursor)
-    return AlarmPage(items=[AlarmSummary.build(a, links) for a in alarms], next_cursor=next_cursor)
+    total = await count_alarms(db, filters)
+    return AlarmPage(
+        items=[AlarmSummary.build(a, links) for a in alarms], next_cursor=next_cursor, total=total
+    )
