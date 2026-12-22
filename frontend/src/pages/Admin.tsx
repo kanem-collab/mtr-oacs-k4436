@@ -48,6 +48,7 @@ import type { ColumnsType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { PageHead } from "../components/ListPage";
 import {
   exportUrl,
   fetchActivity,
@@ -542,13 +543,12 @@ export function AdminPage() {
     : 0;
 
   return (
-    <PageContainer
-      header={{
-        title: "Data & training",
-        breadcrumb: { items: [{ title: "Admin" }, { title: "Data & training" }] },
-      }}
-      content="Import and rescan, exports, retraining, and the activity log."
-    >
+    <PageContainer pageHeaderRender={false}>
+      <PageHead
+        title="Data & training"
+        section="Admin"
+        lede="Import and rescan, exports, retraining, and the activity log."
+      />
       <Row gutter={[20, 20]} style={{ marginBottom: 28 }}>
         {[
           {

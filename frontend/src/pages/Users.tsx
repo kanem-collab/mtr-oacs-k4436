@@ -470,6 +470,7 @@ export function UsersPage() {
     <>
       <ListPage
         title="Users"
+        section="Admin"
         lede="Everyone who can sign in to OACS, what they can do and which lines they cover."
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>

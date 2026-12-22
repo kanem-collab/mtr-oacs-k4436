@@ -2,8 +2,6 @@ import {
   CloseOutlined,
   CommentOutlined,
   FileImageOutlined,
-  LeftOutlined,
-  RightOutlined,
   SearchOutlined,
   SettingOutlined,
   ThunderboltFilled,
@@ -18,7 +16,6 @@ import {
   InputNumber,
   Popover,
   Progress,
-  Select,
   Skeleton,
   Space,
   Table,
@@ -30,6 +27,7 @@ import type { ColumnsType } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import { PageHead } from "../components/ListPage";
 import {
   ApiError,
   BACKEND_ORIGIN,
@@ -51,6 +49,7 @@ import {
 import { AddAlarmFilesModal } from "../components/AddAlarmFilesModal";
 import { LabelStudioMark } from "../components/LabelStudioMark";
 import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
+import { TablePager } from "../components/TablePager";
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 import { FilterBar, type FilterField } from "./alarmQueue/FilterBar";
 import { EmptyState } from "./alarmQueue/EmptyState";
@@ -59,7 +58,6 @@ import { useThemeMode } from "../main";
 import { useCan, useMyLines } from "../me";
 import "./alarmQueue.css";
 
-const PAGE_SIZES = [10, 20, 50, 100];
 
 /**
  * One row: the alarm from the OACS backend, and the demo server's event for it (its AI and OHL
@@ -247,8 +245,6 @@ export function AlarmQueue() {
     setCursors((c) => [...c.slice(0, pageIndex + 1), nextCursor]);
     setPageIndex((i) => i + 1);
   };
-  // Never fewer than the page shown, should alarms go while someone pages through them.
-  const pageCount = Math.max(pageIndex + 1, Math.ceil(total / pageSize));
   const goPrevious = () => setPageIndex((i) => Math.max(0, i - 1));
 
   /**
@@ -684,45 +680,44 @@ export function AlarmQueue() {
 
   return (
     <PageContainer pageHeaderRender={false}>
-      {/* Page title and a line of text, with the page's tools at the right. */}
-      <div className="aq-head">
-        <div style={{ minWidth: 0 }}>
-          <h1 className="aq-title" style={{ color: token.colorText }}>
-            Alarm Queue
-          </h1>
-          <p className="aq-lede" style={{ color: token.colorTextSecondary }}>
+      <PageHead
+        title="Alarm Queue"
+        lede={
+          <>
             OPMS arcing alarms, triaged by the AI. A flash away from the pantograph–contact-wire
             contact point is a false alarm. Click an alarm to review it.
-          </p>
-        </div>
-        <Space size={8} wrap>
-          <Popover trigger="click" placement="bottomRight" arrow={false} title="Queue settings" content={settingsPanel}>
-            <Button icon={<SettingOutlined />}>Settings</Button>
-          </Popover>
-          <Tooltip
-            title={
-              labelStudioProject
-                ? `Open ${labelStudioProject} in Label Studio. Change the project in Settings.`
-                : "Open Label Studio. Choose a project in Settings."
-            }
-          >
-            <Button
-              href={labelStudioHref}
-              target="_blank"
-              rel="noreferrer"
-              icon={<LabelStudioMark size={14} />}
-              style={{ maxWidth: 260 }}
+          </>
+        }
+        extra={
+          <Space size={8} wrap>
+            <Popover trigger="click" placement="bottomRight" arrow={false} title="Queue settings" content={settingsPanel}>
+              <Button icon={<SettingOutlined />}>Settings</Button>
+            </Popover>
+            <Tooltip
+              title={
+                labelStudioProject
+                  ? `Open ${labelStudioProject} in Label Studio. Change the project in Settings.`
+                  : "Open Label Studio. Choose a project in Settings."
+              }
             >
-              <span className="aq-ellipsis">
-                Label Studio
-                {labelStudioProject && (
-                  <span style={{ color: token.colorTextTertiary }}> · {labelStudioProject}</span>
-                )}
-              </span>
-            </Button>
-          </Tooltip>
-        </Space>
-      </div>
+              <Button
+                href={labelStudioHref}
+                target="_blank"
+                rel="noreferrer"
+                icon={<LabelStudioMark size={14} />}
+                style={{ maxWidth: 260 }}
+              >
+                <span className="aq-ellipsis">
+                  Label Studio
+                  {labelStudioProject && (
+                    <span style={{ color: token.colorTextTertiary }}> · {labelStudioProject}</span>
+                  )}
+                </span>
+              </Button>
+            </Tooltip>
+          </Space>
+        }
+      />
 
       <div className={`aq-surface${dark ? " aq-dark" : ""}`} style={{ background: token.colorBgContainer, borderColor: token.colorBorderSecondary }}>
         {/* Status tabs. */}
@@ -869,52 +864,21 @@ export function AlarmQueue() {
           />
         </ConfigProvider>
 
-        <div className="aq-footer" style={{ borderColor: token.colorSplit }}>
-          <span className="aq-sub aq-num">
-            {rows.length > 0 && (
-              <>
-                <span className="aq-count">
-                  {(pageIndex * pageSize + 1).toLocaleString()}–{(pageIndex * pageSize + rows.length).toLocaleString()}
-                </span>{" "}
-                of {total.toLocaleString()} alarms
-              </>
-            )}
-          </span>
-          <Space size={6}>
-            <Select
-              size="small"
-              variant="borderless"
-              value={pageSize}
-              options={PAGE_SIZES.map((n) => ({ value: n, label: `${n} rows` }))}
-              onChange={(n: number) => {
-                restart();
-                setPageSize(n);
-              }}
-              popupMatchSelectWidth={false}
-            />
-            <Tooltip title="Previous page">
-              <Button
-                size="small"
-                icon={<LeftOutlined />}
-                aria-label="Previous page"
-                disabled={pageIndex === 0 || loading}
-                onClick={goPrevious}
-              />
-            </Tooltip>
-            <span className="aq-sub aq-num aq-page">
-              Page <span className="aq-count">{(pageIndex + 1).toLocaleString()}</span> of {pageCount.toLocaleString()}
-            </span>
-            <Tooltip title="Next page">
-              <Button
-                size="small"
-                icon={<RightOutlined />}
-                aria-label="Next page"
-                disabled={!nextCursor || loading}
-                onClick={goNext}
-              />
-            </Tooltip>
-          </Space>
-        </div>
+        <TablePager
+          page={pageIndex + 1}
+          pageSize={pageSize}
+          total={total}
+          rowCount={rows.length}
+          noun="alarms"
+          loading={loading}
+          hasNext={Boolean(nextCursor)}
+          onPrevious={goPrevious}
+          onNext={goNext}
+          onPageSizeChange={(n) => {
+            restart();
+            setPageSize(n);
+          }}
+        />
       </div>
 
       <AddAlarmFilesModal alarm={filesFor} onClose={() => setFilesFor(null)} onAdded={() => void load()} />

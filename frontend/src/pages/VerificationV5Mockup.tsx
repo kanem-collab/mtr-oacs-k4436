@@ -31,6 +31,7 @@ import {
   Typography,
 } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { crumbs } from "../components/PageCrumbs";
 import { useThemeMode } from "../main";
 
 /**
@@ -792,7 +793,7 @@ export function VerificationV5Mockup() {
     <PageContainer
       header={{
         title: "Verification — next (prototype)",
-        breadcrumb: { items: [{ title: "OACS" }, { title: "Verification next" }] },
+        breadcrumb: crumbs(["Verification next"]),
       }}
       content={
         <Space>

@@ -14,23 +14,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
-  margin: 0 0 20px;
-}
-.vf-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--vf-text-3);
-  cursor: pointer;
-}
-.vf-back:hover {
-  color: var(--vf-primary);
+  margin: 0 0 16px;
 }
 .vf-title-row {
   display: flex;
@@ -79,7 +63,6 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  padding-top: 26px;
 }
 
 /* ---- Pills ------------------------------------------------------------------ */
@@ -137,9 +120,6 @@
   }
   .vf-head {
     flex-wrap: wrap;
-  }
-  .vf-actions {
-    padding-top: 0;
   }
 }
 

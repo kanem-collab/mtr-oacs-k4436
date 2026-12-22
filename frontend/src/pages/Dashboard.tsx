@@ -25,6 +25,7 @@ import {
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { PageHead } from "../components/ListPage";
 import {
   fetchAlarmFilters,
   fetchAlarms,
@@ -123,13 +124,11 @@ export function Dashboard() {
     : 0;
 
   return (
-    <PageContainer
-      header={{
-        title: "Dashboard",
-        breadcrumb: { items: [{ title: "OACS" }, { title: "Dashboard" }] },
-      }}
-      content="A snapshot of the alarms collected from OPMS and how many have been reviewed."
-    >
+    <PageContainer pageHeaderRender={false}>
+      <PageHead
+        title="Dashboard"
+        lede="A snapshot of the alarms collected from OPMS and how many have been reviewed."
+      />
       {error && (
         <Alert
           type="error"

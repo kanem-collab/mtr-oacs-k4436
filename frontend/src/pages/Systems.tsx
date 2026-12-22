@@ -403,6 +403,7 @@ export function SystemsPage() {
     <>
       <ListPage
         title="Connected systems"
+        section="Admin"
         lede="Other software that uses OACS through its API. Each has its own keys and permissions."
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpenId("new")}>

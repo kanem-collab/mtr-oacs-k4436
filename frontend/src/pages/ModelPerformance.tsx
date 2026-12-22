@@ -19,6 +19,7 @@ import {
 } from "antd";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { PageHead } from "../components/ListPage";
 import {
   fetchHeldOutMetrics,
   fetchLiveMetrics,
@@ -307,14 +308,11 @@ export function ModelPerformancePage() {
     v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`;
 
   return (
-    <PageContainer
-      className="mp-page"
-      header={{
-        title: "Model Performance",
-        breadcrumb: { items: [{ title: "OACS" }, { title: "Model Performance" }] },
-      }}
-      content="Model quality is reported from two sources: a fixed held-out test set that the model has never been trained on, and live detections verified by human reviewers."
-    >
+    <PageContainer className="mp-page" pageHeaderRender={false}>
+      <PageHead
+        title="Model Performance"
+        lede="Model quality is reported from two sources: a fixed held-out test set that the model has never been trained on, and live detections verified by human reviewers."
+      />
       <Tabs
         defaultActiveKey="live"
         items={[

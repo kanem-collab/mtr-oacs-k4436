@@ -1,6 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import {
-  ArrowLeftOutlined,
   CheckCircleFilled,
   LeftOutlined,
   PlusOutlined,
@@ -12,6 +11,7 @@ import {
 import { PageContainer } from "@ant-design/pro-components";
 import { Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
 import dayjs from "dayjs";
+import { PageCrumbs } from "../components/PageCrumbs";
 import type { EventView } from "../api";
 import { AddAlarmFilesModal } from "../components/AddAlarmFilesModal";
 import { useCan } from "../me";
@@ -29,6 +29,8 @@ import { fmtTimelineMs } from "./verification/fmt";
 import { LINES, OpmsDetails } from "./verification/OpmsDetails";
 import { useReviewNav } from "./verification/useReviewNav";
 import "./verification/verification.css";
+
+const QUEUE_CRUMB = { name: "Alarm Queue", to: "/alarm-queue" };
 
 const TIER_COLORS: Record<string, string> = { red: "#cf1322", orange: "#d4380d", gold: "#ad8b00" };
 const TIER_COLORS_DARK: Record<string, string> = { red: "#ff4d4f", orange: "#ff7a45", gold: "#fadb14" };
@@ -63,6 +65,7 @@ export function Verification() {
   if (v.loading) {
     return (
       <PageContainer pageHeaderRender={false}>
+        <PageCrumbs trail={[QUEUE_CRUMB, "Alarm"]} />
         <Centered>
           <Spin size="large" />
         </Centered>
@@ -73,6 +76,7 @@ export function Verification() {
   if (!v.event) {
     return (
       <PageContainer pageHeaderRender={false}>
+        <PageCrumbs trail={[QUEUE_CRUMB, "Alarm"]} />
         <Centered>
           <Empty description="No alarm selected. Open one from the Alarm Queue.">
             <Button type="primary" onClick={() => v.navigate("/alarm-queue")}>
@@ -241,12 +245,13 @@ export function Verification() {
   return (
     <PageContainer pageHeaderRender={false}>
       <div className="vf-page" style={vars}>
+        <PageCrumbs
+          trail={[QUEUE_CRUMB, `Alarm ${event.event_id}`]}
+          leave={(to) => v.guardStaged(() => v.navigate(to))}
+        />
         {/* Header: the alarm, its status, one line on what it is, and the page's actions. */}
         <div className="vf-head">
           <div style={{ minWidth: 0 }}>
-            <button type="button" className="vf-back" onClick={() => v.guardStaged(() => v.navigate("/alarm-queue"))}>
-              <ArrowLeftOutlined /> Alarm Queue
-            </button>
             <div className="vf-title-row">
               <h1 className="vf-title">
                 Alarm <span className="vf-title-id">{event.event_id}</span>

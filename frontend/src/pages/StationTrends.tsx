@@ -1,10 +1,12 @@
 import { PageContainer } from "@ant-design/pro-components";
-import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input, DatePicker, Dropdown, theme } from "antd";
-import { DownOutlined, DownloadOutlined, FilePdfOutlined, LeftOutlined, RightOutlined } from "@ant-design/icons";
+import { Button, Space, Table, Spin, message, Select, Input, DatePicker, Dropdown, theme } from "antd";
+import { DownOutlined, DownloadOutlined, FilePdfOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState, useMemo } from "react";
-import { Link } from "react-router-dom";
 import dayjs from "dayjs";
+import { PageHead } from "../components/ListPage";
 import { BACKEND_ORIGIN } from "../api";
+import { TablePager } from "../components/TablePager";
+import { kodiflyTokens } from "../theme";
 import { type MonthlyCount, StationMonthlyTrend, monthlyReportCsv } from "./StationMonthlyTrend";
 import { downloadStationTrendReport } from "./stationTrendReport";
 
@@ -98,7 +100,7 @@ export function StationTrendsPage() {
     "DN": "Down",
   };
 
-  const [filters, setFilters] = useState<{ station: string; from: string; to: string; direction: string }>({
+  const [filters, setFilterValues] = useState<{ station: string; from: string; to: string; direction: string }>({
     station: "",
     from: "",
     to: "",
@@ -106,6 +108,19 @@ export function StationTrendsPage() {
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  /** Any change of filter starts again from the first page. */
+  const setFilters = (next: typeof filters) => {
+    setCurrentPage(1);
+    setFilterValues(next);
+  };
+  /** Opens a page at its first row, when the top of the table has scrolled out of view. */
+  const goToPage = (page: number) => {
+    setCurrentPage(page);
+    const table = tableRef.current;
+    if (table && table.getBoundingClientRect().top < kodiflyTokens.headerHeight) table.scrollIntoView({ block: "start" });
+  };
 
   const filteredData = useMemo(() => {
     return data.filter(item => {
@@ -172,40 +187,35 @@ export function StationTrendsPage() {
 
   return (
     <PageContainer pageHeaderRender={false}>
-      <Breadcrumb style={{ marginBottom: 16 }}>
-        <Breadcrumb.Item><Link to="/">OACS</Link></Breadcrumb.Item>
-        <Breadcrumb.Item>Station Trends</Breadcrumb.Item>
-      </Breadcrumb>
-
-      <div style={{ marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1 style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>Station Alarm Trends</h1>
-        <Space.Compact>
-          <Button
-            type="primary"
-            icon={<FilePdfOutlined />}
-            loading={exporting}
-            disabled={loading || countsLoading || counts.length === 0}
-            onClick={exportPdf}
-          >
-            Export report
-          </Button>
-          <Dropdown
-            trigger={["click"]}
-            placement="bottomRight"
-            menu={{
-              items: [
-                { key: "report", icon: <DownloadOutlined />, label: "Monthly station report (CSV)", disabled: counts.length === 0, onClick: exportReport },
-                { key: "alarms", icon: <DownloadOutlined />, label: "Alarm details (CSV)", disabled: filteredData.length === 0, onClick: exportCSV },
-              ],
-            }}
-          >
-            <Button type="primary" icon={<DownOutlined style={{ fontSize: 10 }} />} aria-label="More export formats" />
-          </Dropdown>
-        </Space.Compact>
-      </div>
-      <p style={{ fontSize: 14, color: token.colorTextSecondary, margin: 0, marginBottom: 24 }}>
-        Monthly alarm counts by station with location details (station, next station, direction, chainage, speed)
-      </p>
+      <PageHead
+        title="Station Trends"
+        lede="Monthly alarm counts by station with location details (station, next station, direction, chainage, speed)"
+        extra={
+          <Space.Compact>
+            <Button
+              type="primary"
+              icon={<FilePdfOutlined />}
+              loading={exporting}
+              disabled={loading || countsLoading || counts.length === 0}
+              onClick={exportPdf}
+            >
+              Export report
+            </Button>
+            <Dropdown
+              trigger={["click"]}
+              placement="bottomRight"
+              menu={{
+                items: [
+                  { key: "report", icon: <DownloadOutlined />, label: "Monthly station report (CSV)", disabled: counts.length === 0, onClick: exportReport },
+                  { key: "alarms", icon: <DownloadOutlined />, label: "Alarm details (CSV)", disabled: filteredData.length === 0, onClick: exportCSV },
+                ],
+              }}
+            >
+              <Button type="primary" icon={<DownOutlined style={{ fontSize: 10 }} />} aria-label="More export formats" />
+            </Dropdown>
+          </Space.Compact>
+        }
+      />
 
       <div style={{
         border: `1px solid ${token.colorBorderSecondary}`,
@@ -226,85 +236,15 @@ export function StationTrendsPage() {
       </div>
 
       <Spin spinning={loading}>
-        <div style={{
+        <div ref={tableRef} style={{
+          // Stops below the fixed page header when scrolled to.
+          scrollMarginTop: kodiflyTokens.headerHeight + 16,
           border: `1px solid ${token.colorBorderSecondary}`,
           borderRadius: 8,
           overflow: "hidden",
           backgroundColor: token.colorBgContainer,
           boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px 0 rgba(0, 0, 0, 0.02)"
         }}>
-          <style>{`
-            .station-trends-table .ant-table-pagination.ant-pagination {
-              display: flex !important;
-              align-items: center !important;
-              margin: 0 !important;
-              padding: 6px 0 !important;
-              border-top: 1px solid ${token.colorBorderSecondary};
-            }
-            .station-trends-table .ant-pagination-total-text {
-              order: 1;
-              flex: 1;
-              margin: 0 !important;
-              height: auto !important;
-              line-height: 1 !important;
-              font-size: 13px;
-              color: ${token.colorTextSecondary};
-            }
-            .station-trends-table .ant-pagination-options {
-              order: 2;
-              margin: 0 8px 0 0 !important;
-            }
-            .station-trends-table .ant-pagination-options .ant-select-selector {
-              border-color: transparent !important;
-              background: transparent !important;
-              box-shadow: none !important;
-              height: 24px !important;
-              padding: 0 4px !important;
-              align-items: center;
-            }
-            .station-trends-table .ant-pagination-options .ant-select-selection-item {
-              line-height: 22px !important;
-              font-size: 13px;
-            }
-            .station-trends-table .ant-pagination-prev,
-            .station-trends-table .ant-pagination-next {
-              min-width: 0 !important;
-              height: 24px !important;
-              line-height: 24px !important;
-              margin: 0 0 0 6px !important;
-            }
-            .station-trends-table .ant-pagination-prev { order: 3; }
-            .station-trends-table .ant-pagination-next { order: 4; }
-            .station-trends-table .ant-pagination-item,
-            .station-trends-table .ant-pagination-jump-prev,
-            .station-trends-table .ant-pagination-jump-next {
-              display: none !important;
-            }
-            .station-trends-table .trend-page-btn {
-              width: 24px;
-              height: 24px;
-              padding: 0;
-              display: inline-flex;
-              align-items: center;
-              justify-content: center;
-              border: 1px solid ${token.colorBorder};
-              border-radius: 6px;
-              background: ${token.colorBgContainer};
-              color: ${token.colorTextSecondary};
-              font-size: 10px;
-              cursor: pointer;
-              transition: border-color .2s, color .2s;
-            }
-            .station-trends-table .trend-page-btn:hover:not(:disabled) {
-              border-color: ${token.colorPrimary};
-              color: ${token.colorPrimary};
-            }
-            .station-trends-table .trend-page-btn:disabled {
-              background: ${token.colorBgContainerDisabled};
-              color: ${token.colorTextDisabled};
-              cursor: not-allowed;
-            }
-          `}</style>
           <div style={{ padding: 16, borderBottom: `1px solid ${token.colorBorderSecondary}`, display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <Input
               placeholder="Search station..."
@@ -346,35 +286,17 @@ export function StationTrendsPage() {
             )}
           </div>
           <Table
-            className="station-trends-table"
             columns={columns}
             dataSource={filteredData.map((item, idx) => ({ ...item, key: idx }))}
             locale={{
               emptyText: "No data",
             }}
+            // The table still sorts and slices the rows; TablePager below replaces its controls.
             pagination={{
               current: currentPage,
               pageSize,
-              showSizeChanger: {
-                showSearch: false,
-                placement: "bottomLeft",
-                dropdownAlign: { overflow: { adjustY: false } },
-                popupMatchSelectWidth: false,
-                getPopupContainer: () => document.body,
-              },
-              pageSizeOptions: ["10", "20", "50", "100"],
-              showTotal: () => `Page ${currentPage}`,
-              showQuickJumper: false,
-              locale: { items_per_page: "rows" },
-              onChange: (page, size) => {
-                setCurrentPage(size !== pageSize ? 1 : page);
-                setPageSize(size);
-              },
-              itemRender: (_, type) => {
-                if (type === "prev") return <button type="button" className="trend-page-btn"><LeftOutlined /></button>;
-                if (type === "next") return <button type="button" className="trend-page-btn"><RightOutlined /></button>;
-                return null;
-              },
+              position: ["none"],
+              onChange: setCurrentPage,
             }}
             size="middle"
             style={{ marginTop: 0, padding: "0 16px" }}
@@ -390,6 +312,21 @@ export function StationTrendsPage() {
                 (e.currentTarget as HTMLElement).style.backgroundColor = "";
               },
             })}
+          />
+          <TablePager
+            page={currentPage}
+            pageSize={pageSize}
+            total={filteredData.length}
+            rowCount={Math.min(pageSize, filteredData.length - (currentPage - 1) * pageSize)}
+            noun="alarms"
+            loading={loading}
+            onPrevious={() => goToPage(currentPage - 1)}
+            onNext={() => goToPage(currentPage + 1)}
+            onJump={goToPage}
+            onPageSizeChange={(size) => {
+              setCurrentPage(1);
+              setPageSize(size);
+            }}
           />
         </div>
       </Spin>

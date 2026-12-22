@@ -248,6 +248,7 @@ export function RolesPage() {
     <>
       <ListPage
         title="Roles"
+        section="Admin"
         lede="A role is a set of permissions. Users get everything their roles allow."
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen({ mode: "new", from: null })}>

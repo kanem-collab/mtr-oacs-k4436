@@ -1,0 +1,22 @@
+/* The footer of a table. Colours that follow the theme are set inline from antd tokens. */
+.table-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 12px 8px 16px;
+  border-top: 1px solid;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.table-pager-page {
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.table-pager-jump input.ant-input-number-input {
+  padding: 0 4px;
+  text-align: center;
+  font-size: 12px;
+}
