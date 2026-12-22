@@ -1,0 +1,120 @@
+/* The dialog for an alarm's files. The --af- colours are set inline from antd tokens. */
+.af-lede {
+  margin: 0 0 20px;
+  font-size: 14px;
+  color: var(--af-text-2);
+}
+.af-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.af-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.af-slot-name {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+.af-here {
+  color: var(--af-text-2);
+}
+.af-here .anticon {
+  color: var(--af-success);
+}
+.af-ready {
+  color: var(--af-primary);
+  font-weight: 500;
+}
+.af-missing {
+  color: var(--af-text-3);
+}
+
+/* A preview and a drop area take the same room, so the grid does not move. */
+.af-frame,
+.af-drop {
+  height: 210px;
+}
+.af-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--af-border);
+  border-radius: 8px;
+  background: #000;
+}
+.af-frame-chosen {
+  border-color: var(--af-primary);
+}
+.af-frame video,
+.af-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.af-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--af-mask);
+}
+.af-drop > .ant-upload-wrapper {
+  display: block;
+  height: 100%;
+}
+.af-drop-icon {
+  font-size: 32px;
+  color: var(--af-primary);
+}
+.af-drop-title {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.af-link {
+  color: var(--af-primary);
+}
+.af-drop-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--af-text-3);
+}
+
+.af-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--af-text-2);
+}
+.af-file-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-error {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--af-error);
+}
+.af-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+@media (max-width: 640px) {
+  .af-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

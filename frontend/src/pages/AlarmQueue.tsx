@@ -2,10 +2,10 @@ import {
   CloseOutlined,
   CommentOutlined,
   FileImageOutlined,
+  PaperClipOutlined,
   SearchOutlined,
   SettingOutlined,
   ThunderboltFilled,
-  UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
@@ -904,14 +904,14 @@ export function AlarmQueue() {
               {bulkRunning === "spark" ? "Running…" : "Run AI detection"}
             </button>
           )}
-          {canImport && onlySelected && (
+          {canImport && onlySelected && !onlySelected.media_complete && (
             <button
               type="button"
               className="aq-bulk-btn"
               disabled={!!bulkRunning}
               onClick={() => setFilesFor(onlySelected)}
             >
-              <UploadOutlined /> Add files
+              <PaperClipOutlined /> Attach Media
             </button>
           )}
           <button

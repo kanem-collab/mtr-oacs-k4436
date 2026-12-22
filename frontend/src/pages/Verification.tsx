@@ -2,18 +2,18 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   CheckCircleFilled,
   LeftOutlined,
+  PaperClipOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   RightOutlined,
   ThunderboltOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import { Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
 import dayjs from "dayjs";
 import { PageCrumbs } from "../components/PageCrumbs";
 import type { EventView } from "../api";
-import { AddAlarmFilesModal } from "../components/AddAlarmFilesModal";
+import { AddAlarmFilesModal, missingFileCount } from "../components/AddAlarmFilesModal";
 import { useCan } from "../me";
 import { contextSectionTitle, formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import { VerificationControlTimeline } from "./verification/VerificationControlTimeline";
@@ -46,6 +46,7 @@ export function Verification() {
   const { token } = theme.useToken();
   const nav = useReviewNav(v.event?.event_id, v.guardStaged, v.tryNext);
   const alarm = v.dbAlarm ?? nav.alarm;
+  const missingFiles = v.dbAlarm ? missingFileCount(v.dbAlarm) : 0;
   const [tab, setTab] = useState("review");
   const [speed, setSpeed] = useState(1);
 
@@ -287,20 +288,26 @@ export function Verification() {
           </div>
           <div className="vf-actions">
             {canRunAi && (
-              <Button icon={<ThunderboltOutlined />} loading={v.detectingSpark} onClick={() => void v.runSparkDetection()}>
+              <Button size="large" icon={<ThunderboltOutlined />} loading={v.detectingSpark} onClick={() => void v.runSparkDetection()}>
                 Run spark detection
               </Button>
             )}
-            {v.dbAlarm && canImport && !v.dbAlarm.media_complete && (
-              <Button icon={<UploadOutlined />} onClick={() => setAdding(true)}>
-                Add files
+            {v.dbAlarm && canImport && missingFiles > 0 && (
+              <Button
+                size="large"
+                color="primary"
+                variant="outlined"
+                icon={<PaperClipOutlined />}
+                onClick={() => setAdding(true)}
+              >
+                Attach Media
               </Button>
             )}
             <div className="vf-nav">
               {nav.inList && (
                 <>
                   <Tooltip title={nav.prev ? `Previous alarm: ${nav.prev.source_alarm_id}` : "This is the first alarm in the list"}>
-                    <Button icon={<LeftOutlined />} aria-label="Previous alarm" disabled={!nav.prev} onClick={nav.goPrev} />
+                    <Button size="large" icon={<LeftOutlined />} aria-label="Previous alarm" disabled={!nav.prev} onClick={nav.goPrev} />
                   </Tooltip>
                   <span className="vf-nav-pos" aria-live="polite">
                     {nav.position.toLocaleString()} <span>of {nav.total.toLocaleString()}</span>
@@ -310,6 +317,7 @@ export function Verification() {
               {(nav.inList || !viewOnly) && (
                 <Tooltip title={nav.inList ? (nav.hasNext ? "Next alarm in the queue" : "This is the last alarm") : "Next unverified alarm"}>
                   <Button
+                    size="large"
                     type="primary"
                     loading={v.advancing || nav.loadingMore}
                     disabled={nav.inList && !nav.hasNext}
