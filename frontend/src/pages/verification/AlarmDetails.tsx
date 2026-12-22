@@ -4,18 +4,18 @@ import type { ReactNode } from "react";
 import type { AlarmSummary, EventView } from "../../api";
 import { contextSectionTitle } from "../../constants";
 
-/** MTR line names and colours, for the alarm's line. */
-export const LINES: Record<string, { name: string; color: string }> = {
-  ael: { name: "Airport Express", color: "#00888A" },
-  drl: { name: "Disneyland Resort Line", color: "#F173AC" },
-  eal: { name: "East Rail Line", color: "#5EB6E4" },
-  isl: { name: "Island Line", color: "#0075C2" },
-  ktl: { name: "Kwun Tong Line", color: "#00AB4E" },
-  sil: { name: "South Island Line", color: "#B5BD00" },
-  tcl: { name: "Tung Chung Line", color: "#F7943E" },
-  tkl: { name: "Tseung Kwan O Line", color: "#7D499D" },
-  tml: { name: "Tuen Ma Line", color: "#9A3B26" },
-  twl: { name: "Tsuen Wan Line", color: "#E2231A" },
+/** MTR line names, by the code OACS uses. */
+const LINE_NAMES: Record<string, string> = {
+  ael: "Airport Express",
+  drl: "Disneyland Resort Line",
+  eal: "East Rail Line",
+  isl: "Island Line",
+  ktl: "Kwun Tong Line",
+  sil: "South Island Line",
+  tcl: "Tung Chung Line",
+  tkl: "Tseung Kwan O Line",
+  tml: "Tuen Ma Line",
+  twl: "Tsuen Wan Line",
 };
 const TRACKS: Record<string, string> = { UP: "Up", DN: "Down" };
 
@@ -42,11 +42,15 @@ export function AlarmDetails({
   return (
     <div className="vf-details">
       {alarm && <OpmsRecord alarm={alarm} context={context} />}
-      <Group title="Footage">
-        <Footage event={event} />
-      </Group>
+      {/* Without any file, the page says so in place of the player. */}
+      {(!viewOnly || event.left_mp4 || event.left_jpg || event.right_mp4 || event.right_jpg) && (
+        <Group title="Footage">
+          <Footage event={event} />
+        </Group>
+      )}
       {alarm ? (
         <Group title="Record">
+          <Row label="Line">{LINE_NAMES[alarm.line_code] ?? alarm.line_code.toUpperCase()}</Row>
           <Row label="Train">{alarm.train_no}</Row>
           <Row label="Time">{dayjs(alarm.occurred_at).format("D MMM YYYY, HH:mm:ss")}</Row>
         </Group>
@@ -56,6 +60,7 @@ export function AlarmDetails({
           <Row label="Context">{context}</Row>
         </Group>
       )}
+      {viewOnly && <p className="vf-details-note">Reviewing OPMS alarms is not available yet.</p>}
       {!viewOnly && (
         <Group title="Review">
           <Row label="Spark model" empty="Not run">
