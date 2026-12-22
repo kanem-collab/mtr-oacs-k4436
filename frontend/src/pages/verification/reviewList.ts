@@ -3,13 +3,12 @@ import { ApiError, fetchAlarms, fetchEvent, type AlarmQuery, type AlarmSummary }
 /**
  * The alarms the reviewer is stepping through: the Alarm Queue's rows, in the queue's order and
  * with its filters, saved when an alarm is opened from the queue. Previous and Next on the
- * verification page walk this list, skipping alarms that cannot be reviewed (no footage); past its
- * end, the queue's next page is fetched with the saved query and cursor. Kept in sessionStorage,
+ * verification page walk this list; past its end, the queue's next page is fetched with the saved query and cursor. Kept in sessionStorage,
  * so it lasts as long as the browser tab.
  */
 export interface ReviewItem {
   alarm: AlarmSummary;
-  /** Whether it has footage to review (an event in the demo store). */
+  /** Whether the demo store has an event for it, so it opens in the review tools. */
   reviewable: boolean;
 }
 
@@ -23,6 +22,10 @@ export interface ReviewList {
   cursor: string | null;
   items: ReviewItem[];
 }
+
+/** The page that shows the alarm: the review tools for a demo event, else the alarm's own page. */
+export const alarmPath = ({ alarm, reviewable }: ReviewItem) =>
+  reviewable ? `/verify/${alarm.source_alarm_id}` : `/alarms/${alarm.id}`;
 
 const KEY = "oacs.reviewList";
 
