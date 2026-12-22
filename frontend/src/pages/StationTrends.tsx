@@ -1,10 +1,12 @@
 import { PageContainer } from "@ant-design/pro-components";
-import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input, DatePicker } from "antd";
-import { DownloadOutlined, LeftOutlined, RightOutlined } from "@ant-design/icons";
-import { useEffect, useState, useMemo } from "react";
+import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input, DatePicker, Dropdown } from "antd";
+import { DownOutlined, DownloadOutlined, FilePdfOutlined, LeftOutlined, RightOutlined } from "@ant-design/icons";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import dayjs from "dayjs";
 import { BACKEND_ORIGIN } from "../api";
+import { type MonthlyCount, StationMonthlyTrend, monthlyReportCsv } from "./StationMonthlyTrend";
+import { downloadStationTrendReport } from "./stationTrendReport";
 
 interface TrendData {
   month: string;
@@ -29,6 +31,20 @@ function downloadCsv(csv: string, name: string) {
 export function StationTrendsPage() {
   const [data, setData] = useState<TrendData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [counts, setCounts] = useState<MonthlyCount[]>([]);
+  const [countsLoading, setCountsLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`${BACKEND_ORIGIN}/api/v1/alarms/trends/monthly-counts?months=12`, { credentials: "include" })
+      .then((response) => {
+        if (!response.ok) throw new Error("Failed to fetch monthly counts");
+        return response.json();
+      })
+      .then(setCounts)
+      .catch(() => message.error("Failed to load the monthly station trend"))
+      .finally(() => setCountsLoading(false));
+  }, []);
+
   useEffect(() => {
     const fetchTrends = async () => {
       try {
@@ -58,6 +74,22 @@ export function StationTrendsPage() {
     ].join("\n");
 
     downloadCsv(csv, "station_alarm_details");
+  };
+
+  const exportReport = () => downloadCsv(monthlyReportCsv(counts), "station_alarm_monthly");
+
+  const chartRef = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState(false);
+  const exportPdf = async () => {
+    setExporting(true);
+    try {
+      const svg = chartRef.current?.querySelector<SVGSVGElement>(".recharts-wrapper > svg") ?? null;
+      await downloadStationTrendReport(counts, filteredData, svg);
+    } catch {
+      message.error("Could not create the PDF report");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const directionMap: Record<string, string> = {
@@ -138,13 +170,51 @@ export function StationTrendsPage() {
 
       <div style={{ marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>Station Alarm Trends</h1>
-        <Button type="primary" icon={<DownloadOutlined />} onClick={exportCSV} disabled={loading || filteredData.length === 0}>
-          Export CSV
-        </Button>
+        <Space.Compact>
+          <Button
+            type="primary"
+            icon={<FilePdfOutlined />}
+            loading={exporting}
+            disabled={loading || countsLoading || counts.length === 0}
+            onClick={exportPdf}
+          >
+            Export report
+          </Button>
+          <Dropdown
+            trigger={["click"]}
+            placement="bottomRight"
+            menu={{
+              items: [
+                { key: "report", icon: <DownloadOutlined />, label: "Monthly station report (CSV)", disabled: counts.length === 0, onClick: exportReport },
+                { key: "alarms", icon: <DownloadOutlined />, label: "Alarm details (CSV)", disabled: filteredData.length === 0, onClick: exportCSV },
+              ],
+            }}
+          >
+            <Button type="primary" icon={<DownOutlined style={{ fontSize: 10 }} />} aria-label="More export formats" />
+          </Dropdown>
+        </Space.Compact>
       </div>
       <p style={{ fontSize: 14, color: "rgba(0,0,0,0.65)", margin: 0, marginBottom: 24 }}>
         Monthly alarm counts by station with location details (station, next station, direction, chainage, speed)
       </p>
+
+      <div style={{
+        border: "1px solid #f0f0f0",
+        borderRadius: 8,
+        backgroundColor: "#fff",
+        padding: "16px 16px 8px",
+        marginBottom: 24,
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>Monthly alarms by station</h2>
+          <span style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>Last 12 months · top 5 stations</span>
+        </div>
+        <Spin spinning={countsLoading}>
+          <div ref={chartRef}>
+            <StationMonthlyTrend counts={counts} />
+          </div>
+        </Spin>
+      </div>
 
       <Spin spinning={loading}>
         <div style={{
