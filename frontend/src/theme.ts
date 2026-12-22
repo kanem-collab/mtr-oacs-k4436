@@ -30,6 +30,8 @@ export function buildTheme(dark: boolean): ThemeConfig {
       borderRadius: kodiflyTokens.radius,
       fontFamily: kodiflyTokens.fontFamily,
       colorBgLayout: dark ? kodiflyTokens.layoutBgDark : kodiflyTokens.layoutBgLight,
+      // In dark mode, lift cards off the page (#141414) to match the stat cards.
+      ...(dark ? { colorBgContainer: "#1F1F1F" } : {}),
     },
     components: {
       Card: {

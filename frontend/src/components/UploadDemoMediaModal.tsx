@@ -4,7 +4,6 @@ import {
   SaveOutlined,
 } from "@ant-design/icons";
 import {
-  Alert,
   App,
   Button,
   Input,
@@ -14,8 +13,10 @@ import {
   Table,
   Tag,
   Typography,
+  Upload,
+  type UploadFile,
 } from "antd";
-import { useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   importDemoMedia,
   uploadDemoMedia,
@@ -42,7 +43,6 @@ function fileLabel(file: UploadStagedFile): string {
 
 export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
   const { message } = App.useApp();
-  const inputRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -62,9 +62,18 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
     onClose();
   };
 
-  const choose = (files: FileList | null) => {
-    setSelected(Array.from(files ?? []));
-  };
+  // antd's list of chosen files, built from the File objects; nothing is sent until "Upload".
+  const fileList = useMemo<UploadFile[]>(
+    () =>
+      selected.map((f, i) => ({
+        uid: `${i}-${f.name}-${f.size}`,
+        name: f.name,
+        size: f.size,
+        status: "done",
+        originFileObj: f as UploadFile["originFileObj"],
+      })),
+    [selected],
+  );
 
   const stage = async () => {
     if (!selected.length) {
@@ -82,7 +91,9 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
           side: f.inferred_side,
         })),
       );
-      message.success(`Staged ${res.files.length} file(s)`);
+      message.success(
+        `Uploaded ${res.files.length} file(s): check their pairing below`,
+      );
     } catch (e) {
       message.error(`Upload failed: ${(e as Error).message}`);
     } finally {
@@ -91,7 +102,9 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
   };
 
   const patchRow = (fileId: string, patch: Partial<EditableFile>) => {
-    setRows((cur) => cur.map((r) => (r.file_id === fileId ? { ...r, ...patch } : r)));
+    setRows((cur) =>
+      cur.map((r) => (r.file_id === fileId ? { ...r, ...patch } : r)),
+    );
   };
 
   const buildImport = (): UploadImportRequest | null => {
@@ -100,12 +113,19 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
     for (const row of rows) {
       const event_id = row.event_id.trim();
       if (!event_id || row.side === "unknown") continue;
-      const group = grouped.get(event_id) ?? { event_id, context_label: context };
+      const group = grouped.get(event_id) ?? {
+        event_id,
+        context_label: context,
+      };
       grouped.set(event_id, group);
-      if (row.side === "left" && row.media_type === "video") group.left_video_id = row.file_id;
-      if (row.side === "right" && row.media_type === "video") group.right_video_id = row.file_id;
-      if (row.side === "left" && row.media_type === "image") group.left_image_id = row.file_id;
-      if (row.side === "right" && row.media_type === "image") group.right_image_id = row.file_id;
+      if (row.side === "left" && row.media_type === "video")
+        group.left_video_id = row.file_id;
+      if (row.side === "right" && row.media_type === "video")
+        group.right_video_id = row.file_id;
+      if (row.side === "left" && row.media_type === "image")
+        group.left_image_id = row.file_id;
+      if (row.side === "right" && row.media_type === "image")
+        group.right_image_id = row.file_id;
     }
     return { batch_id: batch.batch_id, groups: Array.from(grouped.values()) };
   };
@@ -113,7 +133,9 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
   const doImport = async () => {
     const payload = buildImport();
     if (!payload || payload.groups.length === 0) {
-      message.warning("Assign at least one video or photo to an event before importing");
+      message.warning(
+        "Assign at least one video or photo to an event before importing",
+      );
       return;
     }
     setImporting(true);
@@ -129,76 +151,111 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
     }
   };
 
-  const unassigned = rows.filter((r) => !r.event_id.trim() || r.side === "unknown").length;
+  const unassigned = rows.filter(
+    (r) => !r.event_id.trim() || r.side === "unknown",
+  ).length;
+  const eventCount = buildImport()?.groups.length ?? 0;
 
   return (
     <Modal
       title="Upload demo media"
       open={open}
       onCancel={close}
-      width={980}
-      footer={[
-        <Button key="cancel" onClick={close}>
-          Cancel
-        </Button>,
-        <Button
-          key="stage"
-          icon={<CloudUploadOutlined />}
-          loading={uploading}
-          onClick={stage}
-          disabled={!selected.length}
-        >
-          Upload & stage
-        </Button>,
-        <Button
-          key="import"
-          type="primary"
-          icon={<SaveOutlined />}
-          loading={importing}
-          onClick={doImport}
-          disabled={!batch}
-        >
-          Import selected events
-        </Button>,
-      ]}
+      width={batch ? 980 : 520}
+      footer={
+        batch
+          ? [
+              <Button key="back" onClick={reset}>
+                Start again
+              </Button>,
+              <Button
+                key="import"
+                type="primary"
+                icon={<SaveOutlined />}
+                loading={importing}
+                onClick={doImport}
+                disabled={eventCount === 0}
+              >
+                {eventCount === 1
+                  ? "Import 1 alarm"
+                  : `Import ${eventCount} alarms`}
+              </Button>,
+            ]
+          : [
+              <Button key="cancel" onClick={close}>
+                Cancel
+              </Button>,
+              <Button
+                key="stage"
+                type="primary"
+                icon={<CloudUploadOutlined />}
+                loading={uploading}
+                onClick={stage}
+                disabled={!selected.length}
+              >
+                {selected.length
+                  ? `Upload ${selected.length} file(s)`
+                  : "Upload"}
+              </Button>,
+            ]
+      }
     >
       <Space direction="vertical" style={{ width: "100%" }} size={16}>
-        <div className="upload-drop" onClick={() => inputRef.current?.click()}>
-          <InboxOutlined style={{ fontSize: 34, color: "#1677ff" }} />
-          <Typography.Text strong>Click to choose MP4 videos or JPG/PNG photos</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Files are staged first so you can fix left/right pairing before import.
-          </Typography.Text>
-          <input
-            ref={inputRef}
-            type="file"
-            multiple
-            accept="video/mp4,video/quicktime,image/jpeg,image/png"
-            style={{ display: "none" }}
-            onChange={(e) => choose(e.target.files)}
-          />
-        </div>
-
-        {selected.length > 0 && !batch && (
-          <Alert
-            type="info"
-            showIcon
-            message={`${selected.length} file(s) selected`}
-            description={selected.map((f) => f.name).join(", ")}
-          />
+        {!batch && (
+          <>
+            <Typography.Text type="secondary">
+              Each alarm has up to four files: a video and a photo from the left
+              and right cameras. You can check how they are paired before
+              anything is imported.
+            </Typography.Text>
+            <Upload.Dragger
+              height={322}
+              multiple
+              accept="video/mp4,video/quicktime,image/jpeg,image/png"
+              fileList={fileList}
+              beforeUpload={(_, files) => {
+                setSelected((cur) => [
+                  ...cur,
+                  ...files.filter((f) => !cur.includes(f)),
+                ]);
+                return Upload.LIST_IGNORE;
+              }}
+              onRemove={(file) => {
+                setSelected((cur) =>
+                  cur.filter((f) => f !== file.originFileObj),
+                );
+                return false;
+              }}
+              showUploadList={{ showRemoveIcon: true }}
+            >
+              <p className="ant-upload-drag-icon">
+                <InboxOutlined />
+              </p>
+              <p className="ant-upload-text">
+                Drop videos and photos here, or click to choose
+              </p>
+              <p className="ant-upload-hint">MP4 videos, JPG or PNG photos</p>
+            </Upload.Dragger>
+          </>
         )}
 
         {batch && (
           <>
-            <Space wrap>
-              <Tag color="blue">Batch {batch.batch_id}</Tag>
+            <Space wrap align="center">
+              <Typography.Text>Context</Typography.Text>
               <Select
                 value={context}
                 onChange={setContext}
                 options={CONTEXTS.map((c) => ({ value: c, label: c }))}
                 style={{ width: 190 }}
+                aria-label="Context"
               />
-              {unassigned > 0 && <Tag color="warning">{unassigned} unassigned</Tag>}
+              {unassigned > 0 && (
+                <Tag color="warning">
+                  {unassigned} file(s) need an event ID and side, or they are
+                  left out
+                </Tag>
+              )}
             </Space>
             <Table
               size="small"
@@ -212,7 +269,10 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
                   render: (_: string, row) => (
                     <Space direction="vertical" size={0}>
                       <Typography.Text>{fileLabel(row)}</Typography.Text>
-                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 11 }}
+                      >
                         {(row.size_bytes / 1024 / 1024).toFixed(1)} MB
                       </Typography.Text>
                     </Space>
@@ -224,7 +284,9 @@ export function UploadDemoMediaModal({ open, onClose, onImported }: Props) {
                   render: (_, row) => (
                     <Input
                       value={row.event_id}
-                      onChange={(e) => patchRow(row.file_id, { event_id: e.target.value })}
+                      onChange={(e) =>
+                        patchRow(row.file_id, { event_id: e.target.value })
+                      }
                     />
                   ),
                 },

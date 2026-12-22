@@ -15,6 +15,13 @@ body,
   box-sizing: border-box;
 }
 
+/* Set for a moment while light/dark changes, so nothing fades on its own timer. */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
 /* Kodifly-style stat card */
 .kdf-stat-card {
   background: var(--kdf-card-bg, #fff);
@@ -33,6 +40,53 @@ body,
   font-size: 32px;
   font-weight: 700;
   line-height: 1.1;
+}
+.dash-stats .kdf-stat-value {
+  font-size: 40px;
+}
+.ant-list-item.dash-alarm-row {
+  cursor: pointer;
+  margin: 0 -12px;
+  padding: 12px;
+  border-radius: 8px;
+}
+.ant-list-item.dash-alarm-row:hover {
+  background: rgba(22, 119, 255, 0.06);
+}
+.ant-list-item.dash-alarm-row:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: -2px;
+}
+.dash-latest .ant-card-actions > li {
+  margin: 10px 0;
+}
+.dash-queue-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.dash-queue-link .anticon {
+  margin-left: 6px;
+  font-size: 11px;
+  transition: transform 0.2s;
+}
+.dash-queue-link:hover .anticon {
+  transform: translateX(2px);
+}
+.dash-alarm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dash-alarm-arrow {
+  color: #bfbfbf;
+  font-size: 12px;
+}
+.dash-alarm-row:hover .dash-alarm-arrow,
+.dash-alarm-row:focus-visible .dash-alarm-arrow {
+  color: #1677ff;
 }
 .kdf-stat-icon {
   width: 40px;
