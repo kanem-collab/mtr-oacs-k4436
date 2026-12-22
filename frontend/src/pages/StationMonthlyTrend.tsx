@@ -9,8 +9,10 @@ export interface MonthlyCount {
   alarms: number;
 }
 
-const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
-const OTHER = "#a3a3a3";
+// Shades of the brand blue, busiest station darkest; the rest in grey.
+const SERIES = ["#0958D9", "#1677FF", "#4096FF", "#69B1FF", "#91CAFF"];
+const OTHER = "#8C8C8C";
+const MONTHS_SHOWN = 12;
 const OTHER_KEY = "Other stations";
 
 export const monthLabel = (month: string) => dayjs(`${month}-01`).format("MMM YYYY");
@@ -54,7 +56,11 @@ export function chartData(counts: MonthlyCount[]): { rows: Record<string, string
     .map(([station]) => station);
   const hasOther = totals.size > top.length;
 
-  const months = [...new Set(counts.map((c) => c.month))].sort();
+  // Every month of the last year, empty ones included, so the chart reads as a timeline.
+  const latest = counts.reduce((max, c) => (c.month > max ? c.month : max), dayjs().format("YYYY-MM"));
+  const months = Array.from({ length: MONTHS_SHOWN }, (_, i) =>
+    dayjs(`${latest}-01`).subtract(MONTHS_SHOWN - 1 - i, "month").format("YYYY-MM"),
+  );
   const rows = months.map((month) => {
     const row: Record<string, string | number> = { month: monthLabel(month) };
     for (const s of top) row[s] = 0;
@@ -112,7 +118,7 @@ export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
   const { rows, series } = useMemo(() => chartData(counts), [counts]);
   const { token } = theme.useToken();
 
-  if (rows.length === 0) {
+  if (counts.length === 0) {
     return <div style={{ padding: 32, textAlign: "center", color: token.colorTextTertiary }}>No alarms in the last 12 months</div>;
   }
 
@@ -120,7 +126,12 @@ export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
     <ResponsiveContainer width="100%" height={260}>
       <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
         <CartesianGrid vertical={false} stroke={token.colorBorderSecondary} />
-        <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: token.colorBorder }} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
+        <XAxis
+          dataKey="month"
+          interval={0}
+          // "Dec", with the year on the first month and on each January.
+          tickFormatter={(label: string, i: number) => (i === 0 || label.startsWith("Jan") ? label : label.split(" ")[0])}
+          tickLine={false} axisLine={{ stroke: token.colorBorder }} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
         <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
         <Tooltip cursor={{ fill: token.colorFillTertiary }} content={<TrendTooltip />} />
         <Legend
@@ -129,16 +140,15 @@ export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
           wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
           formatter={(value) => <span style={{ color: token.colorTextSecondary }}>{value}</span>}
         />
-        {series.map((s, i) => (
+        {series.map((s) => (
           <Bar
             key={s.name}
             dataKey={s.name}
             stackId="alarms"
             fill={s.color}
             stroke={token.colorBgContainer}
-            strokeWidth={2}
-            maxBarSize={36}
-            radius={i === series.length - 1 ? [4, 4, 0, 0] : 0}
+            strokeWidth={1}
+            maxBarSize={40}
           />
         ))}
       </BarChart>
