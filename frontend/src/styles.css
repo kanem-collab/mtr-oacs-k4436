@@ -653,34 +653,108 @@ body,
 .mp-group-toggle:focus { outline: none; }
 .mp-group-toggle:focus-visible .mp-group-title { text-decoration: underline; }
 
-/* Sidebar stays dark in both themes; keep the logo-row divider identical. */
+/* Sidebar is brand navy in both themes, matching the sign-in panel. */
 .ant-pro-sider .ant-pro-sider-logo {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 .ant-pro-sider .ant-pro-sider-logo::after {
   display: none;
 }
 
-/* Sidebar colours never follow the page theme: same dark palette in light and dark mode. */
 .ant-pro-sider,
 .ant-pro-sider .ant-layout-sider-children {
-  background: #1f1f1f !important;
+  background: #0b1b3a !important;
+  border-inline-end: none !important;
 }
 .ant-pro-sider .ant-menu,
-.ant-pro-sider .ant-menu-item {
+.ant-pro-sider .ant-menu-sub,
+.ant-pro-sider .ant-menu-item,
+.ant-pro-sider .ant-menu-submenu-title {
   background: transparent !important;
-  color: rgba(255, 255, 255, 0.75) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
 }
-.ant-pro-sider .ant-menu-item:hover {
-  background: rgba(255, 255, 255, 0.06) !important;
+.ant-pro-sider .ant-menu-item:hover,
+.ant-pro-sider .ant-menu-submenu-title:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
   color: #fff !important;
 }
+/* Selected: a soft wash with a thin accent bar, not a solid blue slab. */
 .ant-pro-sider .ant-menu-item-selected,
 .ant-pro-sider .ant-menu-item-selected:hover {
-  background: #112545 !important;
-  color: #3c89e8 !important;
+  position: relative;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #fff !important;
+  font-weight: 600;
+}
+.ant-pro-sider .ant-menu-item-selected::before {
+  content: "";
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #69b1ff;
 }
 .ant-pro-sider .ant-menu-item-selected .anticon,
 .ant-pro-sider .ant-menu-item-selected a {
-  color: #3c89e8 !important;
+  color: #fff !important;
+}
+/* antd's thick light-blue focus ring clashes with the navy; keep a quiet one for keyboard users. */
+.ant-pro-sider .ant-menu-item,
+.ant-pro-sider .ant-menu-submenu-title {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.ant-pro-sider .ant-menu-item:focus-visible,
+.ant-pro-sider .ant-menu-submenu-title:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4) !important;
+  outline-offset: -2px;
+}
+
+/* Admin sub-items: a nested group hanging off a guide line under the parent's icon. */
+.ant-pro-sider .ant-menu-sub.ant-menu-inline {
+  position: relative;
+  padding-block: 2px 6px !important;
+}
+.ant-pro-sider .ant-menu-sub.ant-menu-inline::before {
+  /* antd uses this pseudo-element as a clearfix (display: table), so every value is forced. */
+  content: "" !important;
+  display: block !important;
+  position: absolute;
+  top: 4px;
+  height: calc(100% - 14px) !important;
+  left: 27px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.ant-pro-sider .ant-menu-sub .ant-menu-item {
+  height: 34px !important;
+  line-height: 34px !important;
+  margin-block: 2px !important;
+  margin-inline: 40px 8px !important;
+  width: calc(100% - 48px) !important;
+  padding-left: 12px !important;
+  border-radius: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.62) !important;
+}
+.ant-pro-sider .ant-menu-sub .ant-menu-item:hover {
+  color: #fff !important;
+}
+/* Selected child: the accent sits on the guide line, not inside the row. */
+.ant-pro-sider .ant-menu-sub .ant-menu-item-selected {
+  position: static;
+}
+.ant-pro-sider .ant-menu-sub .ant-menu-item-selected::before {
+  inset-block: auto;
+  left: 26px;
+  width: 3px;
+  height: 18px;
+  margin-top: 8px;
+  border-radius: 3px;
+}
+/* The parent reads as active while one of its pages is open. */
+.ant-pro-sider .ant-menu-submenu-selected > .ant-menu-submenu-title,
+.ant-pro-sider .ant-menu-submenu-selected > .ant-menu-submenu-title .anticon {
+  color: #fff !important;
 }

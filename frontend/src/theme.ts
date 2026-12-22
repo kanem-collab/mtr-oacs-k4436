@@ -9,9 +9,9 @@ export const kodiflyTokens = {
   brandPrimary: "#1677FF",
   layoutBgLight: "#F0F5FF",
   layoutBgDark: "#141414",
-  siderBg: "#1F1F1F",
-  menuSelectedText: "#3C89E8",
-  menuSelectedBg: "#112545",
+  siderBg: "#0B1B3A",
+  menuSelectedText: "#FFFFFF",
+  menuSelectedBg: "rgba(255,255,255,0.1)",
   cardBorder: "#F0F0F0",
   fontFamily:
     "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",

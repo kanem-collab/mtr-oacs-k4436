@@ -123,7 +123,7 @@ function UserMenu({
     <div
       role="menuitem"
       style={menuRowStyle}
-      onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.06)")}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
       onClick={onClick}
     >
@@ -136,8 +136,8 @@ function UserMenu({
       style={{
         width: 204,
         padding: 6,
-        background: "#262626",
-        border: "1px solid rgba(255,255,255,0.08)",
+        background: "#0F2550",
+        border: "1px solid rgba(255,255,255,0.12)",
         borderRadius: 12,
         boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
       }}
@@ -351,7 +351,7 @@ export function AppShell() {
             colorTextMenuSelected: kodiflyTokens.menuSelectedText,
             colorTextMenuActive: "#fff",
             colorBgMenuItemSelected: kodiflyTokens.menuSelectedBg,
-            colorBgMenuItemHover: "rgba(255,255,255,0.06)",
+            colorBgMenuItemHover: "rgba(255,255,255,0.08)",
             colorTextMenuItemHover: "#fff",
             colorTextMenuTitle: "#fff",
             colorMenuItemDivider: "rgba(255,255,255,0.08)",
@@ -383,7 +383,7 @@ export function AppShell() {
                   role="button"
                   aria-label="Account menu"
                   style={{
-                    background: "#4a4a4a",
+                    background: "#1677FF",
                     color: "#fff",
                     width: 36,
                     height: 36,
@@ -402,7 +402,7 @@ export function AppShell() {
             </div>
           ) : (
             <div style={{ margin: "0 12px", display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }} />
+              <div style={{ borderTop: "1px solid rgba(255,255,255,0.1)" }} />
               <Dropdown
                 trigger={["click"]}
                 placement="topLeft"
@@ -421,11 +421,11 @@ export function AppShell() {
               >
                 <div
                   role="button"
-                  style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, cursor: "pointer", padding: 8, marginBottom: 8, borderRadius: 10, background: "rgba(255,255,255,0.06)" }}
+                  style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, cursor: "pointer", padding: 8, marginBottom: 8, borderRadius: 10, background: "rgba(255,255,255,0.08)" }}
                 >
                   <span
                     style={{
-                      background: "#4a4a4a",
+                      background: "#1677FF",
                       color: "#fff",
                       width: 38,
                       height: 38,
