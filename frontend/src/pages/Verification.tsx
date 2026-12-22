@@ -341,11 +341,13 @@ export function Verification() {
                 onVideoLoadedData={v.onVideoLoadedData}
                 onVideoProgress={v.onVideoProgress}
                 onVideoError={v.onVideoError}
+                retryVideo={v.retryVideo}
                 onVideoTimeUpdate={v.onVideoTimeUpdate}
                 onVideoPlay={v.onVideoPlay}
                 onVideoPause={v.onVideoPause}
                 togglePlaySide={v.togglePlaySide}
                 speed={speed}
+                loop={v.loop}
               />
               <VerificationTransportBar
                 anyPlaying={v.anyPlaying}

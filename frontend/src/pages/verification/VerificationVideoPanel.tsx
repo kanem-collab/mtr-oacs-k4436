@@ -29,9 +29,11 @@ export interface VerificationVideoPanelProps {
   onVideoLoadedData: (api: ApiSide) => void;
   onVideoProgress: (api: ApiSide) => void;
   onVideoError: (side: Side) => void;
+  retryVideo: (side: Side) => void;
   onVideoTimeUpdate: (side: Side, api: ApiSide) => void;
   onVideoPlay: (side: Side) => void;
   onVideoPause: (side: Side) => void;
+  onVideoEnded: (side: Side) => void;
   togglePlaySide: (side: Side) => void;
   /** 1 is normal speed. An arc lasts only a few frames, so slower helps. */
   speed: number;
@@ -57,9 +59,11 @@ export function VerificationVideoPanel(props: VerificationVideoPanelProps) {
     onVideoLoadedData,
     onVideoProgress,
     onVideoError,
+    retryVideo,
     onVideoTimeUpdate,
     onVideoPlay,
     onVideoPause,
+    onVideoEnded,
     togglePlaySide,
     speed,
   } = props;
@@ -141,6 +145,7 @@ export function VerificationVideoPanel(props: VerificationVideoPanelProps) {
               onTimeUpdate={() => onVideoTimeUpdate(side, api)}
               onPlay={() => onVideoPlay(side)}
               onPause={() => onVideoPause(side)}
+              onEnded={() => onVideoEnded(side)}
             />
           </ZoomBox>
         ) : (
@@ -154,7 +159,14 @@ export function VerificationVideoPanel(props: VerificationVideoPanelProps) {
           {side === "L" ? "LEFT" : "RIGHT"}
           {timelineDurationMs(side) > 0 ? ` · ${fmtTimelineMs(sideTime[side])}` : ""}
         </div>
-        {mediaErrors[side] && <div className="vf-video-error">{mediaErrors[side]}</div>}
+        {mediaErrors[side] && (
+          <div className="vf-video-error">
+            {mediaErrors[side]}
+            <button type="button" onClick={() => retryVideo(side)}>
+              Try again
+            </button>
+          </div>
+        )}
       </div>
     );
   };

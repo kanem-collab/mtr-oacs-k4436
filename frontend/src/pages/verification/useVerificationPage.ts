@@ -104,6 +104,8 @@ export function useVerificationPage() {
   const mediaStartOffsetRef = useRef<Record<ApiSide, number>>({ left: 0, right: 0 });
   const playableEndRef = useRef<Record<ApiSide, number>>({ left: 0, right: 0 });
   const playBothInFlightRef = useRef(false);
+  /** How often each video was loaded again by itself after an error. */
+  const videoRetriesRef = useRef<Record<Side, number>>({ L: 0, R: 0 });
   const [clipOpen, setClipOpen] = useState(false);
   const [vlmOpen, setVlmOpen] = useState(false);
 
@@ -226,6 +228,7 @@ export function useVerificationPage() {
           setSideTime({ ...ZERO_SIDE_TIMES });
           setSidePlayingState({ ...ZERO_SIDE_PLAYING });
           setMediaErrors({ L: null, R: null });
+          videoRetriesRef.current = { L: 0, R: 0 };
           leftDur.current = 0;
           rightDur.current = 0;
           setLeftDurationMs(0);
@@ -750,6 +753,45 @@ export function useVerificationPage() {
     setMediaErrors((prev) => ({ ...prev, [side]: null }));
   };
 
+  /** Loads the video again and goes back to where it was. */
+  const reloadVideo = (side: Side, el: HTMLVideoElement, resume: boolean) => {
+    const at = videoMsFromTimeline(side, sideTimesRef.current[side]) / 1000;
+    el.addEventListener(
+      "loadeddata",
+      () => {
+        if (at > 0) el.currentTime = at;
+        if (resume) void el.play().catch(() => setSidePlaying(side, false));
+      },
+      { once: true },
+    );
+    el.load();
+  };
+
+  const onVideoError = (side: Side) => {
+    const el = videoForSide(uiToApi(side));
+    if (!el) return;
+    console.warn(`Video ${side} failed: code ${el.error?.code}`, el.error?.message);
+    const resume = playingSidesRef.current[side];
+    setSidePlaying(side, false);
+    // Most failures are a dropped connection, so try twice more before saying so.
+    if (videoRetriesRef.current[side] < 2) {
+      const wait = 800 * ++videoRetriesRef.current[side];
+      window.setTimeout(() => {
+        if (el.isConnected && el.error) reloadVideo(side, el, resume);
+      }, wait);
+      return;
+    }
+    setMediaErrors((prev) => ({ ...prev, [side]: "The video did not load" }));
+  };
+
+  const retryVideo = (side: Side) => {
+    const el = videoForSide(uiToApi(side));
+    if (!el) return;
+    videoRetriesRef.current[side] = 0;
+    setMediaErrors((prev) => ({ ...prev, [side]: null }));
+    reloadVideo(side, el, false);
+  };
+
   return {
     id,
     navigate,
@@ -838,7 +880,8 @@ export function useVerificationPage() {
       initMediaTimeline(api);
     },
     onVideoProgress: refreshPlayableExtents,
-    onVideoError: (side: Side) => setMediaErrors((prev) => ({ ...prev, [side]: "Media failed to load" })),
+    onVideoError,
+    retryVideo,
     onVideoTimeUpdate: (side: Side, api: ApiSide) => {
       const el = videoForSide(api);
       if (!el || !playingSidesRef.current[side]) return;
