@@ -9,13 +9,14 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.auth import login, me, password, roles, systems, users
+from oacs.api.auth import login, me, password, roles, sso, systems, users
 
 PREFIX = "/auth"
 TAGS: list[str | Enum] = ["auth"]
 
 public_router = APIRouter(prefix=PREFIX, tags=TAGS)
 public_router.include_router(login.public_router)
+public_router.include_router(sso.public_router)
 
 router = APIRouter(prefix=PREFIX, tags=TAGS)
 router.include_router(login.router)

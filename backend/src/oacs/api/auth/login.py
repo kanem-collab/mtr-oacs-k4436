@@ -19,7 +19,7 @@ router = APIRouter()
 COOKIE_PATH = "/api"
 
 
-def _set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
         settings.session_cookie_name,
         token,
@@ -58,7 +58,7 @@ async def login(
 ) -> MeResponse:
     """Sign in. Sets the session cookie and returns the user and when the session ends."""
     result = await sign_in(db, body.username, body.password, settings, client=client)
-    _set_session_cookie(response, result.token, settings)
+    set_session_cookie(response, result.token, settings)
     response.headers["Cache-Control"] = "no-store"
     context = await AuthContext.load(db, result.user, result.session)
     return MeResponse.build(context, settings, await user_lines(db, result.user.id))

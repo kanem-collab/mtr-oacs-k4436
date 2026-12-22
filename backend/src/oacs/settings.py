@@ -9,7 +9,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -72,6 +72,20 @@ class Settings(BaseSettings):
     login_max_failed_attempts: int = Field(default=5, ge=1)
     login_lockout_minutes: int = Field(default=15, ge=1)
 
+    # Single sign-on with an OpenID Connect provider [architecture, Appendix D item 8]. Off
+    # unless sso_issuer is set. The provider must allow sso_redirect_url, which is this
+    # backend's /api/v1/auth/sso/callback as the browser sees it.
+    sso_issuer: str = ""
+    sso_client_id: str = ""
+    sso_client_secret: SecretStr | None = None
+    sso_redirect_url: str = ""
+    # The web client, where the browser ends up. In development: http://localhost:5173/
+    sso_return_url: str = "/"
+    sso_name: str = "MTR single sign-on"
+    sso_scopes: str = "openid profile email"
+    # Which claim finds the account: "email" matches its email, the other its username.
+    sso_user_claim: Literal["email", "preferred_username"] = "email"
+
     # Video and images. Keys in media_files are paths relative to this folder. Relative to the
     # working directory: the default suits running from backend/ with the repo's data/ folder.
     media_root: Path = Path("../data")
@@ -125,6 +139,18 @@ class Settings(BaseSettings):
                 f"{self.environment} needs its own database password: "
                 "set OACS_DATABASE_PASSWORD or /run/secrets/oacs_database_password"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _sso_complete(self) -> Self:
+        if self.sso_issuer:
+            if not self.sso_client_id or not self.sso_redirect_url:
+                raise ValueError(
+                    "Single sign-on also needs OACS_SSO_CLIENT_ID and OACS_SSO_REDIRECT_URL"
+                )
+            urls = (self.sso_issuer, self.sso_redirect_url)
+            if self.is_deployed and not all(u.startswith("https://") for u in urls):
+                raise ValueError("Single sign-on addresses must use HTTPS")
         return self
 
     @property

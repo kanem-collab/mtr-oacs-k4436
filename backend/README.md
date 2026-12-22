@@ -246,6 +246,12 @@ uv run oacs revoke-role --username jdoe --role superadmin
   their roles and lines, and resets passwords, with `users.manage`. You can only act on someone
   whose permissions you all hold yourself, so an `admin` cannot touch a `superadmin` or make one.
   New and reset passwords are temporary (`must_change_password`).
+- **Single sign-on** (optional, off by default) works with any OpenID Connect provider: set
+  `OACS_SSO_ISSUER`, `OACS_SSO_CLIENT_ID`, `OACS_SSO_CLIENT_SECRET` and `OACS_SSO_REDIRECT_URL`,
+  and the sign-in page offers it next to the password form. The provider only says who someone
+  is: an administrator must already have created the account, with the same email
+  (`OACS_SSO_USER_CLAIM`), and gives it its roles. Signing out ends the OACS session only, not
+  the provider's. MTR has not named its provider yet, so this has only met a test one.
 - **Connected systems** (ML service, OPMS connector, Data Studio) call the API with their own key,
   `Authorization: Bearer oacs_...`, not a person's account. `/api/v1/systems` registers them and
   makes and revokes keys, with `systems.manage`. Each system has only the permissions it is given,

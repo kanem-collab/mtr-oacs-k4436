@@ -17,7 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
 import { MeContext } from "./me";
-import { fetchMe, logout, type Me } from "./api";
+import { SSO_STARTED_KEY, fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
 import { ChangePasswordModal, ChangePasswordPage } from "./components/ChangePassword";
 import { AdminPage } from "./pages/Admin";
@@ -201,7 +201,15 @@ export function AppShell() {
 
   useEffect(() => {
     fetchMe()
-      .then(setMe)
+      .then((current) => {
+        // Back from single sign-on: as after the password form, verdicts are now this
+        // person's, not those of whoever used this browser last.
+        if (current && sessionStorage.getItem(SSO_STARTED_KEY)) {
+          sessionStorage.removeItem(SSO_STARTED_KEY);
+          setReviewer(current.user.username);
+        }
+        setMe(current);
+      })
       .catch(() => setMe(null));
   }, []);
 

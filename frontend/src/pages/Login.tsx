@@ -2,9 +2,9 @@ import {
   LockOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Button, Form, Grid, Input, Typography, theme } from "antd";
-import { useState } from "react";
-import { ApiError, login, type Me } from "../api";
+import { Button, Divider, Form, Grid, Input, Typography, theme } from "antd";
+import { useEffect, useState } from "react";
+import { ApiError, SSO_LOGIN_URL, SSO_STARTED_KEY, fetchSso, login, type Me } from "../api";
 
 function signInError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -26,12 +26,37 @@ function signInError(err: unknown): string {
   return "Sign-in failed. Check your connection and try again.";
 }
 
+// What the backend puts in ?sso_error= when single sign-on did not work.
+const SSO_ERRORS: Record<string, string> = {
+  no_account: "You have no OACS account yet. Contact your OACS administrator.",
+  disabled: "This account is disabled. Contact your OACS administrator.",
+  cancelled: "Sign-in was cancelled.",
+  unavailable: "Single sign-on is not reachable. Try again in a moment.",
+};
+
+function ssoError(): string | null {
+  const code = new URLSearchParams(window.location.search).get("sso_error");
+  return code && (SSO_ERRORS[code] ?? "Single sign-on did not work. Try again.");
+}
+
 export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(ssoError);
+  const [ssoName, setSsoName] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const { token } = theme.useToken();
   // The brand panel shows beside the form on wide screens only.
   const wide = Grid.useBreakpoint().lg ?? false;
+
+  useEffect(() => {
+    sessionStorage.removeItem(SSO_STARTED_KEY);
+    void fetchSso().then((sso) => setSsoName(sso.enabled ? sso.name : null));
+    // The message is on screen; a reload should not bring it back.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("sso_error")) {
+      url.searchParams.delete("sso_error");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, []);
 
   const submit = async (values: { username: string; password: string }) => {
     setSubmitting(true);
@@ -255,6 +280,20 @@ export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
             >
               Sign in
             </Button>
+
+            {ssoName && (
+              <>
+                <Divider plain>or</Divider>
+                <Button
+                  block
+                  href={SSO_LOGIN_URL}
+                  onClick={() => sessionStorage.setItem(SSO_STARTED_KEY, "1")}
+                  style={{ height: 48, borderRadius: 12 }}
+                >
+                  Continue with {ssoName}
+                </Button>
+              </>
+            )}
 
             {error ? (
               <Typography.Text

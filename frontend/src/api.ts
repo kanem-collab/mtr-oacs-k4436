@@ -639,6 +639,19 @@ export interface Me {
 export const login = (username: string, password: string) =>
   jsonFetch<Me>(`${AUTH}/login`, { method: "POST", body: JSON.stringify({ username, password }) });
 
+/** Whether to offer single sign-on. Off, if the backend cannot say. */
+export const fetchSso = () =>
+  jsonFetch<{ enabled: boolean; name: string }>(`${AUTH}/sso`).catch(() => ({
+    enabled: false,
+    name: "",
+  }));
+
+/** Opened by the browser itself, which the backend sends on to the provider. */
+export const SSO_LOGIN_URL = `${AUTH}/sso/login`;
+
+/** Set while the browser is away at the provider, so its return counts as a new sign-in. */
+export const SSO_STARTED_KEY = "oacs.sso-started";
+
 export const changePassword = (current_password: string, new_password: string) =>
   jsonFetch<Me>(`${AUTH}/password`, {
     method: "PUT",

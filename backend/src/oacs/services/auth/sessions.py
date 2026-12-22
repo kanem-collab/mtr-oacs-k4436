@@ -54,8 +54,9 @@ class AuthContext:
 
     @property
     def must_change_password(self) -> bool:
-        """Whether the user has to replace a temporary password before doing anything else."""
-        return self.user.must_change_password
+        """Whether the user has to replace a temporary password before doing anything else.
+        Not after single sign-on, where they did not use it."""
+        return self.user.must_change_password and self.session.auth_method != "sso"
 
     def allows(self, permission: str | None) -> bool:
         return not self.must_change_password and permission in self.permissions
@@ -86,6 +87,7 @@ async def create_session(
     *,
     client: ClientInfo | None = None,
     now: datetime | None = None,
+    auth_method: str = "password",
 ) -> tuple[Session, str]:
     """Start a session for ``user``. Returns it with the raw token for the cookie."""
     now = now or datetime.now(UTC)
@@ -99,6 +101,7 @@ async def create_session(
         expires_at=now + settings.session_max_age,
         ip=client.ip,
         user_agent=client.user_agent,
+        auth_method=auth_method,
     )
     db.add(session)
     await db.flush()
