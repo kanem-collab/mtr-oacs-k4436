@@ -8,6 +8,7 @@
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
     oacs set-line --code erl [--name "East Rail Line"] [--opms-line erl] [--trains T5]
                   [--cutoff 01:00] [--right-camera infrared]
+    oacs import-chainages --line tml --file mapping.xlsx --stations mtr_lines_and_stations.csv
     oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--no-media]
                      [--limit 3]
     oacs opms-collect --line tml --day 2026-12-15
@@ -38,6 +39,7 @@ from oacs.core.db import create_session_factory, session_scope
 from oacs.core.errors import AppError, NotFoundError
 from oacs.models.alarms._common import SPECTRUMS
 from oacs.models.auth import User
+from oacs.services.alarms.chainage import import_chainages
 from oacs.services.alarms.lines import set_line
 from oacs.services.alarms.seed import (
     SeedResult,
@@ -159,6 +161,13 @@ async def _set_line(args: argparse.Namespace) -> str:
             f"trains {', '.join(trains) or 'none'}, day ends {line.data_cutoff:%H:%M}, "
             f"cameras: left {line.left_spectrum}, right {line.right_spectrum}"
         )
+
+    return await _in_transaction(work)
+
+
+async def _import_chainages(args: argparse.Namespace) -> str:
+    async def work(session: AsyncSession) -> str:
+        return (await import_chainages(session, args.line, args.file, args.stations)).summary()
 
     return await _in_transaction(work)
 
@@ -295,6 +304,16 @@ def _parser() -> argparse.ArgumentParser:
             f"--{side}-camera", choices=SPECTRUMS, help=f"what its {side} camera records"
         )
 
+    places = commands.add_parser(
+        "import-chainages",
+        help="load a line's station chainages from MTR's table, and work out its alarms' chainage",
+    )
+    places.add_argument("--line", required=True, help="OACS line code, for example tml")
+    places.add_argument("--file", type=Path, required=True, help="MTR's Excel mapping table")
+    places.add_argument(
+        "--stations", type=Path, required=True, help="MTR open data's mtr_lines_and_stations.csv"
+    )
+
     opms = commands.add_parser(
         "opms-ingest", help="save a line's alarms from OPMS, then fetch their video and images"
     )
@@ -360,6 +379,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_seed_alarms(args)))
         elif args.command == "set-line":
             print(asyncio.run(_set_line(args)))
+        elif args.command == "import-chainages":
+            print(asyncio.run(_import_chainages(args)))
         elif args.command == "opms-collect":
             return 0 if asyncio.run(_opms_collect(args)) else 1
         elif args.command in ("opms-ingest", "opms-media"):

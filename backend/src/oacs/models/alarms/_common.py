@@ -14,4 +14,7 @@ SPECTRUMS = ("visible", "infrared")
 # "browser" is a re-encoded copy for clips that browsers cannot play as delivered.
 VARIANTS = ("original", "browser")
 
+# Up and down track, as in MTR's tables.
+TRACKS = ("UP", "DN")
+
 SHA256_BYTES = 32

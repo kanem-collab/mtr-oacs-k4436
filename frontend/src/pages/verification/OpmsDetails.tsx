@@ -43,7 +43,7 @@ export function OpmsDetails({ alarm }: { alarm: AlarmSummary }) {
         <dt>Direction</dt>
         <dd>{alarm.track ? (TRACKS[alarm.track] ?? alarm.track) : "—"}</dd>
         <dt>Chainage</dt>
-        <dd>{alarm.chainage !== null ? `${Math.round(Number(alarm.chainage))} m` : "—"}</dd>
+        <dd>{alarm.chainage !== null ? `${Math.round(Number(alarm.chainage))} m (from station midpoint)` : "—"}</dd>
         <dt>Speed</dt>
         <dd>{alarm.speed !== null ? `${alarm.speed} km/h` : "—"}</dd>
         <dt>Section</dt>
