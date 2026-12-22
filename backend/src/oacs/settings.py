@@ -92,6 +92,10 @@ class Settings(BaseSettings):
 
     # OPMS, through NANNAR's openAPI. Its URLs hold the password, so they are never logged.
     opms_base_url: str = ""
+    # NANNAR offers only plain HTTP so far, which shows the password and the data to anyone on
+    # the way [PS §5.6.2; architecture, risk R1]. Staging and production refuse it unless this
+    # says the risk is accepted, for a connector on an isolated host.
+    opms_allow_http: bool = False
     opms_username: str = ""
     opms_password: SecretStr | None = None
     # Lines the scheduled jobs collect every day, for example ["tml"]. None by default.
@@ -174,6 +178,16 @@ class Settings(BaseSettings):
         length = len(self.media_signing_key.get_secret_value())
         if (length or self.is_deployed) and length < 32:
             raise ValueError("OACS_MEDIA_SIGNING_KEY needs at least 32 characters")
+        return self
+
+    @model_validator(mode="after")
+    def _opms_encrypted(self) -> Self:
+        encrypted = self.opms_base_url.lower().startswith("https://")
+        if self.is_deployed and self.opms_username and not encrypted and not self.opms_allow_http:
+            raise ValueError(
+                "OPMS would be called over plain HTTP. Set an https:// OACS_OPMS_BASE_URL, or "
+                "OACS_OPMS_ALLOW_HTTP=true to accept the risk"
+            )
         return self
 
     @property

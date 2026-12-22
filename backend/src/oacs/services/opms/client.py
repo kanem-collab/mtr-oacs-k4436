@@ -6,6 +6,7 @@ error message: errors here name the operation, never the address.
 
 import http.client
 import json
+import logging
 import shutil
 import time
 import urllib.error
@@ -19,6 +20,8 @@ from typing import Any
 
 from oacs.core.errors import AppError
 from oacs.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 # Per read, not for a whole file: downloads are slow and can take minutes.
 TIMEOUT_SECONDS = 60
@@ -54,6 +57,8 @@ class OpmsClient:
     def __init__(self, settings: Settings) -> None:
         if not settings.opms_username or settings.opms_password is None:
             raise OpmsError("Set OACS_OPMS_USERNAME and OACS_OPMS_PASSWORD")
+        if not settings.opms_base_url.lower().startswith("https://"):
+            logger.warning("Calling OPMS over plain HTTP: its password and data are not encrypted")
         self._base = settings.opms_base_url.rstrip("/")
         self._username = settings.opms_username
         self._password = settings.opms_password.get_secret_value().strip()
