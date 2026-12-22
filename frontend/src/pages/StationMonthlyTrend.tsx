@@ -9,9 +9,8 @@ export interface MonthlyCount {
   alarms: number;
 }
 
-// Shades of the brand blue, busiest station darkest; the rest in grey.
-const SERIES = ["#0958D9", "#1677FF", "#4096FF", "#69B1FF", "#91CAFF"];
-const OTHER = "#8C8C8C";
+const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+const OTHER = "#a3a3a3";
 const MONTHS_SHOWN = 12;
 const OTHER_KEY = "Other stations";
 
