@@ -90,6 +90,11 @@ class Settings(BaseSettings):
     # working directory: the default suits running from backend/ with the repo's data/ folder.
     media_root: Path = Path("../data")
 
+    # OPMS, through NANNAR's openAPI. Its URLs hold the password, so they are never logged.
+    opms_base_url: str = ""
+    opms_username: str = ""
+    opms_password: SecretStr | None = None
+
     # Signs the links to media files, which open one file without a session. At least 32
     # characters, and the same on every copy of the API. Empty in development: a random key,
     # so links stop working at a restart.

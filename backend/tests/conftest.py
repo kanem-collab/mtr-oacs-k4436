@@ -6,8 +6,10 @@ from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
 
 from oacs.main import create_app
+from oacs.services.opms.client import OpmsClient
 from oacs.settings import Environment, Settings
 from tests.db import migrated_database_url
+from tests.opms_fake import FakeOpms
 
 
 @pytest.fixture
@@ -86,3 +88,25 @@ async def db_client(database_url: str) -> AsyncIterator[AsyncClient]:
         ) as client,
     ):
         yield client
+
+
+# ---------------------------------------------------------------- OPMS
+
+
+@pytest.fixture
+def opms(monkeypatch: pytest.MonkeyPatch) -> FakeOpms:
+    fake = FakeOpms()
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    return fake
+
+
+@pytest.fixture
+def opms_client() -> OpmsClient:
+    return OpmsClient(
+        Settings(
+            opms_base_url="http://opms.test",
+            opms_username="user",
+            opms_password="se/cret",
+            _env_file=None,
+        )
+    )
