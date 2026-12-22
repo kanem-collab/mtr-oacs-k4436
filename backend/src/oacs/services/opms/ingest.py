@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ from oacs.core.db import session_scope
 from oacs.core.errors import AppError, NotFoundError
 from oacs.models.alarms import Alarm, Line, MediaFile, Train
 from oacs.services.alarms.ingest import AlarmRecord, MediaRecord, upsert_alarm
-from oacs.services.alarms.seed import HONG_KONG, operating_day
+from oacs.services.alarms.operating_day import DEFAULT_CUTOFF, HONG_KONG, operating_day
 from oacs.services.opms.client import MAX_DAYS, OpmsClient, OpmsError
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ def windows(first: date, last: date) -> Iterator[tuple[date, date]]:
         first = end + timedelta(days=1)
 
 
-def to_record(raw: dict[str, Any], line_code: str) -> AlarmRecord:
+def to_record(raw: dict[str, Any], line_code: str, cutoff: time = DEFAULT_CUTOFF) -> AlarmRecord:
     """An OPMS record as an alarm. Times carry no zone; Hong Kong is assumed."""
     try:
         occurred_at = datetime.fromisoformat(raw["faultTime"]).replace(tzinfo=HONG_KONG)
@@ -91,7 +91,7 @@ def to_record(raw: dict[str, Any], line_code: str) -> AlarmRecord:
             line_code=line_code,
             train_no=str(raw["carId"]).upper(),
             occurred_at=occurred_at,
-            operating_day=operating_day(occurred_at),
+            operating_day=operating_day(occurred_at, cutoff),
             track=TRACKS.get(track or "", track),
             fault_section=_section(_text(raw.get("faultSection"))),
             distance_from_last_station=_number(raw.get("distanceFromLastStation")),
@@ -165,9 +165,9 @@ async def ingest(
         raise OpmsError("The first day is after the last")
     result = IngestResult()
     async with session_scope(sessions) as db:
-        line_id = await db.scalar(select(Line.opms_line_id).where(Line.code == line_code))
+        line = await db.get(Line, line_code)
         trains = list(await db.scalars(select(Train.opms_train_no).filter_by(line_code=line_code)))
-    if line_id is None or not trains:
+    if line is None or not trains:
         raise NotFoundError(f"No line {line_code!r} with trains")
 
     handled = 0
@@ -176,7 +176,7 @@ async def ingest(
             page, seen, total = 1, 0, 1
             while seen < total and (limit is None or handled < limit):
                 answer = await asyncio.to_thread(
-                    client.query, line_id, train, start, end, page, PAGE_SIZE
+                    client.query, line.opms_line_id, train, start, end, page, PAGE_SIZE
                 )
                 total = answer.total
                 if page == 1:
@@ -187,7 +187,7 @@ async def ingest(
                     if limit is not None and handled >= limit:
                         break
                     handled += 1
-                    await _ingest_one(sessions, client, media_root, line_id, line_code, raw, result)
+                    await _ingest_one(sessions, client, media_root, line, raw, result)
                 seen += len(answer.records)
                 page += 1
     return result
@@ -197,21 +197,20 @@ async def _ingest_one(
     sessions: async_sessionmaker[AsyncSession],
     client: OpmsClient,
     media_root: Path,
-    line_id: str,
-    line_code: str,
+    line: Line,
     raw: dict[str, Any],
     result: IngestResult,
 ) -> None:
     name = f"alarm {raw.get('faultId')}"
     try:
-        record = to_record(raw, line_code)
+        record = to_record(raw, line.code, line.data_cutoff)
         async with session_scope(sessions) as db:
             has_files = await db.scalar(
                 select(MediaFile.id)
                 .join(Alarm, Alarm.id == MediaFile.alarm_id)
                 .where(
                     Alarm.source == SOURCE,
-                    Alarm.line_code == line_code,
+                    Alarm.line_code == line.code,
                     Alarm.source_alarm_id == record.source_alarm_id,
                 )
                 .limit(1)
@@ -224,7 +223,11 @@ async def _ingest_one(
             with tempfile.TemporaryDirectory(prefix="oacs-opms-") as folder:
                 archive = Path(folder) / "alarm.zip"
                 await asyncio.to_thread(
-                    client.download, line_id, record.train_no, record.source_alarm_id, archive
+                    client.download,
+                    line.opms_line_id,
+                    record.train_no,
+                    record.source_alarm_id,
+                    archive,
                 )
                 media = await asyncio.to_thread(store_files, archive, record, media_root)
             record = replace(record, media=media)
