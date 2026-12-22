@@ -27,7 +27,6 @@ async def set_line(
         if not name or not opms_line_id:
             raise AppError("A new line needs a name and its OPMS line number", code="invalid_line")
         line = Line(code=code, name=name, opms_line_id=opms_line_id)
-        db.add(line)
     if opms_line_id is not None:
         holder = await db.scalar(
             select(Line.code).where(Line.opms_line_id == opms_line_id, Line.code != code)
@@ -41,6 +40,7 @@ async def set_line(
         if not time(1, 0) <= data_cutoff <= time(12, 0):
             raise AppError("The cut-off must be between 01:00 and 12:00", code="invalid_line")
         line.data_cutoff = data_cutoff
+    db.add(line)
     await db.flush()
     for train in trains:
         await ensure_train(db, line_code=code, opms_train_no=train.upper())
