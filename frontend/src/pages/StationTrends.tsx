@@ -1,8 +1,9 @@
 import { PageContainer } from "@ant-design/pro-components";
-import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
+import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input, DatePicker } from "antd";
+import { DownloadOutlined, LeftOutlined, RightOutlined } from "@ant-design/icons";
 import { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
+import dayjs from "dayjs";
 import { BACKEND_ORIGIN } from "../api";
 
 interface TrendData {
@@ -15,10 +16,19 @@ interface TrendData {
   occurred_at: string;
 }
 
+function downloadCsv(csv: string, name: string) {
+  const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name}_${dayjs().format("YYYY-MM-DD")}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function StationTrendsPage() {
   const [data, setData] = useState<TrendData[]>([]);
   const [loading, setLoading] = useState(true);
-
   useEffect(() => {
     const fetchTrends = async () => {
       try {
@@ -47,13 +57,7 @@ export function StationTrendsPage() {
       ),
     ].join("\n");
 
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `station-trends-${new Date().toISOString().split("T")[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(csv, "station_alarm_details");
   };
 
   const directionMap: Record<string, string> = {
@@ -61,19 +65,20 @@ export function StationTrendsPage() {
     "DN": "Down",
   };
 
-  const [filters, setFilters] = useState({ station: "", month: "", direction: "" });
+  const [filters, setFilters] = useState({ station: "", date: "", direction: "" });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const filteredData = useMemo(() => {
     return data.filter(item => {
       if (filters.station && !item.station?.toLowerCase().includes(filters.station.toLowerCase())) return false;
-      if (filters.month && item.month !== filters.month) return false;
+      if (filters.date && dayjs(item.occurred_at).format("YYYY-MM-DD") !== filters.date) return false;
       if (filters.direction && item.track !== filters.direction) return false;
       return true;
     });
   }, [data, filters]);
 
   const stations = useMemo(() => [...new Set(data.map(d => d.station).filter(Boolean))].sort(), [data]);
-  const months = useMemo(() => [...new Set(data.map(d => d.month))].sort().reverse(), [data]);
   const directions = useMemo(() => [...new Set(data.map(d => d.track).filter(Boolean))], [data]);
 
   const columns = [
@@ -81,31 +86,30 @@ export function StationTrendsPage() {
       title: "Month",
       dataIndex: "month",
       key: "month",
-      width: 120,
-      sorter: (a: TrendData, b: TrendData) => a.month.localeCompare(b.month)
+      width: 140,
+      render: (_: string, row: TrendData) => row.occurred_at ? dayjs(row.occurred_at).format("MMM D, YYYY") : "—",
+      sorter: (a: TrendData, b: TrendData) => dayjs(a.occurred_at).valueOf() - dayjs(b.occurred_at).valueOf(),
     },
     {
       title: "Station",
       dataIndex: "station",
       key: "station",
       width: 150,
-      sorter: (a: TrendData, b: TrendData) => (a.station || "").localeCompare(b.station || "")
+      render: (val: string | null) => val || "—",
     },
     {
       title: "Next Station",
       dataIndex: "next_station",
       key: "next_station",
       width: 150,
-      render: (val: string | null) => val || "—",
-      sorter: (a: TrendData, b: TrendData) => (a.next_station || "").localeCompare(b.next_station || "")
+      render: (val: string | null) => val || "—"
     },
     {
       title: "Direction",
       dataIndex: "track",
       key: "track",
       width: 100,
-      render: (val: string | null) => val ? (directionMap[val] || val) : "—",
-      sorter: (a: TrendData, b: TrendData) => (a.track || "").localeCompare(b.track || "")
+      render: (val: string | null) => val ? (directionMap[val] || val) : "—"
     },
     {
       title: "Chainage (m)",
@@ -151,13 +155,75 @@ export function StationTrendsPage() {
           boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px 0 rgba(0, 0, 0, 0.02)"
         }}>
           <style>{`
-            .station-trends-table .ant-pagination {
-              justify-content: flex-end;
-              padding: 6px 16px;
-              margin: 0;
+            .station-trends-table .ant-table-pagination.ant-pagination {
+              display: flex !important;
+              align-items: center !important;
+              margin: 0 !important;
+              padding: 6px 0 !important;
+              border-top: 1px solid #f0f0f0;
+            }
+            .station-trends-table .ant-pagination-total-text {
+              order: 1;
+              flex: 1;
+              margin: 0 !important;
+              height: auto !important;
+              line-height: 1 !important;
+              font-size: 13px;
+              color: rgba(0,0,0,0.55);
             }
             .station-trends-table .ant-pagination-options {
-              margin-left: auto;
+              order: 2;
+              margin: 0 8px 0 0 !important;
+            }
+            .station-trends-table .ant-pagination-options .ant-select-selector {
+              border-color: transparent !important;
+              background: transparent !important;
+              box-shadow: none !important;
+              height: 24px !important;
+              padding: 0 4px !important;
+              align-items: center;
+            }
+            .station-trends-table .ant-pagination-options .ant-select-selection-item {
+              line-height: 22px !important;
+              font-size: 13px;
+            }
+            .station-trends-table .ant-pagination-prev,
+            .station-trends-table .ant-pagination-next {
+              min-width: 0 !important;
+              height: 24px !important;
+              line-height: 24px !important;
+              margin: 0 0 0 6px !important;
+            }
+            .station-trends-table .ant-pagination-prev { order: 3; }
+            .station-trends-table .ant-pagination-next { order: 4; }
+            .station-trends-table .ant-pagination-item,
+            .station-trends-table .ant-pagination-jump-prev,
+            .station-trends-table .ant-pagination-jump-next {
+              display: none !important;
+            }
+            .station-trends-table .trend-page-btn {
+              width: 24px;
+              height: 24px;
+              padding: 0;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              border: 1px solid #d9d9d9;
+              border-radius: 6px;
+              background: #fff;
+              color: rgba(0,0,0,0.65);
+              font-size: 10px;
+              cursor: pointer;
+              transition: border-color .2s, color .2s;
+            }
+            .station-trends-table .trend-page-btn:hover:not(:disabled) {
+              border-color: #1677ff;
+              color: #1677ff;
+            }
+            .station-trends-table .trend-page-btn:disabled {
+              background: #f5f5f5;
+              color: rgba(0,0,0,0.25);
+              cursor: not-allowed;
             }
           `}</style>
           <div style={{ padding: 16, borderBottom: "1px solid #f0f0f0", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", backgroundColor: "#fff" }}>
@@ -168,12 +234,12 @@ export function StationTrendsPage() {
               style={{ width: 200 }}
               allowClear
             />
-            <Select
-              placeholder="Month"
-              value={filters.month || undefined}
-              onChange={(value) => setFilters({ ...filters, month: value || "" })}
-              style={{ width: 150 }}
-              options={months.map(m => ({ label: m, value: m }))}
+            <DatePicker
+              placeholder="Date"
+              value={filters.date ? dayjs(filters.date) : null}
+              onChange={(value) => setFilters({ ...filters, date: value ? value.format("YYYY-MM-DD") : "" })}
+              format="MMM D, YYYY"
+              style={{ width: 160 }}
               allowClear
             />
             <Select
@@ -184,9 +250,9 @@ export function StationTrendsPage() {
               options={directions.map(d => ({ label: directionMap[d] || d, value: d }))}
               allowClear
             />
-            {(filters.station || filters.month || filters.direction) && (
+            {(filters.station || filters.date || filters.direction) && (
               <a
-                onClick={() => setFilters({ station: "", month: "", direction: "" })}
+                onClick={() => setFilters({ station: "", date: "", direction: "" })}
                 style={{ color: "#1890ff", cursor: "pointer", fontSize: 14 }}
               >
                 Clear all
@@ -201,15 +267,26 @@ export function StationTrendsPage() {
               emptyText: "No data",
             }}
             pagination={{
-              pageSize: 20,
-              showSizeChanger: true,
-              pageSizeOptions: ["10", "20", "50"],
-              showTotal: false,
+              current: currentPage,
+              pageSize,
+              showSizeChanger: {
+                showSearch: false,
+                placement: "bottomLeft",
+                dropdownAlign: { overflow: { adjustY: false } },
+                popupMatchSelectWidth: false,
+                getPopupContainer: () => document.body,
+              },
+              pageSizeOptions: ["10", "20", "50", "100"],
+              showTotal: () => `Page ${currentPage}`,
               showQuickJumper: false,
-              itemRender: (page, type, originalElement) => {
-                if (type === "prev" || type === "next") {
-                  return originalElement;
-                }
+              locale: { items_per_page: "rows" },
+              onChange: (page, size) => {
+                setCurrentPage(size !== pageSize ? 1 : page);
+                setPageSize(size);
+              },
+              itemRender: (_, type) => {
+                if (type === "prev") return <button type="button" className="trend-page-btn"><LeftOutlined /></button>;
+                if (type === "next") return <button type="button" className="trend-page-btn"><RightOutlined /></button>;
                 return null;
               },
             }}
