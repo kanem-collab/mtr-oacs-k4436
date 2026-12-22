@@ -8,10 +8,10 @@ import { theme as antdTheme, type ThemeConfig } from "antd";
 export const kodiflyTokens = {
   brandPrimary: "#1677FF",
   layoutBgLight: "#F0F5FF",
-  layoutBgDark: "#141414",
-  siderBg: "#1F1F1F",
-  menuSelectedText: "#3C89E8",
-  menuSelectedBg: "#112545",
+  layoutBgDark: "#1C1C1C",
+  siderBg: "#0B1B3A",
+  menuSelectedText: "#FFFFFF",
+  menuSelectedBg: "rgba(255,255,255,0.1)",
   cardBorder: "#F0F0F0",
   fontFamily:
     "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
@@ -30,20 +30,20 @@ export function buildTheme(dark: boolean): ThemeConfig {
       borderRadius: kodiflyTokens.radius,
       fontFamily: kodiflyTokens.fontFamily,
       colorBgLayout: dark ? kodiflyTokens.layoutBgDark : kodiflyTokens.layoutBgLight,
-      // In dark mode, lift cards off the page (#141414) to match the stat cards.
-      ...(dark ? { colorBgContainer: "#1F1F1F" } : {}),
+      // In dark mode, lift cards off the page (#1C1C1C) to match the stat cards.
+      ...(dark ? { colorBgContainer: "#262626" } : {}),
     },
     components: {
       Card: {
         borderRadiusLG: kodiflyTokens.radius,
-        colorBorderSecondary: dark ? "#303030" : kodiflyTokens.cardBorder,
+        colorBorderSecondary: dark ? "#383838" : kodiflyTokens.cardBorder,
       },
       Layout: {
         headerHeight: kodiflyTokens.headerHeight,
       },
       Table: {
         borderRadius: kodiflyTokens.radius,
-        headerBg: dark ? "#1D1D1D" : "#FAFBFF",
+        headerBg: dark ? "#2A2A2A" : "#FAFBFF",
       },
     },
   };

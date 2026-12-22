@@ -17,7 +17,7 @@ export function StatCard({ label, value, icon, suffix, loading, accent }: Props)
     <div
       className="kdf-stat-card"
       style={{
-        background: dark ? "#1F1F1F" : "#fff",
+        background: dark ? "#262626" : "#fff",
         borderColor: dark ? "#303030" : "#F0F0F0",
         display: "flex",
         alignItems: "flex-start",

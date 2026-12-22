@@ -196,6 +196,15 @@ export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
           .oacs-login-form { animation: oacs-login-in 0.45s ease-out both; }
           .oacs-login-form .ant-form-item-label > label { font-weight: 500; }
           .oacs-login-form .ant-input-affix-wrapper { border-radius: 10px; padding-block: 10px; }
+          /* Chrome paints autofilled fields its own light blue, as a box inside the input. */
+          .oacs-login-form input:-webkit-autofill,
+          .oacs-login-form input:-webkit-autofill:hover,
+          .oacs-login-form input:-webkit-autofill:focus {
+            -webkit-box-shadow: 0 0 0 1000px ${token.colorBgContainer} inset !important;
+            -webkit-text-fill-color: ${token.colorText} !important;
+            caret-color: ${token.colorText};
+            transition: background-color 9999s ease-out 0s;
+          }
           .oacs-login-submit { transition: transform 0.15s, box-shadow 0.15s; }
           .oacs-login-submit:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(22, 119, 255, 0.35) !important; }
           @media (prefers-reduced-motion: reduce) { .oacs-login-form, .oacs-login-submit { animation: none; transition: none; } }

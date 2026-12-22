@@ -26,6 +26,11 @@ async function svgToPng(svg: SVGSVGElement, scale = 2): Promise<{ data: string; 
   copy.setAttribute("width", String(width));
   copy.setAttribute("height", String(height));
   copy.style.fontFamily = getComputedStyle(svg).fontFamily;
+  // The PDF page is white: use light-mode chart colours even when the app is in dark mode.
+  copy.querySelectorAll(".recharts-cartesian-axis-tick-value").forEach((t) => t.setAttribute("fill", "rgba(0,0,0,0.55)"));
+  copy.querySelectorAll(".recharts-cartesian-grid line").forEach((l) => l.setAttribute("stroke", "#f0f0f0"));
+  copy.querySelectorAll(".recharts-cartesian-axis-line").forEach((l) => l.setAttribute("stroke", "#d9d9d9"));
+  copy.querySelectorAll(".recharts-bar-rectangle path").forEach((p) => p.setAttribute("stroke", "#fff"));
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml" }));
   try {
     const image = new Image();

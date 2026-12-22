@@ -1,3 +1,4 @@
+import { theme } from "antd";
 import { useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import dayjs from "dayjs";
@@ -10,6 +11,7 @@ export interface MonthlyCount {
 
 const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
 const OTHER = "#a3a3a3";
+const MONTHS_SHOWN = 12;
 const OTHER_KEY = "Other stations";
 
 export const monthLabel = (month: string) => dayjs(`${month}-01`).format("MMM YYYY");
@@ -53,7 +55,11 @@ export function chartData(counts: MonthlyCount[]): { rows: Record<string, string
     .map(([station]) => station);
   const hasOther = totals.size > top.length;
 
-  const months = [...new Set(counts.map((c) => c.month))].sort();
+  // Every month of the last year, empty ones included, so the chart reads as a timeline.
+  const latest = counts.reduce((max, c) => (c.month > max ? c.month : max), dayjs().format("YYYY-MM"));
+  const months = Array.from({ length: MONTHS_SHOWN }, (_, i) =>
+    dayjs(`${latest}-01`).subtract(MONTHS_SHOWN - 1 - i, "month").format("YYYY-MM"),
+  );
   const rows = months.map((month) => {
     const row: Record<string, string | number> = { month: monthLabel(month) };
     for (const s of top) row[s] = 0;
@@ -76,15 +82,16 @@ interface TooltipEntry {
 }
 
 function TrendTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) {
+  const { token } = theme.useToken();
   if (!active || !payload?.length) return null;
   const entries = [...payload].reverse();
   const total = entries.reduce((sum, e) => sum + Number(e.value ?? 0), 0);
   return (
     <div style={{
-      background: "#fff",
-      border: "1px solid #f0f0f0",
+      background: token.colorBgElevated,
+      border: `1px solid ${token.colorBorderSecondary}`,
       borderRadius: 8,
-      boxShadow: "0 6px 16px rgba(0,0,0,0.08)",
+      boxShadow: token.boxShadowSecondary,
       padding: "8px 10px",
       fontSize: 12,
       lineHeight: "18px",
@@ -94,11 +101,11 @@ function TrendTooltip({ active, payload, label }: { active?: boolean; payload?: 
       {entries.map((e) => (
         <div key={String(e.name)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: e.color, flexShrink: 0 }} />
-          <span style={{ flex: 1, color: "rgba(0,0,0,0.65)" }}>{e.name}</span>
-          <span style={{ fontVariantNumeric: "tabular-nums", color: Number(e.value) ? "rgba(0,0,0,0.88)" : "rgba(0,0,0,0.25)" }}>{e.value}</span>
+          <span style={{ flex: 1, color: token.colorTextSecondary }}>{e.name}</span>
+          <span style={{ fontVariantNumeric: "tabular-nums", color: Number(e.value) ? token.colorText : token.colorTextDisabled }}>{e.value}</span>
         </div>
       ))}
-      <div style={{ display: "flex", borderTop: "1px solid #f0f0f0", marginTop: 4, paddingTop: 4, fontWeight: 600 }}>
+      <div style={{ display: "flex", borderTop: `1px solid ${token.colorBorderSecondary}`, marginTop: 4, paddingTop: 4, fontWeight: 600 }}>
         <span style={{ flex: 1 }}>Total</span>
         <span style={{ fontVariantNumeric: "tabular-nums" }}>{total}</span>
       </div>
@@ -108,29 +115,39 @@ function TrendTooltip({ active, payload, label }: { active?: boolean; payload?: 
 
 export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
   const { rows, series } = useMemo(() => chartData(counts), [counts]);
+  const { token } = theme.useToken();
 
-  if (rows.length === 0) {
-    return <div style={{ padding: 32, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>No alarms in the last 12 months</div>;
+  if (counts.length === 0) {
+    return <div style={{ padding: 32, textAlign: "center", color: token.colorTextTertiary }}>No alarms in the last 12 months</div>;
   }
 
   return (
     <ResponsiveContainer width="100%" height={260}>
       <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-        <CartesianGrid vertical={false} stroke="#f0f0f0" />
-        <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: "#d9d9d9" }} tick={{ fontSize: 12, fill: "rgba(0,0,0,0.55)" }} />
-        <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "rgba(0,0,0,0.55)" }} />
-        <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} content={<TrendTooltip />} />
-        <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-        {series.map((s, i) => (
+        <CartesianGrid vertical={false} stroke={token.colorBorderSecondary} />
+        <XAxis
+          dataKey="month"
+          interval={0}
+          // "Dec", with the year on the first month and on each January.
+          tickFormatter={(label: string, i: number) => (i === 0 || label.startsWith("Jan") ? label : label.split(" ")[0])}
+          tickLine={false} axisLine={{ stroke: token.colorBorder }} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
+        <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
+        <Tooltip cursor={{ fill: token.colorFillTertiary }} content={<TrendTooltip />} />
+        <Legend
+          iconType="circle"
+          iconSize={8}
+          wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+          formatter={(value) => <span style={{ color: token.colorTextSecondary }}>{value}</span>}
+        />
+        {series.map((s) => (
           <Bar
             key={s.name}
             dataKey={s.name}
             stackId="alarms"
             fill={s.color}
-            stroke="#fff"
-            strokeWidth={2}
-            maxBarSize={36}
-            radius={i === series.length - 1 ? [4, 4, 0, 0] : 0}
+            stroke={token.colorBgContainer}
+            strokeWidth={1}
+            maxBarSize={40}
           />
         ))}
       </BarChart>
