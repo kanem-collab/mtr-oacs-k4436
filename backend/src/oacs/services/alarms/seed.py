@@ -129,6 +129,8 @@ def made_up_record(
     )
     occurred_at = local.astimezone(UTC)
     fault_type = rng.choice(FAULT_TYPES)
+    station = stations[first]
+    next_station = stations[first + 1]
     return AlarmRecord(
         source_alarm_id=event_id,
         line_code=line_code,
@@ -136,8 +138,11 @@ def made_up_record(
         occurred_at=occurred_at,
         operating_day=operating_day(occurred_at),
         track=rng.choice(TRACKS),
-        fault_section=f"{stations[first]} - {stations[first + 1]}",
+        station=station,
+        next_station=next_station,
+        fault_section=f"{station} - {next_station}",
         distance_from_last_station=Decimal(rng.randrange(0, 3000)),
+        chainage=Decimal(rng.randrange(0, 50000)) / 100,  # Random chainage in meters
         speed=Decimal(rng.randrange(0, 1300)) / 10,
         # The catalog's location type is the closest thing it has to OPMS's faulty equipment.
         fault_item=context_label or rng.choice(FAULT_ITEMS),

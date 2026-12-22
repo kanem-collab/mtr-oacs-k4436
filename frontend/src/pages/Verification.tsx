@@ -266,17 +266,21 @@ export function Verification() {
                     <dt>Train</dt>
                     <dd>
                       {line?.name ?? alarm.line_code} · {alarm.train_no}
-                      {alarm.track ? ` · ${TRACKS[alarm.track] ?? alarm.track}` : ""}
                     </dd>
+                    <dt>Station</dt>
+                    <dd>{alarm.station ?? "—"}</dd>
+                    <dt>Next Station</dt>
+                    <dd>{alarm.next_station ?? "—"}</dd>
+                    <dt>Direction</dt>
+                    <dd>{alarm.track ? (TRACKS[alarm.track] ?? alarm.track) : "—"}</dd>
+                    <dt>Chainage</dt>
+                    <dd>
+                      {alarm.chainage !== null ? `${Math.round(Number(alarm.chainage))} m` : "—"}
+                    </dd>
+                    <dt>Speed</dt>
+                    <dd>{alarm.speed !== null ? `${alarm.speed} km/h` : "—"}</dd>
                     <dt>Section</dt>
                     <dd>{alarm.fault_section ?? "—"}</dd>
-                    <dt>Position</dt>
-                    <dd>
-                      {alarm.distance_from_last_station !== null
-                        ? `${Math.round(alarm.distance_from_last_station).toLocaleString()} m from the last station`
-                        : "—"}
-                      {alarm.speed !== null ? ` · ${alarm.speed} km/h` : ""}
-                    </dd>
                     <dt>Occurred</dt>
                     <dd>{dayjs(alarm.occurred_at).format("D MMM YYYY, HH:mm:ss")}</dd>
                   </dl>

@@ -52,7 +52,10 @@ class AlarmRecord:
     operating_day: date
     track: str | None = None
     fault_section: str | None = None
+    station: str | None = None
+    next_station: str | None = None
     distance_from_last_station: Decimal | None = None
+    chainage: Decimal | None = None
     speed: Decimal | None = None
     fault_item: str | None = None
     fault_type: str | None = None
@@ -121,7 +124,10 @@ async def upsert_alarm(session: AsyncSession, source: str, record: AlarmRecord) 
         "operating_day": record.operating_day,
         "track": record.track,
         "fault_section": record.fault_section,
+        "station": record.station,
+        "next_station": record.next_station,
         "distance_from_last_station": record.distance_from_last_station,
+        "chainage": record.chainage,
         "speed": record.speed,
         "fault_item": record.fault_item,
         "fault_type": record.fault_type,

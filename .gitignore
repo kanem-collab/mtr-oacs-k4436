@@ -12,6 +12,7 @@ node_modules/
 
 # Web client build (see frontend/README.md)
 frontend/dist/
+frontend/.vite/
 
 # Logs
 *.log

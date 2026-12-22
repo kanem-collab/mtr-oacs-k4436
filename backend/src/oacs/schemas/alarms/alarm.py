@@ -31,8 +31,11 @@ class AlarmSummary(BaseModel):
     operating_day: date
     track: str | None
     fault_section: str | None
+    station: str | None
+    next_station: str | None
     # Numbers as JSON numbers. Units are not yet confirmed by NANNAR.
     distance_from_last_station: float | None
+    chainage: float | None
     speed: float | None
     fault_type: str | None
     fault_value: float | None
@@ -87,7 +90,10 @@ def _summary_fields(alarm: Alarm, links: MediaLinks) -> dict[str, object]:
         "operating_day": alarm.operating_day,
         "track": alarm.track,
         "fault_section": alarm.fault_section,
+        "station": alarm.station,
+        "next_station": alarm.next_station,
         "distance_from_last_station": _number(alarm.distance_from_last_station),
+        "chainage": _number(alarm.chainage),
         "speed": _number(alarm.speed),
         "fault_type": alarm.fault_type,
         "fault_value": _number(alarm.fault_value),
