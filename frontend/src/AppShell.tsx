@@ -12,7 +12,7 @@ import {
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
 import { App, Button, Dropdown, Result, Space, Spin, Tooltip, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useThemeMode } from "./main";
 import { MeContext, RefreshMeContext } from "./me";
@@ -25,16 +25,36 @@ import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
+import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
 
-/** The side menu; each page needs a permission. */
-const MENU = [
-  { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view" },
-  { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view" },
-  { path: "/performance", name: "Model Performance", icon: <LineChartOutlined />, needs: "dashboard.view" },
-  { path: "/admin", name: "Admin", icon: <SettingOutlined />, needs: "ml.view" },
+interface MenuPage {
+  path: string;
+  name: string;
+  icon?: ReactNode;
+  /** The permission the page needs. */
+  needs: string;
+  element: ReactNode;
+}
+
+const PAGES: MenuPage[] = [
+  { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view", element: <Dashboard /> },
+  { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view", element: <AlarmQueue /> },
+  {
+    path: "/performance",
+    name: "Model Performance",
+    icon: <LineChartOutlined />,
+    needs: "dashboard.view",
+    element: <ModelPerformancePage />,
+  },
+];
+
+/** Under Admin in the side menu. */
+const ADMIN_PAGES: MenuPage[] = [
+  { path: "/admin/data", name: "Data & training", needs: "ml.view", element: <AdminPage /> },
+  { path: "/admin/users", name: "Users", needs: "users.manage", element: <UsersPage /> },
 ];
 
 function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
@@ -140,6 +160,7 @@ export function AppShell() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<string[]>(["/admin"]);
 
   useEffect(() => {
     fetchMe()
@@ -203,12 +224,21 @@ export function AppShell() {
     return <ChangePasswordPage onChanged={passwordChanged} onSignOut={() => void signOut()} />;
   }
 
-  const menu = MENU.filter((item) => me.permissions.includes(item.needs));
+  const allowed = (page: MenuPage) => me.permissions.includes(page.needs);
+  const adminPages = ADMIN_PAGES.filter(allowed);
+  const pages = [...PAGES.filter(allowed), ...adminPages];
+  const entry = ({ path, name, icon }: MenuPage) => ({ path, name, icon });
+  const menu = [
+    ...PAGES.filter(allowed).map(entry),
+    ...(adminPages.length
+      ? [{ path: "/admin", name: "Admin", icon: <SettingOutlined />, routes: adminPages.map(entry) }]
+      : []),
+  ];
   const name = me.user.display_name;
   const roleNames = me.roles.map((role) => role.name).join(", ");
   const lineNames = me.lines.map((code) => code.toUpperCase()).join(", ");
 
-  if (menu.length === 0) {
+  if (pages.length === 0) {
     return (
       <Result
         status="403"
@@ -298,6 +328,8 @@ export function AppShell() {
         collapsedButtonRender={false}
         location={{ pathname: location.pathname }}
         route={{ path: "/", routes: menu }}
+        // ProLayout's own openKeys fold every group on navigation. Collapsed, groups are pop-ups.
+        menuProps={collapsed ? undefined : { openKeys: openGroups, onOpenChange: setOpenGroups }}
         token={{
           header: { heightLayoutHeader: kodiflyTokens.headerHeight },
           sider: {
@@ -419,18 +451,19 @@ export function AppShell() {
         )}
       >
         <Routes>
-          <Route path="/" element={<Navigate to={menu[0].path} replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/alarm-queue" element={<AlarmQueue />} />
+          <Route path="/" element={<Navigate to={pages[0].path} replace />} />
+          {pages.map((page) => (
+            <Route key={page.path} path={page.path} element={page.element} />
+          ))}
           {/* Old address, kept so existing links and bookmarks still work. */}
           <Route path="/queue" element={<Navigate to="/alarm-queue" replace />} />
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
-          <Route path="/performance" element={<ModelPerformancePage />} />
-          {me.permissions.includes("ml.view") && <Route path="/admin" element={<AdminPage />} />}
+          {/* The old address of Data & training. */}
+          {adminPages.length > 0 && <Route path="/admin" element={<Navigate to={adminPages[0].path} replace />} />}
           <Route path="/account" element={<AccountPage onChanged={passwordChanged} />} />
-          <Route path="*" element={<Navigate to={menu[0].path} replace />} />
+          <Route path="*" element={<Navigate to={pages[0].path} replace />} />
         </Routes>
       </ProLayout>
       <SessionWarning
