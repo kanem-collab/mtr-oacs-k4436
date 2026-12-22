@@ -48,10 +48,10 @@ class AuthContext:
         access = await load_access(db, user.id)
         return cls(user=user, session=session, roles=access.roles, permissions=access.permissions)
 
-    def require(self, permission: Permission) -> None:
-        """Raises PermissionDeniedError (403) unless one of the user's roles allows this."""
-        if permission not in self.permissions:
-            logger.warning("Denied %s to user %s", permission, self.user.id)
+    def require(self, *permissions: Permission) -> None:
+        """Raises PermissionDeniedError (403) unless the user has one of these permissions."""
+        if self.permissions.isdisjoint(permissions):
+            logger.warning("Denied %s to user %s", " or ".join(permissions), self.user.id)
             raise PermissionDeniedError()
 
 

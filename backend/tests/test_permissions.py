@@ -52,6 +52,7 @@ RESTRICTED = [
     ("POST", "/uploads/demo-media/import", Permission.DATA_IMPORT),
     ("GET", "/exports/labels", Permission.DATA_EXPORT),
     ("GET", "/stats", Permission.DASHBOARD_VIEW),
+    ("GET", "/activity", Permission.ACTIVITY_VIEW),
 ]
 
 
@@ -84,7 +85,28 @@ async def test_seeded_roles_match_the_code(db_session: AsyncSession) -> None:
         select(RolePermission.role_code, RolePermission.permission_code)
     ):
         held.setdefault(role, set()).add(permission)
-    assert held == {"superadmin": everything, "admin": everything - {"demo.maintain"}}
+    # Appendix B of the architecture document.
+    viewer = {"alarms.view", "dashboard.view"}
+    operator = viewer | {"alarms.review"}
+    maintenance = operator | {"activity.view", "data.export", "ml.view"}
+    assert held == {
+        "superadmin": everything,
+        "admin": everything - {"demo.maintain"},
+        "ml_engineer": maintenance | {"data.import", "ml.run", "ml.train"},
+        "maintenance_engineer": maintenance,
+        "operator": operator,
+        "viewer": viewer,
+    }
+
+
+@pytest.mark.db
+async def test_roles_add_up(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    await grant_role(db_session, user, "viewer")
+    await grant_role(db_session, user, "ml_engineer")
+    access = await load_access(db_session, user.id)
+    assert access.roles == {"ml_engineer": "Data / ML Engineer", "viewer": "Viewer"}
+    assert {"alarms.view", "ml.train"} <= access.permissions
 
 
 @pytest.mark.db
@@ -102,7 +124,7 @@ async def test_grant_and_revoke(db_session: AsyncSession) -> None:
     assert (await load_access(db_session, user.id)).roles == {}
     with pytest.raises(NotFoundError, match="does not hold"):
         await revoke_role(db_session, user, "admin")
-    with pytest.raises(NotFoundError, match="admin, superadmin"):
+    with pytest.raises(NotFoundError, match="Roles: admin, "):
         await grant_role(db_session, user, "wizard")
 
 
@@ -139,11 +161,9 @@ async def test_superadmin_is_protected(conn: AsyncConnection, statement: str) ->
 @pytest.mark.db
 async def test_other_roles_can_change(conn: AsyncConnection) -> None:
     await conn.execute(text("UPDATE roles SET name = 'Admin' WHERE code = 'admin'"))
-    await conn.execute(text("INSERT INTO roles (code, name) VALUES ('viewer', 'Viewer')"))
-    await conn.execute(
-        text("INSERT INTO role_permissions VALUES ('viewer', 'alarms.view'), ('viewer', 'ml.view')")
-    )
-    await conn.execute(text("DELETE FROM roles WHERE code = 'viewer'"))
+    await conn.execute(text("INSERT INTO roles (code, name) VALUES ('auditor', 'Auditor')"))
+    await conn.execute(text("INSERT INTO role_permissions VALUES ('auditor', 'alarms.view')"))
+    await conn.execute(text("DELETE FROM roles WHERE code = 'auditor'"))
 
 
 @pytest.mark.db

@@ -196,6 +196,13 @@ permission it answers 403 `permission_denied`.
 | ---- | - |
 | `superadmin` | Every permission. For support and recovery: the database refuses to change or delete it, and the last active one cannot lose it. |
 | `admin` | Everything except `demo.maintain` (reset, clear, reload and rescan the demo data). |
+| `ml_engineer` | Review alarms; run and train models; import and export data; see the activity log. |
+| `maintenance_engineer` | Review alarms; export data; see AI and retraining status and the activity log. |
+| `operator` | Review alarms; see the dashboards. |
+| `viewer` | See alarms and dashboards. |
+
+All but `superadmin` follow Appendix B of the architecture document, a proposal until the Engineer
+approves it. Its rows for screens not built yet have no permission yet; add one with each screen.
 
 ```bash
 uv run oacs grant-role --username jdoe --role superadmin
@@ -207,8 +214,12 @@ uv run oacs revoke-role --username jdoe --role superadmin
 - **Every route on `protected` needs a permission**: `dependencies=[require_permission(...)]` on
   the route or its router. A test fails if one is missing.
 - A new permission also needs a migration that adds it to `permissions` and to `superadmin`.
-- Not yet: the other default roles, and the API and screens to manage users and roles. When they
-  are built, only a superadmin may grant or remove `superadmin`.
+- **Managing roles:** `GET/POST /api/v1/roles`, `GET/PATCH/DELETE /api/v1/roles/{code}` and
+  `GET /api/v1/permissions`, with `roles.manage`. Nobody can create or change a role that has a
+  permission they lack themselves. Default roles can be changed but not deleted, and a role
+  someone holds cannot be deleted.
+- Not yet: the API and screens to manage users. Operators cannot see the activity log until it can show them
+  only their own entries.
 
 ## Alarms and media
 

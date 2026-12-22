@@ -468,7 +468,7 @@ export function AppShell() {
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
           <Route path="/performance" element={<ModelPerformancePage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          {me.permissions.includes("ml.view") && <Route path="/admin" element={<AdminPage />} />}
           <Route path="*" element={<Navigate to={menu[0].path} replace />} />
         </Routes>
       </ProLayout>

@@ -12,12 +12,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchStats, type Stats } from "../api";
 import { UploadDemoMediaModal } from "../components/UploadDemoMediaModal";
+import { useCan } from "../permissions";
 import { StatCard } from "../components/StatCard";
 
 export function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const canImport = useCan("data.import");
   const navigate = useNavigate();
 
   const loadStats = () => {
@@ -49,7 +51,7 @@ export function Dashboard() {
       header={{
         title: "Dashboard",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Dashboard" }] },
-        extra: [
+        extra: canImport && [
           <Button
             key="upload"
             type="primary"
@@ -137,9 +139,11 @@ export function Dashboard() {
                 <Button type="primary" onClick={() => navigate("/alarm-queue")}>
                   Open alarm queue
                 </Button>
-                <Button icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
-                  Upload demo media
-                </Button>
+                {canImport && (
+                  <Button icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
+                    Upload demo media
+                  </Button>
+                )}
               </Space>
             </Space>
           </Card>

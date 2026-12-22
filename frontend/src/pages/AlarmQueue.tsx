@@ -51,6 +51,7 @@ import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 import { FilterBar, type FilterField } from "./alarmQueue/FilterBar";
 import { EmptyState } from "./alarmQueue/EmptyState";
 import { useThemeMode } from "../main";
+import { useCan } from "../permissions";
 import "./alarmQueue.css";
 
 const PAGE_SIZES = [10, 20, 50, 100];
@@ -166,6 +167,7 @@ export function AlarmQueue() {
   // Ignores answers to a request that a newer one has replaced.
   const requestSeq = useRef(0);
 
+  const canRunAi = useCan("ml.run");
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [bulkRunning, setBulkRunning] = useState<"equipment" | "spark" | null>(null);
   const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null);
@@ -735,7 +737,8 @@ export function AlarmQueue() {
             className="aq-table"
             sticky
             rowKey={(r) => r.alarm.id}
-            rowSelection={{
+            // Running AI is the only thing to do with a selection.
+            rowSelection={!canRunAi ? undefined : {
               selectedRowKeys,
               preserveSelectedRowKeys: true,
               onChange: setSelectedRowKeys,

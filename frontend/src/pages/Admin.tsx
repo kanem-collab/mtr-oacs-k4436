@@ -75,6 +75,7 @@ import {
   type RetrainStatus,
 } from "../api";
 import { sparkTierColor } from "../constants";
+import { ReadOnly } from "../components/ReadOnly";
 import { useCan } from "../permissions";
 
 const EXPORTS = [
@@ -211,6 +212,16 @@ function stagingStatusTag(status: string) {
 export function AdminPage() {
   const { message } = App.useApp();
   const canRescan = useCan("demo.maintain");
+  const canImport = useCan("data.import");
+  const canExport = useCan("data.export");
+  const canTrain = useCan("ml.train");
+  const canSeeActivity = useCan("activity.view");
+  const shownTabs = {
+    import: canImport,
+    exports: canExport,
+    retrain: true,
+    activity: canSeeActivity,
+  } as Record<string, boolean>;
   const [stats, setStats] = useState<{ total_events?: number } | null>(null);
   const [issues, setIssues] = useState<Record<string, string>[]>([]);
   const [activity, setActivity] = useState<
@@ -237,7 +248,9 @@ export function AdminPage() {
   const [activityPageSize, setActivityPageSize] = useState(10);
   const retrainPollRef = useRef<number | null>(null);
 
-  const loadActivity = () => fetchActivity().then((r) => setActivity(r.entries));
+  const loadActivity = () => {
+    if (canSeeActivity) void fetchActivity().then((r) => setActivity(r.entries));
+  };
 
   const loadStaging = useCallback(async (batchId: string) => {
     try {
@@ -990,6 +1003,7 @@ export function AdminPage() {
             key: "retrain",
             label: "Retrain",
             children: (
+              <ReadOnly allowed={canTrain}>
               <Row gutter={[20, 20]}>
                 <Col xs={24} xl={14}>
                   <Card
@@ -1379,7 +1393,7 @@ export function AdminPage() {
                                   {g.items.map((it) => (
                                     <Tag
                                       key={it.event_id}
-                                      closable
+                                      closable={canTrain}
                                       onClose={(e) => {
                                         e.preventDefault();
                                         void holdingAction(() => discardHoldingItem(it.event_id), () => "Removed from holding");
@@ -1398,6 +1412,7 @@ export function AdminPage() {
                   </Space>
                 </Col>
               </Row>
+              </ReadOnly>
             ),
           },
           {
@@ -1534,7 +1549,7 @@ export function AdminPage() {
           </Card>
             ),
           },
-        ]}
+        ].filter((tab) => shownTabs[tab.key])}
       />
     </PageContainer>
   );

@@ -13,15 +13,16 @@ class Permission(StrEnum):
     ALARMS_REVIEW = "alarms.review"
     ALARMS_DELETE = "alarms.delete"
     DASHBOARD_VIEW = "dashboard.view"
+    # Names people, so not every role that sees the dashboards has it.
+    ACTIVITY_VIEW = "activity.view"
     DATA_EXPORT = "data.export"
     DATA_IMPORT = "data.import"
     ML_VIEW = "ml.view"
     ML_RUN = "ml.run"
     ML_TRAIN = "ml.train"
-    # For the user, role and audit log screens; no route uses these yet.
-    USERS_MANAGE = "users.manage"
     ROLES_MANAGE = "roles.manage"
-    AUDIT_VIEW = "audit.view"
+    USERS_MANAGE = "users.manage"
+    AUDIT_VIEW = "audit.view"  # no route uses it yet
     # Rebuild or wipe the demo data.
     DEMO_MAINTAIN = "demo.maintain"
 

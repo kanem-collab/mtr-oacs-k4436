@@ -19,6 +19,7 @@ import {
   Typography,
 } from "antd";
 import type { EventView } from "../../api";
+import { ReadOnly } from "../../components/ReadOnly";
 import { modelArcText } from "../../constants";
 import { LabelStudioProjectSelect } from "../../components/LabelStudioProjectSelect";
 import type { useLabelStudioProjects } from "../../hooks/useLabelStudioProjects";
@@ -54,6 +55,8 @@ export interface VerificationInspectorColumnProps {
   commentText: string;
   setCommentText: (t: string) => void;
   handleComment: () => Promise<void>;
+  /** Without it, verdicts, saved labels and comments are read-only. */
+  canReview: boolean;
 }
 
 export function VerificationInspectorColumn(props: VerificationInspectorColumnProps) {
@@ -81,6 +84,7 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
     commentText,
     setCommentText,
     handleComment,
+    canReview,
   } = props;
 
   return (
@@ -206,12 +210,14 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
                     <Tag>⟳ pending sync</Tag>
                   </div>
                 ) : null}
+                <ReadOnly allowed={canReview}>
                 <Space>
                   <Button onClick={() => restageSaved(selected)}>Edit (re-stage)</Button>
                   <Button danger icon={<CloseOutlined />} onClick={() => deleteSaved(selected)}>
                     Delete
                   </Button>
                 </Space>
+                </ReadOnly>
               </>
             ) : (
               <>
@@ -299,6 +305,7 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
               </Typography.Text>
             )}
           </Card>
+          <ReadOnly allowed={canReview}>
           <Card size="small" style={{ marginBottom: 12 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <Typography.Text strong style={{ fontSize: 13, flexShrink: 0 }}>
@@ -385,6 +392,7 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
               </div>
             </div>
           </Card>
+          </ReadOnly>
         </>
       )}
       <Card size="small" title="Comments" style={{ marginBottom: 12 }}>
@@ -400,6 +408,7 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
             </List.Item>
           )}
         />
+        <ReadOnly allowed={canReview}>
         <Space.Compact style={{ width: "100%", marginTop: 8 }}>
           <Input
             size="small"
@@ -412,6 +421,7 @@ export function VerificationInspectorColumn(props: VerificationInspectorColumnPr
             Add
           </Button>
         </Space.Compact>
+        </ReadOnly>
       </Card>
     </Col>
   );

@@ -68,19 +68,20 @@ require_auth = Depends(get_auth)
 
 
 class PermissionCheck:
-    """A dependency that rejects users without ``permission`` (403)."""
+    """A dependency that rejects users with none of ``permissions`` (403)."""
 
-    def __init__(self, permission: Permission) -> None:
-        self.permission = permission
+    def __init__(self, *permissions: Permission) -> None:
+        self.permissions = permissions
 
     async def __call__(self, auth: CurrentAuth) -> None:
-        auth.require(self.permission)
+        auth.require(*self.permissions)
 
 
-def require_permission(permission: Permission) -> DependsParam:
+def require_permission(*permissions: Permission) -> DependsParam:
     """Guard a route or a router: ``dependencies=[require_permission(Permission.ML_RUN)]``.
+    With several permissions, any one of them is enough.
 
     Every route on ``protected`` needs one; ``tests/test_permissions.py`` fails without it.
     """
-    check: DependsParam = Depends(PermissionCheck(permission))
+    check: DependsParam = Depends(PermissionCheck(*permissions))
     return check

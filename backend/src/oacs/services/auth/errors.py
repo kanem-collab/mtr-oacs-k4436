@@ -22,8 +22,10 @@ class PermissionDeniedError(AppError):
     status_code = HTTPStatus.FORBIDDEN
     code = "permission_denied"
 
-    def __init__(self) -> None:
-        super().__init__("Your role does not allow this. Contact an administrator.")
+    def __init__(
+        self, message: str = "Your role does not allow this. Contact an administrator."
+    ) -> None:
+        super().__init__(message)
 
 
 class InvalidCredentialsError(AppError):
