@@ -29,21 +29,21 @@ export function AlarmDetails({
   alarm,
   event,
   sparkModel,
-  viewOnly,
+  fromDb,
 }: {
   /** Null for a demo event that has no OPMS record at hand. */
   alarm: AlarmSummary | null | undefined;
   event: EventView;
   sparkModel: string | null | undefined;
-  /** An alarm that AI and labels do not work on yet, so it has no review to show. */
-  viewOnly: boolean;
+  /** An alarm from the database: the AI has not run on it, and its review has its own tab. */
+  fromDb: boolean;
 }) {
   const context = event.context_label && event.context_label !== "—" ? contextSectionTitle(event.context_label) : null;
   return (
     <div className="vf-details">
       {alarm && <OpmsRecord alarm={alarm} context={context} />}
       {/* Without any file, the page says so in place of the player. */}
-      {(!viewOnly || event.left_mp4 || event.left_jpg || event.right_mp4 || event.right_jpg) && (
+      {(!fromDb || event.left_mp4 || event.left_jpg || event.right_mp4 || event.right_jpg) && (
         <Group title="Footage">
           <Footage event={event} />
         </Group>
@@ -60,8 +60,7 @@ export function AlarmDetails({
           <Row label="Context">{context}</Row>
         </Group>
       )}
-      {viewOnly && <p className="vf-details-note">Reviewing OPMS alarms is not available yet.</p>}
-      {!viewOnly && (
+      {!fromDb && (
         <Group title="Review">
           <Row label="Spark model" empty="Not run">
             {sparkModel}

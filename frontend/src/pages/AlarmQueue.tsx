@@ -40,7 +40,7 @@ import {
   type AlarmSummary,
   type EventView,
 } from "../api";
-import { formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
+import { ALARM_STATUS, formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import {
   clampEquipmentConfThreshold,
   getSavedEquipmentConfThreshold,
@@ -75,14 +75,6 @@ interface QueueRow {
 type Filters = Omit<AlarmQuery, "from" | "to" | "limit" | "cursor">;
 type ListFilter = "line" | "train" | "fault_type" | "fault_section" | "track" | "grade" | "status" | "context_label";
 
-/** Each verification status: its name and colour. */
-const STATUS_STYLES: Record<string, { text: string; color: string }> = {
-  unverified: { text: "Unverified", color: "#722ed1" },
-  in_review: { text: "In review", color: "#1677ff" },
-  verified: { text: "Verified", color: "#52c41a" },
-  follow_up: { text: "Follow-up", color: "#fa8c16" },
-  closed: { text: "Closed", color: "#8c8c8c" },
-};
 
 /** The AI tier's antd colour name as a hex colour. */
 const TIER_HEX: Record<string, string> = { red: "#f5222d", orange: "#fa8c16", gold: "#fadb14" };
@@ -90,7 +82,7 @@ const TIER_HEX: Record<string, string> = { red: "#f5222d", orange: "#fa8c16", go
 /** OPMS fault grades, 1 the worst. */
 const GRADE_HEX: Record<string, string> = { "1": "#f5222d", "2": "#fa8c16", "3": "#fadb14" };
 
-const statusLabel = (s: string) => STATUS_STYLES[s]?.text ?? s;
+const statusLabel = (s: string) => ALARM_STATUS[s]?.text ?? s;
 const options = (values: string[], label: (v: string) => string = (v) => v) =>
   values.map((v) => ({ value: v, label: label(v) }));
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -558,7 +550,7 @@ export function AlarmQueue() {
       key: "status",
       width: 120,
       render: (_, r) => {
-        const st = STATUS_STYLES[r.alarm.verification_status];
+        const st = ALARM_STATUS[r.alarm.verification_status];
         return <Pill color={st?.color ?? "#8c8c8c"}>{statusLabel(r.alarm.verification_status)}</Pill>;
       },
     },
@@ -622,7 +614,7 @@ export function AlarmQueue() {
       ...listField(
         "status",
         "Status",
-        (filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES)).map((s) => ({ value: s, label: statusLabel(s) })),
+        (filterOptions?.verification_statuses ?? Object.keys(ALARM_STATUS)).map((s) => ({ value: s, label: statusLabel(s) })),
       ),
       // One status is what the tabs show; several match no tab.
       shownElsewhere: filters.status?.length === 1,
@@ -642,7 +634,7 @@ export function AlarmQueue() {
 
   // The tabs and the Status filter share one setting; several statuses picked in the filter match no tab.
   const statusTab = !filters.status?.length ? "all" : filters.status.length === 1 ? filters.status[0] : null;
-  const statusTabs = ["all", ...(filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES))];
+  const statusTabs = ["all", ...(filterOptions?.verification_statuses ?? Object.keys(ALARM_STATUS))];
 
   const settingsPanel = (
     <Space direction="vertical" size={16} style={{ width: 300 }}>
@@ -745,7 +737,7 @@ export function AlarmQueue() {
                 role="tab"
                 aria-selected={statusTab === s}
                 className={`aq-tab${statusTab === s ? " aq-tab-on" : ""}`}
-                style={{ "--aq-c": STATUS_STYLES[s]?.color ?? token.colorPrimary } as CSSProperties}
+                style={{ "--aq-c": ALARM_STATUS[s]?.color ?? token.colorPrimary } as CSSProperties}
                 onClick={() => setFilter("status", s === "all" ? undefined : [s])}
               >
                 {s === "all" ? "All alarms" : statusLabel(s)}

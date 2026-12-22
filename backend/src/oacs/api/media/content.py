@@ -27,7 +27,10 @@ CACHE_CONTROL = "private, max-age=300"
 async def content_access(
     media_id: uuid.UUID, request: Request, settings: AppSettings, client: Client
 ) -> None:
-    await check_media_access(request, settings, client, media_subject(media_id))
+    # Label Studio, on another origin, downloads the clips it is sent with a script.
+    request.state.signed_link = await check_media_access(
+        request, settings, client, media_subject(media_id)
+    )
 
 
 @router.get(
@@ -43,6 +46,7 @@ async def content_access(
 )
 async def media_content(
     media_id: uuid.UUID,
+    request: Request,
     db: DbSession,
     storage: MediaStorage,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
@@ -57,6 +61,11 @@ async def media_content(
         raise
 
     headers = {"Accept-Ranges": "bytes", "Cache-Control": CACHE_CONTROL}
+    if getattr(request.state, "signed_link", False):
+        # The link is what grants access, so any page holding it may read the file, as with S3's
+        # presigned links. Never with a session: those answers stay for this app's origins.
+        headers["Access-Control-Allow-Origin"] = "*"
+        headers["Access-Control-Expose-Headers"] = "Accept-Ranges, Content-Length, Content-Range"
     try:
         wanted = parse_range(range_header, size)
     except RangeNotSatisfiableError:

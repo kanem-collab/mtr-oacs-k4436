@@ -1,7 +1,7 @@
 import { theme } from "antd";
 import dayjs from "dayjs";
 import type { AlarmSummary, EventView } from "../../api";
-import { contextSectionTitle } from "../../constants";
+import { ALARM_STATUS, contextSectionTitle } from "../../constants";
 import { Pill } from "./VerificationSection";
 
 /** The page's title: the alarm and its status, then where and when it happened. The rest is in the details. */
@@ -9,6 +9,7 @@ export function AlarmHeading({
   event,
   alarm,
   verified,
+  status,
   neutral,
   ai,
 }: {
@@ -16,6 +17,8 @@ export function AlarmHeading({
   /** Null for a demo event that has no OPMS record at hand. */
   alarm: AlarmSummary | null | undefined;
   verified: boolean;
+  /** The status of an alarm from the database; null for a demo event, which has `verified`. */
+  status: string | null;
   /** A hex grey: a pill tints its colour. */
   neutral: string;
   /** The AI's result; null for an alarm the AI does not work on yet. */
@@ -34,9 +37,15 @@ export function AlarmHeading({
     <div style={{ minWidth: 0 }}>
       <div className="vf-title-row">
         <h1 className="vf-title">Alarm {event.event_id}</h1>
-        <Pill color={verified ? token.colorSuccess : neutral} dot>
-          {verified ? "Verified" : "Not Verified"}
-        </Pill>
+        {status ? (
+          <Pill color={ALARM_STATUS[status]?.color ?? neutral} dot>
+            {ALARM_STATUS[status]?.text ?? status}
+          </Pill>
+        ) : (
+          <Pill color={verified ? token.colorSuccess : neutral} dot>
+            {verified ? "Verified" : "Not Verified"}
+          </Pill>
+        )}
         {ai && <Pill color={ai.color}>AI: {ai.label}</Pill>}
       </div>
       <ul className="vf-meta">

@@ -215,6 +215,7 @@ export function useVerificationPage() {
           const primaryUi: Side = primary === "right" ? "R" : "L";
           setDetections(mapEventToDetections(ev, { left: 0, right: 0 }));
           setStaged([]);
+          setSelection(null);
           setSelectedId(null);
           const leftOk =
             !!playbackMp4ForSide(ev, "L") ||
@@ -835,6 +836,8 @@ export function useVerificationPage() {
     setCommentText,
     ganttDurMs,
     timelineDurationMs,
+    videoMsFromTimeline,
+    timelineMsFromVideo,
     isSidePlayable,
     visibleSides,
     anyPlaying,

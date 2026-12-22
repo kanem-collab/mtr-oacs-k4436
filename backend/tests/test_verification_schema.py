@@ -23,11 +23,11 @@ async def labelled(conn: AsyncConnection) -> AsyncConnection:
         "INSERT INTO detections (suggestion_id, class_id, camera, confidence, frame_start, "
         "frame_end, start_ms, end_ms, box_x, box_y, box_width, box_height) SELECT s.id, c.id, "
         "'left', 0.5, 0, 0, 0, 0, 0.5, 0.5, 0.1, 0.1 FROM suggestions s, alarm_classes c "
-        "WHERE c.code = 'spark'",
+        "WHERE c.code = 'spark' AND c.class_list_id = (SELECT id FROM class_lists WHERE is_active)",
         "INSERT INTO labels (alarm_id, source, verdict, created_by) "
         "SELECT id, 'review', 'true_alarm', :user FROM alarms WHERE source_alarm_id = 'vt-1'",
         "INSERT INTO label_classes SELECT l.id, c.id FROM labels l, alarm_classes c "
-        "WHERE c.code = 'spark'",
+        "WHERE c.code = 'spark' AND c.class_list_id = (SELECT id FROM class_lists WHERE is_active)",
         "INSERT INTO label_segments (label_id, camera, start_ms, end_ms) "
         "SELECT id, 'left', 0, 10 FROM labels",
         "INSERT INTO label_tags SELECT id, 'night' FROM labels",

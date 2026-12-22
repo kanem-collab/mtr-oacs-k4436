@@ -545,7 +545,7 @@ export function AdminPage() {
   return (
     <PageContainer pageHeaderRender={false}>
       <PageHead
-        title="Data & training"
+        title="Data & Training"
         section="Admin"
         lede="Import and rescan, exports, retraining, and the activity log."
       />

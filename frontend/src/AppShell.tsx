@@ -1,6 +1,5 @@
 import {
   EllipsisOutlined,
-  LayoutOutlined,
   MoonOutlined,
   SunOutlined,
   AppstoreOutlined,
@@ -28,6 +27,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
 import { RolesPage } from "./pages/Roles";
 import { SystemsPage } from "./pages/Systems";
+import { TrainingDataPage } from "./pages/TrainingData";
 import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
@@ -40,6 +40,8 @@ interface MenuPage {
   icon?: ReactNode;
   /** The permission the page needs. */
   needs: string;
+  /** Left out of the menu; its address still opens it. */
+  hidden?: boolean;
   element: ReactNode;
 }
 
@@ -64,10 +66,11 @@ const PAGES: MenuPage[] = [
 
 /** Under Admin in the side menu. */
 const ADMIN_PAGES: MenuPage[] = [
-  { path: "/admin/data", name: "Data & training", needs: "ml.view", element: <AdminPage /> },
+  { path: "/admin/data", name: "Data & Training", needs: "ml.view", element: <AdminPage />, hidden: true },
+  { path: "/admin/training", name: "Training Data", needs: "ml.train", element: <TrainingDataPage /> },
   { path: "/admin/users", name: "Users", needs: "users.manage", element: <UsersPage /> },
   { path: "/admin/roles", name: "Roles", needs: "roles.manage", element: <RolesPage /> },
-  { path: "/admin/systems", name: "Connected systems", needs: "systems.manage", element: <SystemsPage /> },
+  { path: "/admin/systems", name: "Connected Systems", needs: "systems.manage", element: <SystemsPage /> },
 ];
 
 function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
@@ -90,6 +93,26 @@ function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: 
       height={Math.round((width * 33) / 118)}
       style={{ width, height: Math.round((width * 33) / 118), objectFit: "contain", display: "block" }}
     />
+  );
+}
+
+/** A panel with its left side marked: SpatialSense's icon to collapse and expand the sidebar. */
+function PanelLeftIcon({ size }: { size: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 3v18" />
+    </svg>
   );
 }
 
@@ -234,16 +257,16 @@ export function AppShell() {
 
   const allowed = (page: MenuPage) => me.permissions.includes(page.needs);
   const adminPages = ADMIN_PAGES.filter(allowed);
+  const adminMenu = adminPages.filter((page) => !page.hidden);
   const pages = [...PAGES.filter(allowed), ...adminPages];
   const entry = ({ path, name, icon }: MenuPage) => ({ path, name, icon });
   const menu = [
     ...PAGES.filter(allowed).map(entry),
-    ...(adminPages.length
-      ? [{ path: "/admin", name: "Admin", icon: <TeamOutlined />, routes: adminPages.map(entry) }]
+    ...(adminMenu.length
+      ? [{ path: "/admin", name: "Admin", icon: <TeamOutlined />, routes: adminMenu.map(entry) }]
       : []),
   ];
   const name = me.user.display_name;
-  const roleNames = me.roles.map((role) => role.name).join(", ");
   const lineNames = me.lines.map((code) => code.toUpperCase()).join(", ");
 
   if (pages.length === 0) {
@@ -278,24 +301,41 @@ export function AppShell() {
               style={{ color: "rgba(255,255,255,0.65)", flex: "none", width: 24, height: 24, minWidth: 24, padding: 0, fontSize: 14 }}
             />
           );
-          const panelBtn = iconBtn(
-            "panel",
-            collapsed ? "Show sidebar" : "Hide sidebar",
-            <LayoutOutlined />,
-            () => setCollapsed(!collapsed),
+          // As in SpatialSense: one panel icon collapses the sidebar, and expands it again.
+          const panelBtn = (
+            <Tooltip key="panel" title="Collapse sidebar" placement="bottom">
+              <button
+                type="button"
+                className="oacs-collapse"
+                aria-label="Collapse sidebar"
+                onClick={() => setCollapsed(true)}
+              >
+                <PanelLeftIcon size={15} />
+              </button>
+            </Tooltip>
           );
           if (collapsed) {
             return (
-              <Tooltip title="Expand sidebar" placement="right">
-                <div
-                  role="button"
-                  aria-label="Expand sidebar"
-                  onClick={() => setCollapsed(false)}
-                  style={{ display: "flex", justifyContent: "center", width: "100%", cursor: "pointer" }}
-                >
-                  {logo}
-                </div>
-              </Tooltip>
+              <div style={{ display: "flex", justifyContent: "center", width: "100%" }}>
+                {/* The logo gives way to the expand button on hover or keyboard focus. */}
+                <span className="oacs-brand">
+                  <span className="oacs-brand-mark" aria-hidden="true">
+                    {logo}
+                  </span>
+                  <span className="oacs-brand-toggle">
+                    <Tooltip title="Expand sidebar" placement="right">
+                      <button
+                        type="button"
+                        className="oacs-brand-btn"
+                        aria-label="Expand sidebar"
+                        onClick={() => setCollapsed(false)}
+                      >
+                        <PanelLeftIcon size={17} />
+                      </button>
+                    </Tooltip>
+                  </span>
+                </span>
+              </div>
             );
           }
           return (
@@ -439,9 +479,12 @@ export function AppShell() {
                     <Typography.Text ellipsis style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
                       {name}
                     </Typography.Text>
-                    <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
-                      {[roleNames, lineNames].filter(Boolean).join(" · ")}
-                    </Typography.Text>
+                    {/* The lines the user covers; their roles are on the Account page. */}
+                    {lineNames && (
+                      <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
+                        {lineNames}
+                      </Typography.Text>
+                    )}
                   </div>
                   <EllipsisOutlined rotate={90} style={{ color: "rgba(255,255,255,0.6)", fontSize: 18, flex: "none" }} />
                 </div>
@@ -468,8 +511,8 @@ export function AppShell() {
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
-          {/* The old address of Data & training. */}
-          {adminPages.length > 0 && <Route path="/admin" element={<Navigate to={adminPages[0].path} replace />} />}
+          {/* Admin's own address opens its first page in the menu. */}
+          {adminMenu.length > 0 && <Route path="/admin" element={<Navigate to={adminMenu[0].path} replace />} />}
           <Route path="/account" element={<AccountPage onChanged={passwordChanged} />} />
           <Route path="*" element={<Navigate to={pages[0].path} replace />} />
         </Routes>

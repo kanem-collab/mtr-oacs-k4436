@@ -133,8 +133,13 @@ async def test_link_opens_one_file_without_a_session(media_client: AsyncClient) 
     item = (await media_client.get("/api/v1/alarms")).json()["items"][0]
     detail = (await media_client.get(f"/api/v1/alarms/{item['id']}")).json()
     link, other = (m["url"] for m in detail["media"][:2])
+    # With the session, the answer is only for this app's own origins.
+    assert "access-control-allow-origin" not in (await media_client.get(link.split("?")[0])).headers
     media_client.cookies.clear()
-    assert (await media_client.get(link)).status_code == 200
+    opened = await media_client.get(link)
+    assert opened.status_code == 200
+    # The link alone grants access, so another site's page (Label Studio) may read it.
+    assert opened.headers["access-control-allow-origin"] == "*"
     # Not another file, not without its signature, and not a later expiry.
     path, query = link.split("?")
     assert (await media_client.get(f"{other.split('?')[0]}?{query}")).status_code == 401

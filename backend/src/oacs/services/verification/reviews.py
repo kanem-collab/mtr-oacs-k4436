@@ -179,6 +179,26 @@ async def current_label(session: AsyncSession, alarm_id: uuid.UUID) -> Label | N
     return next(iter(await label_history(session, alarm_id, limit=1)), None)
 
 
+async def current_labels(session: AsyncSession) -> list[Label]:
+    """The current label of every alarm that has one, newest alarm label first."""
+    newest = (
+        select(Label.id)
+        .ext(distinct_on(Label.alarm_id))
+        .order_by(Label.alarm_id, Label.id.desc())
+        .scalar_subquery()
+    )
+    query = (
+        select(Label)
+        .where(Label.id.in_(newest))
+        .order_by(Label.id.desc())
+        .options(
+            selectinload(Label.classes).selectinload(LabelClass.alarm_class),
+            selectinload(Label.segments),
+        )
+    )
+    return list(await session.scalars(query))
+
+
 async def box_reviews(
     session: AsyncSession, detection_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, DetectionReview]:

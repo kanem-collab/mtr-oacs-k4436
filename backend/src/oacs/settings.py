@@ -129,6 +129,10 @@ class Settings(BaseSettings):
     # is stored in the labelling task, so it has to last until the task is done.
     label_studio_media_base: str = ""
     label_studio_link_days: int = Field(default=7, ge=1, le=30)
+    # The Training data page sends clips through Label Studio's API: this user's legacy API token,
+    # and the project OACS creates and keeps in step with the class list.
+    label_studio_api_token: SecretStr = SecretStr("")
+    label_studio_training_project: str = "OACS training"
     # The AI workers the demo routes run (defaults: the venvs and weights under the repo root,
     # as the Node demo server used). The spark detector shares the OHL detector's Python unless
     # set.

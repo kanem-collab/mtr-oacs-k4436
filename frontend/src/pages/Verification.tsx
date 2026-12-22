@@ -10,9 +10,9 @@ import {
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
+import { App, Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
 import { PageCrumbs } from "../components/PageCrumbs";
-import type { EventView } from "../api";
+import type { ArcTime, EventView } from "../api";
 import { AddAlarmFilesModal, missingFileCount } from "../components/AddAlarmFilesModal";
 import { useCan } from "../me";
 import { formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
@@ -28,6 +28,8 @@ import { CLASSES } from "./verification/mapEventToDetections";
 import { fmtTimelineMs } from "./verification/fmt";
 import { AlarmDetails } from "./verification/AlarmDetails";
 import { AlarmHeading } from "./verification/AlarmHeading";
+import { AlarmReviewPanel } from "./verification/AlarmReviewPanel";
+import { useAlarmReview } from "./verification/useAlarmReview";
 import { useReviewNav } from "./verification/useReviewNav";
 import "./verification/verification.css";
 
@@ -38,14 +40,29 @@ const TIER_COLORS_DARK: Record<string, string> = { red: "#ff4d4f", orange: "#ff7
 
 export function Verification() {
   const v = useVerificationPage();
-  // AI results, labels and notes are kept by demo event, so other alarms are for viewing only.
-  const viewOnly = Boolean(v.dbAlarm);
-  const canReview = useCan("alarms.review") && !viewOnly;
-  const canRunAi = useCan("ml.run") && !viewOnly;
+  // AI results and labels of single detections are kept by demo event. An alarm from the database
+  // has a review of its own: a verdict on the whole alarm.
+  const fromDb = Boolean(v.dbAlarm);
+  const mayReview = useCan("alarms.review");
+  const canReview = mayReview && !fromDb;
+  const canRunAi = useCan("ml.run") && !fromDb;
+  const form = useAlarmReview(v.dbAlarm);
+  const { modal } = App.useApp();
   const canImport = useCan("data.import");
   const [adding, setAdding] = useState(false);
   const { token } = theme.useToken();
-  const nav = useReviewNav(v.event?.event_id, v.guardStaged, v.tryNext);
+  /** Runs `go` (leaving this alarm), first asking to discard what is not saved. */
+  const leave = (go: () => void) => {
+    if (!form.dirtyRef.current) return v.guardStaged(go);
+    modal.confirm({
+      title: "Discard your review?",
+      content: "What you entered for this alarm is not saved.",
+      okText: "Discard & continue",
+      cancelText: "Cancel",
+      onOk: go,
+    });
+  };
+  const nav = useReviewNav(v.event?.event_id, leave, v.tryNext);
   const alarm = v.dbAlarm ?? nav.alarm;
   const missingFiles = v.dbAlarm ? missingFileCount(v.dbAlarm) : 0;
   // An OPMS alarm whose files are not here has nothing to play.
@@ -107,14 +124,61 @@ export function Verification() {
   const total = v.aiDets.length;
 
   const selection = v.selection;
+  // Arcs are saved in the clip's own time, which can start before the timeline does.
+  const sideOf = (s: ArcTime) => (s.camera === "left" ? "L" : "R");
+  const timeOf = (s: ArcTime, ms: number) => v.timelineMsFromVideo(sideOf(s), ms);
+  const selected: ArcTime | null =
+    selection && selection.end - selection.start >= 1
+      ? {
+          camera: selection.side === "L" ? "left" : "right",
+          start_ms: Math.round(v.videoMsFromTimeline(selection.side, selection.start)),
+          end_ms: Math.round(v.videoMsFromTimeline(selection.side, selection.end)),
+        }
+      : null;
+  const addSelection = () => {
+    if (!selected) return;
+    const same = (s: ArcTime) =>
+      s.camera === selected.camera && s.start_ms === selected.start_ms && s.end_ms === selected.end_ms;
+    if (!form.draft.segments.some(same)) form.change({ segments: [...form.draft.segments, selected] });
+    v.setSelection(null);
+  };
+  const saveAndNext = async () => {
+    if (await form.save()) await nav.goNext();
+  };
   const details = (
     <div className="vf-tab-body">
-      <AlarmDetails alarm={alarm} event={event} sparkModel={v.sparkResult?.model_version} viewOnly={viewOnly} />
+      <AlarmDetails alarm={alarm} event={event} sparkModel={v.sparkResult?.model_version} fromDb={fromDb} />
     </div>
   );
-  // An alarm that cannot be reviewed yet has only its details to show, so it gets no tabs.
-  const sidePanel = viewOnly ? (
+  // Without footage there is nothing to judge, only the details to show.
+  const sidePanel = noFootage ? (
     details
+  ) : v.dbAlarm ? (
+    <Tabs
+      className="vf-tabs"
+      activeKey={tab === "details" ? "details" : "review"}
+      onChange={setTab}
+      items={[
+        {
+          key: "review",
+          label: "Review",
+          children: (
+            <div className="vf-tab-body">
+              <AlarmReviewPanel
+                form={form}
+                canReview={mayReview}
+                selection={selected}
+                addSelection={addSelection}
+                timeOf={timeOf}
+                seek={(s) => v.seekSide(sideOf(s), timeOf(s, s.start_ms))}
+                saveAndNext={nav.inList && nav.hasNext ? () => void saveAndNext() : null}
+              />
+            </div>
+          ),
+        },
+        { key: "details", label: "Details", children: details },
+      ]}
+    />
   ) : (
     <Tabs
       className="vf-tabs"
@@ -225,7 +289,7 @@ export function Verification() {
       <div className="vf-page" style={vars}>
         <PageCrumbs
           trail={[QUEUE_CRUMB]}
-          leave={(to) => v.guardStaged(() => v.navigate(to))}
+          leave={(to) => leave(() => v.navigate(to))}
         />
         {/* Header: the alarm, its status, one line on what it is, and the page's actions. */}
         <div className="vf-head">
@@ -233,8 +297,9 @@ export function Verification() {
             event={event}
             alarm={alarm}
             verified={v.eventVerified}
+            status={v.dbAlarm ? (form.review?.verification_status ?? v.dbAlarm.verification_status) : null}
             neutral={neutral}
-            ai={viewOnly ? null : { label: aiLabel, color: aiColor }}
+            ai={fromDb ? null : { label: aiLabel, color: aiColor }}
           />
           <div className="vf-actions">
             {canRunAi && (
@@ -263,7 +328,7 @@ export function Verification() {
                   </span>
                 </>
               )}
-              {(nav.inList || !viewOnly) && (
+              {(nav.inList || !fromDb) && (
                 <Tooltip title={nav.inList ? (nav.hasNext ? "Next alarm in the queue" : "This is the last alarm") : "Next unverified alarm"}>
                   <Button
                     type="primary"
@@ -353,7 +418,7 @@ export function Verification() {
                   </Tooltip>
                 </>
               }
-              extra={viewOnly ? undefined : (
+              extra={fromDb ? undefined : (
                 <div className="vf-add">
                   {selection && (
                     <span className="vf-section-hint" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -393,9 +458,10 @@ export function Verification() {
                 seekSide={v.seekSide}
                 playSide={v.playSide}
                 setSelection={v.setSelection}
+                marks={form.review?.alarm_id === v.dbAlarm?.id ? form.draft.segments.map((s) => ({ side: sideOf(s), start: timeOf(s, s.start_ms), end: timeOf(s, s.end_ms) })) : []}
               />
               <VerificationDetectionsGantt
-                showEmpty={!viewOnly}
+                showEmpty={!fromDb}
                 ganttDurMs={v.ganttDurMs}
                 visibleSides={v.visibleSides}
                 all={v.all}
