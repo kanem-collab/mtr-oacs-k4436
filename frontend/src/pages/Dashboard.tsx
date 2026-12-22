@@ -7,7 +7,6 @@ import {
   DatabaseOutlined,
   FileImageOutlined,
   RightOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
@@ -32,8 +31,6 @@ import {
   type AlarmQuery,
   type AlarmSummary,
 } from "../api";
-import { UploadDemoMediaModal } from "../components/UploadDemoMediaModal";
-import { useCan } from "../me";
 import { StatCard } from "../components/StatCard";
 
 const GRADES = [
@@ -103,8 +100,6 @@ export function Dashboard() {
   const [data, setData] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const canImport = useCan("data.import");
   const navigate = useNavigate();
 
   const load = useCallback(() => {
@@ -132,16 +127,6 @@ export function Dashboard() {
       header={{
         title: "Dashboard",
         breadcrumb: { items: [{ title: "OACS" }, { title: "Dashboard" }] },
-        extra: canImport && [
-          <Button
-            key="upload"
-            type="primary"
-            icon={<UploadOutlined />}
-            onClick={() => setUploadOpen(true)}
-          >
-            Upload demo media
-          </Button>,
-        ],
       }}
       content="A snapshot of the alarms collected from OPMS and how many have been reviewed."
     >
@@ -338,15 +323,6 @@ export function Dashboard() {
           </Card>
         </Col>
       </Row>
-
-      <UploadDemoMediaModal
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        onImported={(eventIds) => {
-          load();
-          if (eventIds[0]) navigate(`/verify/${eventIds[0]}`);
-        }}
-      />
     </PageContainer>
   );
 }
