@@ -172,6 +172,7 @@ The browser never sees the token, and nothing goes in `localStorage`.
 | -------- | - |
 | `POST /api/v1/auth/login` | `{"username", "password"}`. Sets the cookie; returns the user and when the session ends. 401 wrong credentials, 423 locked, 403 disabled. |
 | `POST /api/v1/auth/logout` | Ends the session and clears the cookie. |
+| `PUT /api/v1/auth/password` | `{"current_password", "new_password"}`. Changes your own password. Wrong guesses count towards the lockout. |
 | `GET /api/v1/auth/me` | The user and `session.ends_at`. Call it once on load and count down locally: every authenticated call counts as activity. |
 
 - A session ends after 30 minutes idle or 60 minutes in total (`OACS_SESSION_*`), and on
@@ -183,7 +184,10 @@ The browser never sees the token, and nothing goes in `localStorage`.
 - Every sign-in, failure, lockout, sign-out and expiry is written to `auth_events`.
 - A nightly job (`auth.purge_expired`, 03:15 Hong Kong time, run by beat) deletes sessions
   that ended over 30 days ago (`OACS_SESSION_RETENTION_DAYS`) and sign-in log rows past 180 days.
-- Not yet: password change, rate limiting per user.
+- Someone with a temporary password (`must_change_password`: set by an administrator, or by
+  `create-user --must-change-password`) gets 403 `password_change_required` from everything but
+  `/auth/me`, `/auth/password` and `/auth/logout` until they change it.
+- Not yet: rate limiting per user.
 
 ### Roles and permissions
 

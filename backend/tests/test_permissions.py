@@ -22,8 +22,8 @@ from oacs.services.auth.sessions import AuthContext
 from oacs.services.auth.users import create_user
 
 PASSWORD = "correct horse battery"
-# Any signed-in user may see their own account and sign out.
-NO_PERMISSION_NEEDED = {"/auth/me", "/auth/logout"}
+# Any signed-in user may see their own account, sign out and change their password.
+NO_PERMISSION_NEEDED = {"/auth/me", "/auth/logout", "/auth/password"}
 
 
 def _checks(dependant: Dependant) -> Iterator[PermissionCheck]:
@@ -61,7 +61,9 @@ async def test_denied_without_the_permission(
     app: FastAPI, client: AsyncClient, method: str, path: str, needed: Permission
 ) -> None:
     context = AuthContext(
-        user=MagicMock(), session=MagicMock(), permissions=frozenset(Permission) - {needed}
+        user=MagicMock(must_change_password=False),
+        session=MagicMock(),
+        permissions=frozenset(Permission) - {needed},
     )
     app.dependency_overrides[get_auth] = lambda: context
     response = await client.request(method, f"/api/v1{path}")
@@ -130,6 +132,8 @@ async def test_grant_and_revoke(db_session: AsyncSession) -> None:
 
 @pytest.mark.db
 async def test_last_active_superadmin_keeps_the_role(db_session: AsyncSession) -> None:
+    # Tests that go through the API commit superadmins of their own.
+    await db_session.execute(text("DELETE FROM user_roles WHERE role_code = 'superadmin'"))
     first, second = await _user(db_session, "first"), await _user(db_session, "second")
     await grant_role(db_session, first, "superadmin")
     await grant_role(db_session, second, "superadmin")

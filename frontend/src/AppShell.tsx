@@ -5,6 +5,7 @@ import {
   SunOutlined,
   AppstoreOutlined,
   LineChartOutlined,
+  LockOutlined,
   LogoutOutlined,
   SettingOutlined,
   AlertOutlined,
@@ -18,6 +19,7 @@ import { useReviewer, useThemeMode } from "./main";
 import { MeContext } from "./me";
 import { fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
+import { ChangePasswordModal, ChangePasswordPage } from "./components/ChangePassword";
 import { AdminPage } from "./pages/Admin";
 import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
@@ -126,6 +128,7 @@ function UserMenu({
   sessionRemaining,
   dark,
   onProfile,
+  onChangePassword,
   onToggleTheme,
   onSignOut,
 }: {
@@ -133,6 +136,7 @@ function UserMenu({
   sessionRemaining: number | null;
   dark: boolean;
   onProfile: () => void;
+  onChangePassword: () => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
 }) {
@@ -174,6 +178,7 @@ function UserMenu({
       </div>
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
       {row(<UserOutlined />, "Profile settings", onProfile)}
+      {row(<LockOutlined />, "Change password", onChangePassword)}
       {row(dark ? <SunOutlined /> : <MoonOutlined />, dark ? "Light mode" : "Dark mode", onToggleTheme)}
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "6px 4px" }} />
       {row(<LogoutOutlined />, "Sign out", onSignOut)}
@@ -192,6 +197,7 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     fetchMe()
@@ -245,6 +251,16 @@ export function AppShell() {
     }
     setMe(null);
   };
+
+  const passwordChanged = (updated: Me) => {
+    setMe(updated);
+    setPasswordOpen(false);
+    message.success("Password changed");
+  };
+
+  if (me.user.must_change_password) {
+    return <ChangePasswordPage onChanged={passwordChanged} onSignOut={() => void signOut()} />;
+  }
 
   const menu = MENU.filter((item) => me.permissions.includes(item.needs));
   const roleNames = me.roles.map((role) => role.name).join(", ");
@@ -370,6 +386,10 @@ export function AppShell() {
                     sessionRemaining={remaining}
                     dark={dark}
                     onProfile={() => setProfileOpen(true)}
+                    onChangePassword={() => {
+                      setMenuOpen(false);
+                      setPasswordOpen(true);
+                    }}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -410,6 +430,10 @@ export function AppShell() {
                     sessionRemaining={remaining}
                     dark={dark}
                     onProfile={() => setProfileOpen(true)}
+                    onChangePassword={() => {
+                      setMenuOpen(false);
+                      setPasswordOpen(true);
+                    }}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -474,6 +498,11 @@ export function AppShell() {
         </Routes>
       </ProLayout>
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <ChangePasswordModal
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+        onChanged={passwordChanged}
+      />
       <SessionWarning
         remaining={remaining}
         atMaximum={atMaximum}

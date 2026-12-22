@@ -202,7 +202,11 @@ def demo_settings(root: Path, **values: Any) -> Settings:
 
 def signed_in(app: FastAPI) -> FastAPI:
     """Skip the session check (it needs PostgreSQL), as a user with every permission."""
-    context = AuthContext(user=MagicMock(), session=MagicMock(), permissions=frozenset(Permission))
+    context = AuthContext(
+        user=MagicMock(must_change_password=False),
+        session=MagicMock(),
+        permissions=frozenset(Permission),
+    )
     app.dependency_overrides[get_auth] = lambda: context
     return app
 

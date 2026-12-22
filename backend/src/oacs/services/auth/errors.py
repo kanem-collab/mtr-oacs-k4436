@@ -28,6 +28,26 @@ class PermissionDeniedError(AppError):
         super().__init__(message)
 
 
+class PasswordChangeRequiredError(AppError):
+    """Signed in with a temporary password: nothing else works until it is changed."""
+
+    status_code = HTTPStatus.FORBIDDEN
+    code = "password_change_required"
+
+    def __init__(self) -> None:
+        super().__init__("Change your temporary password to continue")
+
+
+class WrongPasswordError(AppError):
+    """The current password given when changing it is wrong. Not a 401: the session is fine."""
+
+    code = "wrong_password"
+    commit = True  # keep the failed-attempt count and the log entry
+
+    def __init__(self) -> None:
+        super().__init__("Your current password is not correct")
+
+
 class InvalidCredentialsError(AppError):
     """Wrong username or password. One message for both, so usernames cannot be probed."""
 

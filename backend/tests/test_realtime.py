@@ -14,7 +14,11 @@ from oacs.services.auth.sessions import AuthContext
 def _signed_in(monkeypatch: pytest.MonkeyPatch, expires_in: timedelta = timedelta(hours=1)) -> None:
     """Stand in for a valid session cookie, so these tests need no database."""
     session = MagicMock(expires_at=datetime.now(UTC) + expires_in)
-    context = AuthContext(user=MagicMock(), session=session, permissions=frozenset({"alarms.view"}))
+    context = AuthContext(
+        user=MagicMock(must_change_password=False),
+        session=session,
+        permissions=frozenset({"alarms.view"}),
+    )
     monkeypatch.setattr("oacs.api.ws._authenticate", AsyncMock(return_value=context))
 
 

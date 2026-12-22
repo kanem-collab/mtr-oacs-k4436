@@ -38,7 +38,9 @@ def fake_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
         if token != SESSION:
             raise NotAuthenticatedError()
         return AuthContext(
-            user=MagicMock(), session=MagicMock(), permissions=frozenset({"alarms.view"})
+            user=MagicMock(must_change_password=False),
+            session=MagicMock(),
+            permissions=frozenset({"alarms.view"}),
         )
 
     monkeypatch.setattr(media_route, "authenticate_token", authenticate)

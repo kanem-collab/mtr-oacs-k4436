@@ -47,7 +47,7 @@ async def events(websocket: WebSocket) -> None:
     # Permissions are read at the handshake, so a role change reaches an open connection when it
     # reconnects (at the session's maximum age at the latest). Events carry IDs only.
     def can_receive(event_type: str) -> bool:
-        return event_permission(event_type) in context.permissions
+        return context.allows(event_permission(event_type))
 
     manager = websocket.app.state.ws_manager
     await websocket.accept()

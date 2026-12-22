@@ -639,6 +639,12 @@ export interface Me {
 export const login = (username: string, password: string) =>
   jsonFetch<Me>(`${AUTH}/login`, { method: "POST", body: JSON.stringify({ username, password }) });
 
+export const changePassword = (current_password: string, new_password: string) =>
+  jsonFetch<Me>(`${AUTH}/password`, {
+    method: "PUT",
+    body: JSON.stringify({ current_password, new_password }),
+  });
+
 /** The signed-in user, or null when there is no live session. Counts as activity. */
 export async function fetchMe(): Promise<Me | null> {
   try {

@@ -47,7 +47,7 @@ class MeResponse(BaseModel):
                 username=user.username,
                 display_name=user.display_name,
                 email=user.email,
-                must_change_password=user.must_change_password,
+                must_change_password=context.must_change_password,
             ),
             session=SessionOut(
                 ends_at=ends_at(session, settings),

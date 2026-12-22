@@ -21,7 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.models.auth import Session, User
 from oacs.services.auth.client import ClientInfo
-from oacs.services.auth.errors import NotAuthenticatedError, PermissionDeniedError
+from oacs.services.auth.errors import (
+    NotAuthenticatedError,
+    PasswordChangeRequiredError,
+    PermissionDeniedError,
+)
 from oacs.services.auth.events import record_event
 from oacs.services.auth.permissions import Permission
 from oacs.services.auth.roles import load_access
@@ -48,8 +52,19 @@ class AuthContext:
         access = await load_access(db, user.id)
         return cls(user=user, session=session, roles=access.roles, permissions=access.permissions)
 
+    @property
+    def must_change_password(self) -> bool:
+        """Whether the user has to replace a temporary password before doing anything else."""
+        return self.user.must_change_password
+
+    def allows(self, permission: str | None) -> bool:
+        return not self.must_change_password and permission in self.permissions
+
     def require(self, *permissions: Permission) -> None:
-        """Raises PermissionDeniedError (403) unless the user has one of these permissions."""
+        """Raises a 403 error unless the user has one of these permissions, and no temporary
+        password left to change."""
+        if self.must_change_password:
+            raise PasswordChangeRequiredError()
         if self.permissions.isdisjoint(permissions):
             logger.warning("Denied %s to user %s", " or ".join(permissions), self.user.id)
             raise PermissionDeniedError()

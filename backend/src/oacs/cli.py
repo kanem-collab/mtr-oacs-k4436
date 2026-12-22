@@ -141,7 +141,7 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--must-change-password",
         action="store_true",
-        help="make the user choose a new password at first sign-in",
+        help="make the user choose their own password before they can do anything else",
     )
     create.add_argument(
         "--password-stdin", action="store_true", help="read the password from standard input"

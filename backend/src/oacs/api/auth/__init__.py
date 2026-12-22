@@ -8,7 +8,7 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.auth import login, me, roles, users
+from oacs.api.auth import login, me, password, roles, users
 
 PREFIX = "/auth"
 TAGS: list[str | Enum] = ["auth"]
@@ -19,6 +19,7 @@ public_router.include_router(login.public_router)
 router = APIRouter(prefix=PREFIX, tags=TAGS)
 router.include_router(login.router)
 router.include_router(me.router)
+router.include_router(password.router)
 
 # Managing access: outside /auth, because these are records rather than the caller's own session.
 admin_router = APIRouter(tags=TAGS)
