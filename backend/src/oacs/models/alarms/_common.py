@@ -9,7 +9,7 @@ VERIFICATION_STATUSES = ("unverified", "in_review", "verified", "follow_up", "cl
 # One OPMS alarm has up to four files: {faultId}_{left|right}.{jpg|mp4} (NANNAR openAPI v1.5).
 MEDIA_KINDS = ("image", "video")
 CAMERAS = ("left", "right")
-# The openAPI does not yet say how infrared is delivered, so files default to visible light.
+# The openAPI does not say which files are infrared: lines.left_spectrum and right_spectrum do.
 SPECTRUMS = ("visible", "infrared")
 # "browser" is a re-encoded copy for clips that browsers cannot play as delivered.
 VARIANTS = ("original", "browser")

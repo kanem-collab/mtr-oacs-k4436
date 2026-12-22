@@ -181,7 +181,10 @@ class Unpacked:
 
 
 def store_files(
-    archive: Path, records: Collection[AlarmRecord | Alarm], media_root: Path
+    archive: Path,
+    records: Collection[AlarmRecord | Alarm],
+    media_root: Path,
+    line: Line | None = None,
 ) -> Unpacked:
     """Unpack these alarms' files from ``archive`` into the media root.
 
@@ -191,6 +194,10 @@ def store_files(
     alarms = {record.source_alarm_id: record for record in records}
     media: dict[str, dict[str, MediaRecord]] = {}
     quarantined = 0
+    spectrums = {
+        "left": line.left_spectrum if line else "visible",
+        "right": line.right_spectrum if line else "visible",
+    }
     try:
         with zipfile.ZipFile(archive) as zipped:
             for number, info in enumerate(zipped.infolist()):
@@ -227,6 +234,7 @@ def store_files(
                     storage_key=key,
                     content_type=content_type,
                     size_bytes=info.file_size,
+                    spectrum=spectrums[match["camera"].lower()],
                     sha256=_unpack(zipped, info, media_root / key),
                 )
     except (zipfile.BadZipFile, zlib.error, EOFError):
@@ -351,7 +359,7 @@ async def fetch_media(
                     alarm.source_alarm_id,
                     archive,
                 )
-                unpacked = await asyncio.to_thread(store_files, archive, [alarm], media_root)
+                unpacked = await asyncio.to_thread(store_files, archive, [alarm], media_root, line)
         except OpmsError as error:
             result.failed.append(f"files of alarm {alarm.source_alarm_id}: {error.message}")
             continue

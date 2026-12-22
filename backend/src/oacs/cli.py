@@ -7,7 +7,7 @@
     oacs set-lines --username jdoe --lines tml tcl
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
     oacs set-line --code erl [--name "East Rail Line"] [--opms-line erl] [--trains T5]
-                  [--cutoff 01:00]
+                  [--cutoff 01:00] [--right-camera infrared]
     oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--no-media]
                      [--limit 3]
     oacs opms-collect --line tml --day 2026-12-15
@@ -36,6 +36,7 @@ from sqlalchemy.pool import NullPool
 
 from oacs.core.db import create_session_factory, session_scope
 from oacs.core.errors import AppError, NotFoundError
+from oacs.models.alarms._common import SPECTRUMS
 from oacs.models.auth import User
 from oacs.services.alarms.lines import set_line
 from oacs.services.alarms.seed import (
@@ -150,10 +151,13 @@ async def _set_line(args: argparse.Namespace) -> str:
             opms_line_id=args.opms_line,
             trains=args.trains,
             data_cutoff=args.cutoff,
+            left_spectrum=args.left_camera,
+            right_spectrum=args.right_camera,
         )
         return (
             f"{line.code}: {line.name}, OPMS line {line.opms_line_id}, "
-            f"trains {', '.join(trains) or 'none'}, day ends {line.data_cutoff:%H:%M}"
+            f"trains {', '.join(trains) or 'none'}, day ends {line.data_cutoff:%H:%M}, "
+            f"cameras: left {line.left_spectrum}, right {line.right_spectrum}"
         )
 
     return await _in_transaction(work)
@@ -285,6 +289,11 @@ def _parser() -> argparse.ArgumentParser:
     line.add_argument(
         "--cutoff", type=time.fromisoformat, help="when its operating day ends, Hong Kong time"
     )
+
+    for side in ("left", "right"):
+        line.add_argument(
+            f"--{side}-camera", choices=SPECTRUMS, help=f"what its {side} camera records"
+        )
 
     opms = commands.add_parser(
         "opms-ingest", help="save a line's alarms from OPMS, then fetch their video and images"

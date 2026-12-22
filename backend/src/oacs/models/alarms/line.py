@@ -5,7 +5,8 @@ from datetime import time
 from sqlalchemy import CheckConstraint, Text, Time, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from oacs.core.db import Base
+from oacs.core.db import Base, sql_in
+from oacs.models.alarms._common import SPECTRUMS
 
 
 class Line(Base):
@@ -20,6 +21,10 @@ class Line(Base):
     # it applies to alarms collected from then on.
     data_cutoff: Mapped[time] = mapped_column(Time, server_default=text("'01:00'"))
 
+    # What the left and right cameras record. OPMS does not say; NANNAR has to confirm it.
+    left_spectrum: Mapped[str] = mapped_column(Text, server_default=text("'visible'"))
+    right_spectrum: Mapped[str] = mapped_column(Text, server_default=text("'visible'"))
+
     __table_args__ = (
         CheckConstraint(r"code ~ '^[a-z][a-z0-9]{1,15}$'", name="code_format"),
         CheckConstraint(
@@ -27,5 +32,7 @@ class Line(Base):
         ),
         CheckConstraint("char_length(opms_line_id) BETWEEN 1 AND 32", name="opms_line_id_len"),
         CheckConstraint("data_cutoff BETWEEN '01:00' AND '12:00'", name="data_cutoff_range"),
+        CheckConstraint(sql_in("left_spectrum", SPECTRUMS), name="left_spectrum"),
+        CheckConstraint(sql_in("right_spectrum", SPECTRUMS), name="right_spectrum"),
         UniqueConstraint("opms_line_id"),
     )

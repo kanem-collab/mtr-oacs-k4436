@@ -22,7 +22,7 @@ from oacs.core.errors import AppError
 from oacs.models.alarms import Alarm, Line, MediaFile, Train
 from oacs.models.alarms._common import CAMERAS, MEDIA_KINDS, SOURCES
 
-# All four slots must hold an original visible-light file for an alarm to count as complete.
+# An alarm is complete when all four slots hold an original file, visible light or infrared.
 COMPLETE_SLOTS = frozenset((kind, camera) for kind in MEDIA_KINDS for camera in CAMERAS)
 
 
@@ -101,9 +101,7 @@ async def ensure_train(session: AsyncSession, *, line_code: str, opms_train_no: 
 
 
 def is_media_complete(media: tuple[MediaRecord, ...]) -> bool:
-    present = {
-        (m.kind, m.camera) for m in media if m.variant == "original" and m.spectrum == "visible"
-    }
+    present = {(m.kind, m.camera) for m in media if m.variant == "original"}
     return present >= COMPLETE_SLOTS
 
 
