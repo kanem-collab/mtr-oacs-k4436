@@ -10,9 +10,8 @@
 - ``media_files`` records where each clip and image is stored. Its rows are deleted with their
   alarm.
 
-Alarms are not protected from deletion yet, so the demo rows can be removed with
-``DELETE FROM alarms WHERE source = 'demo'``. When labels arrive, they will block deleting an
-alarm that has been labelled.
+Demo rows can be removed with ``DELETE FROM alarms WHERE source = 'demo'``, except those a
+person has labelled: labels are kept for good, and block deleting their alarm.
 
 The trigger lives in the migration, not in the models: SQLAlchemy cannot declare it.
 """

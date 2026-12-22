@@ -11,7 +11,10 @@ from enum import StrEnum
 class Permission(StrEnum):
     ALARMS_VIEW = "alarms.view"
     ALARMS_REVIEW = "alarms.review"
+    # Close the follow-up of a true alarm.
+    ALARMS_CLOSE = "alarms.close"
     ALARMS_DELETE = "alarms.delete"
+    CLASSES_MANAGE = "classes.manage"
     DASHBOARD_VIEW = "dashboard.view"
     # Names people, so not every role that sees the dashboards has it.
     ACTIVITY_VIEW = "activity.view"

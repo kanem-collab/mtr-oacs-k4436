@@ -92,11 +92,12 @@ async def test_seeded_roles_match_the_code(db_session: AsyncSession) -> None:
     viewer = {"alarms.view", "dashboard.view"}
     operator = viewer | {"alarms.review"}
     maintenance = operator | {"activity.view", "data.export", "ml.view"}
+    closes = {"alarms.close"}
     assert held == {
         "superadmin": everything,
         "admin": everything - {"demo.maintain"},
         "ml_engineer": maintenance | {"data.import", "ml.run", "ml.train"},
-        "maintenance_engineer": maintenance,
+        "maintenance_engineer": maintenance | closes,
         "operator": operator,
         "viewer": viewer,
     }

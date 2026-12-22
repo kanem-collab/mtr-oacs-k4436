@@ -340,6 +340,34 @@ uv run oacs opms-collect --line tml --day 2026-12-15   # one operating day, comp
 - **Plain HTTP:** the API has no HTTPS yet. Staging and production refuse to start with it unless
   `OACS_OPMS_ALLOW_HTTP=true` accepts the risk.
 
+
+## Verification
+
+People decide whether an alarm is real; models only suggest. Tables: `class_lists`,
+`alarm_classes` and `class_remaps` (the versioned class list), `suggestions` with
+`suggestion_classes` and `detections` (model results), `labels` with their classes, arc segments
+and tags, `detection_reviews`, and `audit_records` (the activity log).
+
+| Route | What it does |
+| ----- | ------------ |
+| `GET /api/v1/alarms/next-unverified` | The oldest unverified alarm matching the queue's filters, or null. |
+| `GET /api/v1/alarms/{id}/review` | Status, every label (newest first) and the newest run of each model with its boxes and their reviews. |
+| `POST /api/v1/alarms/{id}/review` | Saves a verdict with classes, segments, tags and detection reviews in one transaction. Send `previous_label_id`; 409 `label_changed` if someone labelled it since. |
+| `POST /api/v1/alarms/{id}/detections/{id}/review` | Marks one detection correct or incorrect by itself. |
+| `POST /api/v1/alarms/{id}/status` | Starts or drops a review, sends a true alarm to follow-up, or closes it (`alarms.close`, with a note). |
+| `POST /api/v1/alarms/{id}/suggestions` | Saves a model run. For the ML service, with a connected system's key that has `ml.run`. |
+| `GET /api/v1/classes` | The class list in use. |
+| `POST /api/v1/classes/versions` | Replaces the class list (`classes.manage`). Each old class must be kept, replaced or retired. |
+
+- **Nothing is overwritten.** Triggers refuse to change or delete labels and detection reviews, so
+  a labelled alarm cannot be deleted: `seed-alarms --reset` fails once a demo alarm has a label.
+- **Status:** a true or false verdict makes an alarm `verified`; `uncertain` leaves it
+  `in_review`. A true alarm in follow-up or closed stays there when it is confirmed again.
+- **Thresholds:** each class has its own. Results below it are stored, with `counts: false`.
+- **The first class list** has the 20 classes of `ai/oacs_taxonomy.py`, all for both overhead-line
+  systems and with a threshold of 0.5, until MTR approves the final list.
+- `audit_records` are protected for 180 days; the job that deletes older ones is not built yet.
+
 ## Demo routes (from the old Node demo server)
 
 The web client's demo features (alarm queue events, verification, AI runs, batch staging,

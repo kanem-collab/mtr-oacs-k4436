@@ -200,3 +200,15 @@ async def get_media_file(session: AsyncSession, media_id: uuid.UUID) -> MediaFil
     if media is None:
         raise MediaFileNotFoundError("Media file not found")
     return media
+
+
+async def next_unverified(session: AsyncSession, filters: AlarmFilters) -> Alarm | None:
+    """The oldest unverified alarm that matches the filters, with its files."""
+    query = (
+        apply_filters(select(Alarm), filters)
+        .where(Alarm.verification_status == "unverified")
+        .order_by(Alarm.occurred_at, Alarm.id)
+        .limit(1)
+        .options(selectinload(Alarm.media))
+    )
+    return (await session.execute(query)).scalar_one_or_none()

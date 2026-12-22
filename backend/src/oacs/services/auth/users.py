@@ -6,6 +6,7 @@ repeat the same rules as a second line of defence.
 
 import re
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
@@ -56,6 +57,14 @@ async def get_by_username(session: AsyncSession, username: str) -> User | None:
         select(User).where(func.lower(User.username) == username.strip().lower())
     )
     return result.scalar_one_or_none()
+
+
+async def display_names(
+    session: AsyncSession, user_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """These users' names, also of those who have been deleted."""
+    query = select(User.id, User.display_name).where(User.id.in_(user_ids))
+    return {user_id: name for user_id, name in await session.execute(query)}
 
 
 async def check_email_free(
