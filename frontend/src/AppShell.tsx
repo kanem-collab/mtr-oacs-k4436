@@ -151,11 +151,6 @@ function UserMenu({
         ) : null}
       </div>
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
-      <div style={{ padding: "6px 12px 8px", color: "rgba(255,255,255,0.5)", fontSize: 13, lineHeight: "18px", whiteSpace: "normal", wordBreak: "break-word" }}>
-        <div>Kodifly</div>
-        <div>minicpm-v-4.6-arc-v1</div>
-      </div>
-      <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
       {row(<UserOutlined />, "My account", onAccount)}
       {row(dark ? <SunOutlined /> : <MoonOutlined />, dark ? "Light mode" : "Dark mode", onToggleTheme)}
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "6px 4px" }} />
