@@ -25,7 +25,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table/interface";
 import dayjs, { type Dayjs } from "dayjs";
-import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Key, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageHead } from "../components/ListPage";
 import {
@@ -58,6 +58,8 @@ import { useThemeMode } from "../main";
 import { useCan, useMyLines } from "../me";
 import "./alarmQueue.css";
 
+/** The filters always on show; the rest open from "More filters". */
+const BASIC_FILTERS = ["line", "train", "date"];
 
 /**
  * One row: the alarm from the OACS backend, and the demo server's event for it (its AI and OHL
@@ -73,17 +75,20 @@ interface QueueRow {
 type Filters = Omit<AlarmQuery, "from" | "to" | "limit" | "cursor">;
 type ListFilter = "line" | "train" | "fault_type" | "fault_section" | "track" | "grade" | "status" | "context_label";
 
-/** Each verification status: its name and the colour of its dot. */
-const STATUS_STYLES: Record<string, { text: string; dot: string }> = {
-  unverified: { text: "Unverified", dot: "#bfbfbf" },
-  in_review: { text: "In review", dot: "#1677ff" },
-  verified: { text: "Verified", dot: "#52c41a" },
-  follow_up: { text: "Follow-up", dot: "#fa8c16" },
-  closed: { text: "Closed", dot: "#8c8c8c" },
+/** Each verification status: its name and colour. */
+const STATUS_STYLES: Record<string, { text: string; color: string }> = {
+  unverified: { text: "Unverified", color: "#722ed1" },
+  in_review: { text: "In review", color: "#1677ff" },
+  verified: { text: "Verified", color: "#52c41a" },
+  follow_up: { text: "Follow-up", color: "#fa8c16" },
+  closed: { text: "Closed", color: "#8c8c8c" },
 };
 
-/** The AI tier's antd colour name as a hex colour, for its dot. */
+/** The AI tier's antd colour name as a hex colour. */
 const TIER_HEX: Record<string, string> = { red: "#f5222d", orange: "#fa8c16", gold: "#fadb14" };
+
+/** OPMS fault grades, 1 the worst. */
+const GRADE_HEX: Record<string, string> = { "1": "#f5222d", "2": "#fa8c16", "3": "#fadb14" };
 
 const statusLabel = (s: string) => STATUS_STYLES[s]?.text ?? s;
 const options = (values: string[], label: (v: string) => string = (v) => v) =>
@@ -127,11 +132,10 @@ function Thumb({ url }: { url: string | null }) {
   );
 }
 
-/** A small coloured dot followed by text: how status and AI results are shown. */
-function Dot({ color, children }: { color: string; children: ReactNode }) {
+/** Text on a soft tint of a colour: status, AI result and grade. */
+function Pill({ color, children }: { color: string; children: ReactNode }) {
   return (
-    <span className="aq-dot-text">
-      <span className="aq-dot" style={{ background: color }} />
+    <span className="aq-pill" style={{ "--aq-c": color } as CSSProperties}>
       {children}
     </span>
   );
@@ -487,15 +491,18 @@ export function AlarmQueue() {
         r.alarm.fault_type ? (
           <div>
             <div>{r.alarm.fault_type}</div>
-            <div className="aq-sub aq-num">
-              {[
-                r.alarm.fault_value !== null
-                  ? `${r.alarm.fault_value}${r.alarm.fault_unit ? ` ${r.alarm.fault_unit}` : ""}`
-                  : null,
-                r.alarm.grade ? `Grade ${r.alarm.grade}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+            <div className="aq-sub aq-num" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {r.alarm.fault_value !== null && (
+                <span>
+                  {r.alarm.fault_value}
+                  {r.alarm.fault_unit ? ` ${r.alarm.fault_unit}` : ""}
+                </span>
+              )}
+              {r.alarm.grade && (
+                <Pill color={GRADE_HEX[r.alarm.grade] ?? "#8c8c8c"}>
+                  Grade {r.alarm.grade}
+                </Pill>
+              )}
             </div>
           </div>
         ) : (
@@ -516,7 +523,7 @@ export function AlarmQueue() {
         if (spark.status === "error") {
           return (
             <Tooltip title={spark.error ?? "Spark detection failed"}>
-              <Dot color={token.colorError}>Failed</Dot>
+              <Pill color={token.colorError}>Failed</Pill>
             </Tooltip>
           );
         }
@@ -526,9 +533,13 @@ export function AlarmQueue() {
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             <Tooltip title={label} placement="topLeft">
               <span style={{ minWidth: 0 }}>
-                <Dot color={hex}>
+                {conf !== null ? (
+                  <Pill color={hex}>
+                    <span className="aq-ellipsis">{label}</span>
+                  </Pill>
+                ) : (
                   <span className="aq-ellipsis">{label}</span>
-                </Dot>
+                )}
               </span>
             </Tooltip>
             {conf !== null && <span className="aq-sub aq-num" style={{ marginInlineStart: "auto" }}>{Math.round(conf * 100)}%</span>}
@@ -548,7 +559,7 @@ export function AlarmQueue() {
       width: 120,
       render: (_, r) => {
         const st = STATUS_STYLES[r.alarm.verification_status];
-        return <Dot color={st?.dot ?? "#bfbfbf"}>{statusLabel(r.alarm.verification_status)}</Dot>;
+        return <Pill color={st?.color ?? "#8c8c8c"}>{statusLabel(r.alarm.verification_status)}</Pill>;
       },
     },
     {
@@ -607,11 +618,15 @@ export function AlarmQueue() {
     listField("fault_section", "Section", options(filterOptions?.fault_sections ?? [])),
     listField("track", "Track", options(filterOptions?.tracks ?? [])),
     listField("grade", "Grade", options(filterOptions?.grades ?? [])),
-    listField(
-      "status",
-      "Status",
-      (filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES)).map((s) => ({ value: s, label: statusLabel(s) })),
-    ),
+    {
+      ...listField(
+        "status",
+        "Status",
+        (filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES)).map((s) => ({ value: s, label: statusLabel(s) })),
+      ),
+      // One status is what the tabs show; several match no tab.
+      shownElsewhere: filters.status?.length === 1,
+    },
     listField("context_label", "Context", options(filterOptions?.context_labels ?? [])),
     {
       key: "media_complete",
@@ -730,6 +745,7 @@ export function AlarmQueue() {
                 role="tab"
                 aria-selected={statusTab === s}
                 className={`aq-tab${statusTab === s ? " aq-tab-on" : ""}`}
+                style={{ "--aq-c": STATUS_STYLES[s]?.color ?? token.colorPrimary } as CSSProperties}
                 onClick={() => setFilter("status", s === "all" ? undefined : [s])}
               >
                 {s === "all" ? "All alarms" : statusLabel(s)}
@@ -738,21 +754,21 @@ export function AlarmQueue() {
           </div>
         </div>
 
-        {/* Free-text search, apart from the filters; it narrows whatever they pick. */}
-        <div className="aq-search-row">
-          <Input
-            allowClear
-            prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
-            placeholder="Search alarm ID, station, next station, section or train"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            maxLength={64}
-            aria-label="Search alarms"
-            className="aq-search"
-          />
-        </div>
-
+        {/* Free-text search narrows whatever the filters pick. */}
         <FilterBar
+          search={
+            <Input
+              allowClear
+              prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+              placeholder="Search alarm ID, station, section or train"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              maxLength={64}
+              aria-label="Search alarms by ID, station, next station, section or train"
+              className="aq-search"
+            />
+          }
+          basic={BASIC_FILTERS}
           fields={filterFields}
           onMulti={(key, v) => setFilter(key as ListFilter, v)}
           onSingle={(key, v) => setFilter("media_complete", v === undefined ? undefined : v === "true")}
@@ -798,11 +814,11 @@ export function AlarmQueue() {
           theme={{
             components: {
               Table: {
-                headerBg: token.colorBgContainer,
-                headerColor: token.colorTextTertiary,
+                headerBg: token.colorPrimaryBg,
+                headerColor: token.colorTextSecondary,
                 headerSplitColor: "transparent",
-                headerSortActiveBg: token.colorBgContainer,
-                headerSortHoverBg: token.colorFillQuaternary,
+                headerSortActiveBg: token.colorPrimaryBg,
+                headerSortHoverBg: token.colorPrimaryBgHover,
                 borderColor: token.colorSplit,
                 rowHoverBg: token.colorFillQuaternary,
                 rowSelectedBg: token.colorPrimaryBg,
