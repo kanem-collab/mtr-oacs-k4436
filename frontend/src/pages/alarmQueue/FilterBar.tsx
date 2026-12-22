@@ -12,7 +12,6 @@ import { useMemo, useState, type ReactNode } from "react";
 type Option = { value: string; label: string };
 
 export type FilterField =
-  | { key: string; label: string; kind: "text"; placeholder: string; value: string }
   | { key: string; label: string; kind: "multi"; options: Option[]; value: string[] }
   | { key: string; label: string; kind: "single"; options: Option[]; value: string | undefined }
   | {
@@ -29,20 +28,16 @@ type Props = {
   onMulti: (key: string, value: string[]) => void;
   onSingle: (key: string, value: string | undefined) => void;
   onDate: (key: string, value: [Dayjs | null, Dayjs | null] | null) => void;
-  onText?: (key: string, value: string) => void;
   onClearAll: () => void;
   /** Shown at the right of the bar. */
   extra?: ReactNode;
 };
 
 const isActive = (f: FilterField) =>
-  f.kind === "text"
-    ? f.value.trim() !== ""
-    : f.kind === "multi" ? f.value.length > 0 : f.kind === "single" ? f.value !== undefined : Boolean(f.value?.[0] || f.value?.[1]);
+  f.kind === "multi" ? f.value.length > 0 : f.kind === "single" ? f.value !== undefined : Boolean(f.value?.[0] || f.value?.[1]);
 
 /** Width of each field's control, so the bar keeps its shape as values are picked. */
 const WIDTHS: Record<string, number> = {
-  alarm: 190,
   line: 190,
   train: 170,
   date: 270,
@@ -187,27 +182,13 @@ function MultiFilter({
   );
 }
 
-export function FilterBar({ fields, onMulti, onSingle, onDate, onText, onClearAll, extra }: Props) {
+export function FilterBar({ fields, onMulti, onSingle, onDate, onClearAll, extra }: Props) {
   const anyActive = fields.some(isActive);
 
   return (
     <div className="aq-filterbar">
       {fields.map((f) => {
         const width = WIDTHS[f.key] ?? 180;
-        if (f.kind === "text") {
-          return (
-            <Input
-              key={f.key}
-              allowClear
-              prefix={prefix(f.label)}
-              placeholder={f.placeholder}
-              value={f.value}
-              onChange={(e) => onText?.(f.key, e.target.value)}
-              aria-label={`${f.label} filter`}
-              style={{ width }}
-            />
-          );
-        }
         if (f.kind === "date") {
           return (
             <DatePicker.RangePicker
