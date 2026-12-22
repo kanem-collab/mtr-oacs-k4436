@@ -1,0 +1,73 @@
+# Label Studio, where reviewers correct detections, with its own PostgreSQL. Separate from the
+# OACS stack: it starts and stops on its own. From backend/:
+#
+#   docker compose -f docker-compose.label-studio.yml up -d --wait
+#   python3 ../ai/scripts/setup_labelstudio_docker_project.py    # once: the MTR_demo project
+#   docker compose -f docker-compose.label-studio.yml down       # stop (-v deletes all labels)
+#
+# Open http://localhost:8082 and sign in with LABEL_STUDIO_USERNAME and LABEL_STUDIO_PASSWORD
+# from backend/.env (see .env.example). They create the first account; changing them later does
+# not change it. Sign-up needs an invitation link.
+#
+# For local use. Production also needs HTTPS, S3 for the clips, backups, and secrets from a
+# secrets store: Label Studio takes its database password only as a variable.
+
+name: oacs-label-studio
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: labelstudio
+      POSTGRES_PASSWORD: ${LABEL_STUDIO_DB_PASSWORD:?set it in backend/.env}
+      POSTGRES_DB: labelstudio
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labelstudio -d labelstudio"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    # The stable release of 2026-09-29, pinned by digest (its version tags are not published).
+    image: heartexlabs/label-studio@sha256:afcc516a22775a39d0d66f4c2ddc95d01be3e3d3862b21fcf4f9de34b4ad4e12
+    environment:
+      DJANGO_DB: default
+      POSTGRE_HOST: db
+      POSTGRE_PORT: "5432"
+      POSTGRE_NAME: labelstudio
+      POSTGRE_USER: labelstudio
+      POSTGRE_PASSWORD: ${LABEL_STUDIO_DB_PASSWORD:?set it in backend/.env}
+      SECRET_KEY: ${LABEL_STUDIO_SECRET_KEY:?set it in backend/.env}
+      LABEL_STUDIO_HOST: http://localhost:${LABEL_STUDIO_PORT:-8082}
+      LABEL_STUDIO_USERNAME: ${LABEL_STUDIO_USERNAME:?set it in backend/.env}
+      LABEL_STUDIO_PASSWORD: ${LABEL_STUDIO_PASSWORD:?set it in backend/.env}
+      LABEL_STUDIO_USER_TOKEN: ${LABEL_STUDIO_API_TOKEN:?set it in backend/.env}
+      LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN: "true"
+      LABEL_STUDIO_DISABLE_SIGNUP_WITHOUT_LINK: "true"
+      COLLECT_ANALYTICS: "False"
+      # Task links are relative to data/, so the clips keep their path below the root.
+      LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED: "true"
+      LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT: /label-studio/files
+    ports:
+      - "127.0.0.1:${LABEL_STUDIO_PORT:-8082}:8080"
+    volumes:
+      - appdata:/label-studio/data
+      # Only the clips cut for correction, not the rest of data/.
+      - ../data/curated/verdict_clips:/label-studio/files/curated/verdict_clips:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  appdata:
