@@ -1,7 +1,9 @@
-"""From OPMS to the alarms tables: fetch, translate, store the files, save.
+"""From OPMS to the alarms tables, in two steps that can each be repeated.
 
-Each alarm is saved in its own transaction, so a run that stops keeps what it has, and running
-it again fetches only what is missing.
+1. ``ingest`` saves the records, a page per transaction. This is quick.
+2. ``fetch_media`` downloads the files of alarms that have none yet, an alarm per transaction,
+   the most serious first. This is slow (minutes per alarm), so it can stop at any point and go
+   on later.
 """
 
 import asyncio
@@ -10,10 +12,11 @@ import logging
 import re
 import shutil
 import tempfile
+import time as time_module
 import zipfile
 import zlib
 from collections.abc import AsyncIterator, Collection, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -23,16 +26,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from oacs.core.db import session_scope
-from oacs.core.errors import AppError, NotFoundError
-from oacs.models.alarms import Alarm, Line, MediaFile, Train
-from oacs.services.alarms.ingest import AlarmRecord, MediaRecord, upsert_alarm
+from oacs.core.errors import NotFoundError
+from oacs.models.alarms import Alarm, Line, Train
+from oacs.services.alarms.ingest import (
+    AlarmRecord,
+    MediaRecord,
+    replace_media,
+    upsert_records,
+)
 from oacs.services.alarms.operating_day import DEFAULT_CUTOFF, HONG_KONG, operating_day
 from oacs.services.opms.client import MAX_DAYS, TOO_MANY_DAYS, AlarmPage, OpmsClient, OpmsError
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "opms"
-PAGE_SIZE = 100
+PAGE_SIZE = 1000
+MAX_FAILURES_SHOWN = 20
 MAX_FILE_BYTES = 1_000_000_000
 
 _FILE = re.compile(r"(?P<id>\d+)_(?P<camera>left|right)\.(?P<ext>jpg|mp4)", re.IGNORECASE)
@@ -61,27 +70,41 @@ STATIONS = {
 }  # fmt: skip
 
 
+def _failures(failed: list[str]) -> str:
+    shown = "".join(f"\n  failed: {reason}" for reason in failed[:MAX_FAILURES_SHOWN])
+    more = len(failed) - MAX_FAILURES_SHOWN
+    return shown + (f"\n  and {more} more" if more > 0 else "")
+
+
 @dataclass
 class IngestResult:
     found: int = 0  # what OPMS says there is, whatever the limit
     created: int = 0
     updated: int = 0
-    already_here: int = 0
-    media_files: int = 0
+    alarm_ids: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        text = f"OPMS has {self.found} alarms: {self.created} created, {self.updated} updated"
+        return text + _failures(self.failed)
+
+
+@dataclass
+class MediaResult:
+    wanted: int = 0  # alarms without files here
+    tried: int = 0
+    files: int = 0
     no_media: int = 0  # OPMS has the alarm but no files for it
     quarantined: int = 0
     failed: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
-        text = (
-            f"OPMS has {self.found} alarms: {self.created} created, {self.updated} updated, "
-            f"{self.already_here} already here, {self.media_files} media files"
-        )
+        text = f"Files for {self.tried} of {self.wanted} alarms without any: {self.files} saved"
         if self.no_media:
-            text += f", {self.no_media} without files at OPMS"
+            text += f", {self.no_media} alarms have none at OPMS"
         if self.quarantined:
             text += f", {self.quarantined} files in quarantine"
-        return text + "".join(f"\n  failed: {reason}" for reason in self.failed)
+        return text + _failures(self.failed)
 
 
 def windows(first: date, last: date) -> Iterator[tuple[date, date]]:
@@ -133,8 +156,8 @@ def to_record(raw: dict[str, Any], line_code: str, cutoff: time = DEFAULT_CUTOFF
             operating_day=operating_day(occurred_at, cutoff),
             track=TRACKS.get(track or "", track),
             fault_section=_section(_text(raw.get("faultSection"))),
-            distance_from_last_station=_number(raw.get("distanceFromLastStation")),
-            speed=_number(raw.get("speed")),
+            distance_from_last_station=_not_negative(raw.get("distanceFromLastStation")),
+            speed=_not_negative(raw.get("speed")),
             fault_item=_text(raw.get("faultItem")),
             fault_type=FAULT_TYPES.get(fault_type or "", fault_type),
             fault_value=_number(raw.get("faultValue")),
@@ -153,7 +176,9 @@ class Unpacked:
     quarantined: int
 
 
-def store_files(archive: Path, records: Collection[AlarmRecord], media_root: Path) -> Unpacked:
+def store_files(
+    archive: Path, records: Collection[AlarmRecord | Alarm], media_root: Path
+) -> Unpacked:
     """Unpack these alarms' files from ``archive`` into the media root.
 
     A file that is not one of theirs, or is not what its name says, goes to
@@ -224,14 +249,13 @@ def _unpack(zipped: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path) -> byt
 async def ingest(
     sessions: async_sessionmaker[AsyncSession],
     client: OpmsClient,
-    media_root: Path,
     *,
     line_code: str,
     first: date,
     last: date,
     limit: int | None = None,
 ) -> IngestResult:
-    """Fetch a line's alarms for these days, at most ``limit`` of them, with their files."""
+    """Save the records of a line's alarms for these days, at most ``limit`` of them."""
     if first > last:
         raise OpmsError("The first day is after the last")
     result = IngestResult()
@@ -241,68 +265,93 @@ async def ingest(
     if line is None or not trains:
         raise NotFoundError(f"No line {line_code!r} with trains")
 
-    handled = 0
+    left = limit
     for train in trains:
         async for page in alarm_pages(client, line.opms_line_id, train, first, last, PAGE_SIZE):
             result.found += page.total if page.number == 1 else 0
-            for raw in page.records:
-                if limit is not None and handled >= limit:
+            records = []
+            for raw in page.records[:left]:
+                try:
+                    record = to_record(raw, line.code, line.data_cutoff)
+                    if record.train_no not in trains:
+                        raise OpmsError(f"train {record.train_no} is not set up on this line")
+                    records.append(record)
+                except OpmsError as error:
+                    result.failed.append(f"alarm {raw.get('faultId')}: {error.message}")
+            async with session_scope(sessions) as db:
+                counts = await upsert_records(db, SOURCE, records)
+            result.created += counts.created
+            result.updated += counts.updated
+            result.alarm_ids += [record.source_alarm_id for record in records]
+            if left is not None:
+                left -= len(page.records[:left])
+                if left == 0:
                     return result
-                handled += 1
-                await _ingest_one(sessions, client, media_root, line, raw, result)
     return result
 
 
-async def _ingest_one(
+async def fetch_media(
     sessions: async_sessionmaker[AsyncSession],
     client: OpmsClient,
     media_root: Path,
-    line: Line,
-    raw: dict[str, Any],
-    result: IngestResult,
-) -> None:
-    name = f"alarm {raw.get('faultId')}"
-    try:
-        record = to_record(raw, line.code, line.data_cutoff)
-        async with session_scope(sessions) as db:
-            has_files = await db.scalar(
-                select(MediaFile.id)
-                .join(Alarm, Alarm.id == MediaFile.alarm_id)
-                .where(
-                    Alarm.source == SOURCE,
-                    Alarm.line_code == line.code,
-                    Alarm.source_alarm_id == record.source_alarm_id,
-                )
-                .limit(1)
-            )
-        if has_files is not None:
-            result.already_here += 1
-            return
-        # The alarm is kept even when its files cannot be fetched; the next run tries again.
+    *,
+    line_code: str,
+    first: date,
+    last: date,
+    only: Collection[str] | None = None,
+    limit: int | None = None,
+    seconds: float | None = None,
+) -> MediaResult:
+    """Download the files of alarms of these operating days that have none: worst grade first,
+    then the largest value. Starts no new download after ``seconds``."""
+    stop_at = None if seconds is None else time_module.monotonic() + seconds
+    query = (
+        select(Alarm)
+        .where(
+            Alarm.source == SOURCE,
+            Alarm.line_code == line_code,
+            Alarm.operating_day.between(first, last),
+            ~Alarm.media.any(),
+        )
+        .order_by(Alarm.grade.nulls_last(), Alarm.fault_value.desc().nulls_last(), Alarm.id)
+        .limit(limit)
+    )
+    if only is not None:
+        query = query.where(Alarm.source_alarm_id.in_(only))
+    async with session_scope(sessions) as db:
+        line = await db.get(Line, line_code)
+        alarms = list(await db.scalars(query))
+    if line is None:
+        raise NotFoundError(f"No line {line_code!r}")
+
+    result = MediaResult(wanted=len(alarms))
+    for alarm in alarms:
+        if stop_at is not None and time_module.monotonic() >= stop_at:
+            break
+        result.tried += 1
         try:
             with tempfile.TemporaryDirectory(prefix="oacs-opms-") as folder:
                 archive = Path(folder) / "alarm.zip"
                 await asyncio.to_thread(
                     client.download,
                     line.opms_line_id,
-                    record.train_no,
-                    record.source_alarm_id,
+                    alarm.train_no,
+                    alarm.source_alarm_id,
                     archive,
                 )
-                unpacked = await asyncio.to_thread(store_files, archive, [record], media_root)
-            record = replace(record, media=unpacked.media.get(record.source_alarm_id, ()))
-            result.no_media += not record.media
-            result.quarantined += unpacked.quarantined
+                unpacked = await asyncio.to_thread(store_files, archive, [alarm], media_root)
         except OpmsError as error:
-            result.failed.append(f"files of {name}: {error.message}")
-        async with session_scope(sessions) as db:
-            upserted = await upsert_alarm(db, SOURCE, record)
-        result.created += upserted.created
-        result.updated += not upserted.created
-        result.media_files += len(record.media)
-        logger.info("OPMS %s saved with %d files", name, len(record.media))
-    except AppError as error:
-        result.failed.append(f"{name}: {error.message}")
+            result.failed.append(f"files of alarm {alarm.source_alarm_id}: {error.message}")
+            continue
+        media = unpacked.media.get(alarm.source_alarm_id, ())
+        result.quarantined += unpacked.quarantined
+        result.files += len(media)
+        result.no_media += not media
+        if media:
+            async with session_scope(sessions) as db:
+                await replace_media(db, alarm.id, media)
+        logger.info("OPMS alarm %s: %d files", alarm.source_alarm_id, len(media))
+    return result
 
 
 def _text(value: Any) -> str | None:
@@ -311,6 +360,11 @@ def _text(value: Any) -> str | None:
 
 def _number(value: Any) -> Decimal | None:
     return None if value is None or value == "" else Decimal(str(value))
+
+
+def _not_negative(value: Any) -> Decimal | None:
+    number = _number(value)
+    return None if number is not None and number < 0 else number
 
 
 def _section(value: str | None) -> str | None:

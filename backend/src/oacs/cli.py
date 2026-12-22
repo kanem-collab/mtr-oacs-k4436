@@ -8,7 +8,9 @@
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
     oacs set-line --code erl [--name "East Rail Line"] [--opms-line erl] [--trains T5]
                   [--cutoff 01:00]
-    oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--limit 3]
+    oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--no-media]
+                     [--limit 3]
+    oacs opms-media --line tml --from 2026-12-15 --to 2026-12-21 [--limit 50]
     oacs demo sync-queue | clear-queue | validate-detections
 
 The demo commands work on the demo files under OACS_DEMO_REPO_ROOT (default: the repository
@@ -25,7 +27,7 @@ import asyncio
 import getpass
 import sys
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import date, time
+from datetime import date, time, timedelta
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -48,7 +50,7 @@ from oacs.services.demo import commands as demo_commands
 from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.store import DemoStore
 from oacs.services.opms.client import OpmsClient
-from oacs.services.opms.ingest import IngestResult, ingest
+from oacs.services.opms.ingest import fetch_media, ingest
 from oacs.settings import get_settings
 
 DEFAULT_CATALOG = Path("../data/curated/catalog/events.jsonl")
@@ -155,21 +157,44 @@ async def _set_line(args: argparse.Namespace) -> str:
     return await _in_transaction(work)
 
 
-async def _opms_ingest(args: argparse.Namespace) -> IngestResult:
+async def _opms(args: argparse.Namespace) -> bool:
+    """Prints what was done. Returns whether all of it worked."""
     settings = get_settings()
+    client = OpmsClient(settings)
     engine = create_async_engine(settings.database_url.get_secret_value(), poolclass=NullPool)
+    sessions = create_session_factory(engine)
+    failed = False
+    only = None
     try:
-        return await ingest(
-            create_session_factory(engine),
-            OpmsClient(settings),
-            settings.media_root,
-            line_code=args.line,
-            first=args.first,
-            last=args.last,
-            limit=args.limit,
-        )
+        if args.command == "opms-ingest":
+            saved = await ingest(
+                sessions,
+                client,
+                line_code=args.line,
+                first=args.first,
+                last=args.last,
+                limit=args.limit,
+            )
+            print(saved.summary(), flush=True)
+            failed = bool(saved.failed)
+            only = saved.alarm_ids
+        if args.command == "opms-media" or not args.no_media:
+            media = await fetch_media(
+                sessions,
+                client,
+                settings.media_root,
+                line_code=args.line,
+                # OPMS goes by calendar day: the first hour belongs to the operating day before.
+                first=args.first - timedelta(days=1) if only is not None else args.first,
+                last=args.last,
+                only=only,
+                limit=args.limit,
+            )
+            print(media.summary())
+            failed = failed or bool(media.failed)
     finally:
         await engine.dispose()
+    return not failed
 
 
 def _positive(value: str) -> int:
@@ -243,12 +268,20 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     opms = commands.add_parser(
-        "opms-ingest", help="fetch a line's alarms from OPMS, with their video and images"
+        "opms-ingest", help="save a line's alarms from OPMS, then fetch their video and images"
     )
-    opms.add_argument("--line", required=True, help="OACS line code, for example tml")
-    opms.add_argument("--from", dest="first", type=date.fromisoformat, required=True)
-    opms.add_argument("--to", dest="last", type=date.fromisoformat, required=True)
-    opms.add_argument("--limit", type=_positive, help="stop after this many alarms")
+    opms.add_argument("--no-media", action="store_true", help="save the records only")
+    media = commands.add_parser(
+        "opms-media", help="fetch the files of saved alarms that have none, most serious first"
+    )
+    for command, limit in (
+        (opms, "save only this many alarms"),
+        (media, "fetch the files of only this many alarms"),
+    ):
+        command.add_argument("--line", required=True, help="OACS line code, for example tml")
+        command.add_argument("--from", dest="first", type=date.fromisoformat, required=True)
+        command.add_argument("--to", dest="last", type=date.fromisoformat, required=True)
+        command.add_argument("--limit", type=_positive, help=limit)
 
     demo = commands.add_parser("demo", help="work on the demo alarm queue files")
     demo_actions = demo.add_subparsers(dest="action", required=True)
@@ -293,10 +326,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_seed_alarms(args)))
         elif args.command == "set-line":
             print(asyncio.run(_set_line(args)))
-        elif args.command == "opms-ingest":
-            result = asyncio.run(_opms_ingest(args))
-            print(result.summary())
-            return 1 if result.failed else 0
+        elif args.command in ("opms-ingest", "opms-media"):
+            return 0 if asyncio.run(_opms(args)) else 1
         elif args.command == "demo":
             return _run_demo(args.action)
     except AppError as exc:

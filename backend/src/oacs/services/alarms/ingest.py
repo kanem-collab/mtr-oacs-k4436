@@ -7,12 +7,14 @@ goes through ``upsert_alarm``, so the rules live in one place:
   them.
 """
 
+import uuid
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, delete, literal_column, select
+from sqlalchemy import Boolean, delete, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,6 +76,12 @@ class UpsertResult:
     created: bool
 
 
+@dataclass(frozen=True)
+class UpsertCounts:
+    created: int
+    updated: int
+
+
 async def ensure_line(session: AsyncSession, *, code: str, name: str, opms_line_id: str) -> None:
     """Add the line if it is not there yet. An existing line is left as it is."""
     await session.execute(
@@ -115,43 +123,34 @@ async def upsert_alarm(session: AsyncSession, source: str, record: AlarmRecord) 
     The alarm's line and train must exist (see ``ensure_line`` and ``ensure_train``).
     """
     _check(source, record)
-    values: dict[str, Any] = {
-        "source": source,
-        "source_alarm_id": record.source_alarm_id,
-        "line_code": record.line_code,
-        "train_no": record.train_no,
-        "occurred_at": record.occurred_at,
-        "operating_day": record.operating_day,
-        "track": record.track,
-        "fault_section": record.fault_section,
-        "station": record.station,
-        "next_station": record.next_station,
-        "distance_from_last_station": record.distance_from_last_station,
-        "chainage": record.chainage,
-        "speed": record.speed,
-        "fault_item": record.fault_item,
-        "fault_type": record.fault_type,
-        "fault_value": record.fault_value,
-        "fault_unit": record.fault_unit,
-        "grade": record.grade,
-        "opms_state": record.opms_state,
-        "context_label": record.context_label,
-        "media_complete": is_media_complete(record.media),
-        "raw_record": record.raw_record,
-    }
-    key = {"source", "line_code", "source_alarm_id"}
-    new = insert(Alarm).values(**values)
-    statement = new.on_conflict_do_update(
-        constraint="uq_alarms_source_line_code_source_alarm_id",
-        # verification_status is deliberately absent: a re-import keeps a person's verdict.
-        set_={name: new.excluded[name] for name in values if name not in key},
-    ).returning(
-        Alarm.id,
-        # xmax is 0 on a row this statement inserted, and set on one it updated.
-        literal_column("xmax = 0", Boolean),
-    )
-    alarm_id, created = (await session.execute(statement)).one()
+    ((alarm_id, created),) = await _upsert(session, source, [record])
+    await replace_media(session, alarm_id, record.media)
 
+    alarm = (
+        await session.execute(
+            select(Alarm).where(Alarm.id == alarm_id).execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    return UpsertResult(alarm=alarm, created=created)
+
+
+async def upsert_records(
+    session: AsyncSession, source: str, records: Collection[AlarmRecord]
+) -> UpsertCounts:
+    """``upsert_alarm`` for many alarms in one statement. Leaves their files as they are."""
+    for record in records:
+        _check(source, record)
+    # One statement cannot update a row twice: of two copies, the later wins.
+    unique = {(r.line_code, r.source_alarm_id): r for r in records}
+    rows = await _upsert(session, source, list(unique.values())) if unique else []
+    created = sum(is_new for _, is_new in rows)
+    return UpsertCounts(created=created, updated=len(rows) - created)
+
+
+async def replace_media(
+    session: AsyncSession, alarm_id: uuid.UUID, media: tuple[MediaRecord, ...]
+) -> None:
+    """Make these the alarm's files, and work out ``media_complete`` again."""
     await session.execute(delete(MediaFile).where(MediaFile.alarm_id == alarm_id))
     session.add_all(
         MediaFile(
@@ -168,13 +167,53 @@ async def upsert_alarm(session: AsyncSession, source: str, record: AlarmRecord) 
             width=m.width,
             height=m.height,
         )
-        for m in record.media
+        for m in media
+    )
+    await session.execute(
+        update(Alarm).where(Alarm.id == alarm_id).values(media_complete=is_media_complete(media))
     )
     await session.flush()
 
-    alarm = (
-        await session.execute(
-            select(Alarm).where(Alarm.id == alarm_id).execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-    return UpsertResult(alarm=alarm, created=bool(created))
+
+async def _upsert(
+    session: AsyncSession, source: str, records: Sequence[AlarmRecord]
+) -> list[tuple[uuid.UUID, bool]]:
+    """Insert or update the alarms, without their files. Returns (id, is new) for each."""
+    values = [
+        {
+            "source": source,
+            "source_alarm_id": record.source_alarm_id,
+            "line_code": record.line_code,
+            "train_no": record.train_no,
+            "occurred_at": record.occurred_at,
+            "operating_day": record.operating_day,
+            "track": record.track,
+            "fault_section": record.fault_section,
+            "station": record.station,
+            "next_station": record.next_station,
+            "distance_from_last_station": record.distance_from_last_station,
+            "chainage": record.chainage,
+            "speed": record.speed,
+            "fault_item": record.fault_item,
+            "fault_type": record.fault_type,
+            "fault_value": record.fault_value,
+            "fault_unit": record.fault_unit,
+            "grade": record.grade,
+            "opms_state": record.opms_state,
+            "context_label": record.context_label,
+            "raw_record": record.raw_record,
+        }
+        for record in records
+    ]
+    key = {"source", "line_code", "source_alarm_id"}
+    new = insert(Alarm).values(values)
+    statement = new.on_conflict_do_update(
+        constraint="uq_alarms_source_line_code_source_alarm_id",
+        # verification_status is deliberately absent: a re-import keeps a person's verdict.
+        set_={name: new.excluded[name] for name in values[0] if name not in key},
+    ).returning(
+        Alarm.id,
+        # xmax is 0 on a row this statement inserted, and set on one it updated.
+        literal_column("xmax = 0", Boolean),
+    )
+    return [(alarm_id, bool(created)) for alarm_id, created in await session.execute(statement)]
