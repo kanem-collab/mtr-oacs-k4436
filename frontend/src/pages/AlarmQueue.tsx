@@ -6,6 +6,7 @@ import {
   RightOutlined,
   SettingOutlined,
   ThunderboltFilled,
+  UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
@@ -45,6 +46,7 @@ import {
   getSavedEquipmentConfThreshold,
   saveEquipmentConfThreshold,
 } from "../settings";
+import { AddAlarmFilesModal } from "../components/AddAlarmFilesModal";
 import { LabelStudioMark } from "../components/LabelStudioMark";
 import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect";
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
@@ -173,6 +175,8 @@ export function AlarmQueue() {
   const requestSeq = useRef(0);
 
   const canRunAi = useCan("ml.run");
+  const canImport = useCan("data.import");
+  const [filesFor, setFilesFor] = useState<AlarmSummary | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [bulkRunning, setBulkRunning] = useState<"equipment" | "spark" | null>(null);
   const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null);
@@ -555,6 +559,8 @@ export function AlarmQueue() {
     },
   ];
 
+  const onlySelected =
+    (selectedRowKeys.length === 1 && rows.find((r) => r.alarm.id === selectedRowKeys[0])?.alarm) || null;
   const selectedWithoutEvent = selectedRowKeys.length - selectedEventIds.length;
 
   const isSet = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null);
@@ -785,8 +791,8 @@ export function AlarmQueue() {
             className="aq-table"
             sticky
             rowKey={(r) => r.alarm.id}
-            // Running AI is the only thing to do with a selection.
-            rowSelection={!canRunAi ? undefined : {
+            // A selection is for running AI and for adding files.
+            rowSelection={!canRunAi && !canImport ? undefined : {
               selectedRowKeys,
               preserveSelectedRowKeys: true,
               onChange: setSelectedRowKeys,
@@ -868,25 +874,39 @@ export function AlarmQueue() {
         </div>
       </div>
 
+      <AddAlarmFilesModal alarm={filesFor} onClose={() => setFilesFor(null)} onAdded={() => void load()} />
+
       {/* Floating bar for the selected alarms. */}
       <div className={`aq-bulk-dock${selectedRowKeys.length ? " aq-open" : ""}`}>
         <div className="aq-bulk" aria-hidden={!selectedRowKeys.length}>
           <span className="aq-num" style={{ fontWeight: 500 }}>
             {selectedRowKeys.length} selected
           </span>
-          {selectedWithoutEvent > 0 && (
+          {canRunAi && selectedWithoutEvent > 0 && (
             <span style={{ opacity: 0.6, fontSize: 12 }}>{selectedWithoutEvent} without footage skipped</span>
           )}
           <span className="aq-bulk-sep" />
-          <button
-            type="button"
-            className="aq-bulk-btn"
-            disabled={!selectedEventIds.length || !!bulkRunning}
-            onClick={runSelectedSparkDetection}
-          >
-            <ThunderboltFilled />
-            {bulkRunning === "spark" ? "Running…" : "Run AI detection"}
-          </button>
+          {canRunAi && (
+            <button
+              type="button"
+              className="aq-bulk-btn"
+              disabled={!selectedEventIds.length || !!bulkRunning}
+              onClick={runSelectedSparkDetection}
+            >
+              <ThunderboltFilled />
+              {bulkRunning === "spark" ? "Running…" : "Run AI detection"}
+            </button>
+          )}
+          {canImport && onlySelected && (
+            <button
+              type="button"
+              className="aq-bulk-btn"
+              disabled={!!bulkRunning}
+              onClick={() => setFilesFor(onlySelected)}
+            >
+              <UploadOutlined /> Add files
+            </button>
+          )}
           <button
             type="button"
             className="aq-bulk-btn aq-bulk-icon"

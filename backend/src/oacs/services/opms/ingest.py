@@ -27,11 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from oacs.core.db import session_scope
 from oacs.core.errors import NotFoundError
-from oacs.models.alarms import Alarm, Line, Train
+from oacs.models.alarms import Alarm, Line, MediaFile, Train
 from oacs.services.alarms.ingest import (
     AlarmRecord,
     MediaRecord,
-    replace_media,
+    add_media,
     upsert_records,
 )
 from oacs.services.alarms.operating_day import DEFAULT_CUTOFF, HONG_KONG, operating_day
@@ -322,8 +322,8 @@ async def fetch_media(
     limit: int | None = None,
     seconds: float | None = None,
 ) -> MediaResult:
-    """Download the files of alarms of these operating days that have none: worst grade first,
-    then the largest value. Starts no new download after ``seconds``."""
+    """Download the files of alarms of these operating days that have none from OPMS:
+    worst grade first, then the largest value. Starts no new download after ``seconds``."""
     stop_at = None if seconds is None else time_module.monotonic() + seconds
     query = (
         select(Alarm)
@@ -331,7 +331,8 @@ async def fetch_media(
             Alarm.source == SOURCE,
             Alarm.line_code == line_code,
             Alarm.operating_day.between(first, last),
-            ~Alarm.media.any(),
+            # A file added by hand does not stop OPMS's own from being fetched.
+            ~Alarm.media.any(MediaFile.storage_key.startswith("opms/")),
         )
         .order_by(Alarm.grade.nulls_last(), Alarm.fault_value.desc().nulls_last(), Alarm.id)
         .limit(limit)
@@ -369,7 +370,7 @@ async def fetch_media(
         result.no_media += not media
         if media:
             async with session_scope(sessions) as db:
-                await replace_media(db, alarm.id, media)
+                await add_media(db, alarm.id, media)
         logger.info("OPMS alarm %s: %d files", alarm.source_alarm_id, len(media))
     return result
 

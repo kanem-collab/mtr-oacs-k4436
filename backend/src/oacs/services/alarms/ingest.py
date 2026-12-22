@@ -100,7 +100,7 @@ async def ensure_train(session: AsyncSession, *, line_code: str, opms_train_no: 
     )
 
 
-def is_media_complete(media: tuple[MediaRecord, ...]) -> bool:
+def is_media_complete(media: Sequence[MediaRecord | MediaFile]) -> bool:
     present = {(m.kind, m.camera) for m in media if m.variant == "original"}
     return present >= COMPLETE_SLOTS
 
@@ -150,6 +150,26 @@ async def replace_media(
 ) -> None:
     """Make these the alarm's files, and work out ``media_complete`` again."""
     await session.execute(delete(MediaFile).where(MediaFile.alarm_id == alarm_id))
+    await _insert_media(session, alarm_id, media, complete=is_media_complete(media))
+
+
+async def add_media(
+    session: AsyncSession, alarm_id: uuid.UUID, media: tuple[MediaRecord, ...]
+) -> None:
+    """Add these files, in place of any of the same kind and camera, and keep the others."""
+    rows = list(await session.scalars(select(MediaFile).filter_by(alarm_id=alarm_id)))
+    new = {(m.kind, m.camera, m.variant) for m in media}
+    kept = [row for row in rows if (row.kind, row.camera, row.variant) not in new]
+    for row in rows:
+        if row not in kept:
+            await session.delete(row)
+    await session.flush()
+    await _insert_media(session, alarm_id, media, complete=is_media_complete([*kept, *media]))
+
+
+async def _insert_media(
+    session: AsyncSession, alarm_id: uuid.UUID, media: tuple[MediaRecord, ...], *, complete: bool
+) -> None:
     session.add_all(
         MediaFile(
             alarm_id=alarm_id,
@@ -167,9 +187,7 @@ async def replace_media(
         )
         for m in media
     )
-    await session.execute(
-        update(Alarm).where(Alarm.id == alarm_id).values(media_complete=is_media_complete(media))
-    )
+    await session.execute(update(Alarm).where(Alarm.id == alarm_id).values(media_complete=complete))
     await session.flush()
 
 
