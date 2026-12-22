@@ -24,3 +24,10 @@ services:
       - ../models:/repo/models:ro
       - ../ai:/repo/ai:ro
       - ../datasets:/repo/datasets:ro
+
+  # Stores the files it fetches from OPMS where the API reads them.
+  worker:
+    environment:
+      OACS_MEDIA_ROOT: /repo/data
+    volumes:
+      - ../data:/repo/data

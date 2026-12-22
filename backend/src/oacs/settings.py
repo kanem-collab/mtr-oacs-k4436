@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     opms_base_url: str = ""
     opms_username: str = ""
     opms_password: SecretStr | None = None
+    # Lines the scheduled jobs collect every day, for example ["tml"]. None by default.
+    opms_collect_lines: list[str] = []
     # Clips to collect per day at least [PS §4.5.9.1]. Fewer is reported, not an error.
     opms_daily_clip_minimum: int = Field(default=800, ge=0)
 
