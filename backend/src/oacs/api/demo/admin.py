@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 
-from oacs.api.demo._http import DEFAULT_REVIEWER, Ai, BodyError, error, js_json, read_body
+from oacs.api.demo._http import Actor, Ai, BodyError, error, js_json, read_body
 from oacs.api.deps import require_permission
 from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
@@ -31,7 +31,7 @@ async def _body(request: Request) -> Any:
 
 
 @router.post("/admin/demo-alarm-queue", dependencies=[require_permission(Permission.DEMO_MAINTAIN)])
-async def demo_alarm_queue(request: Request, ai: Ai) -> Response:
+async def demo_alarm_queue(request: Request, ai: Ai, actor: Actor) -> Response:
     """Reset the queue to the five demo v2.1 samples (rewrites events.jsonl)."""
     try:
         await _body(request)
@@ -42,7 +42,7 @@ async def demo_alarm_queue(request: Request, ai: Ai) -> Response:
         result = await ai.store.configure_demo_v21_alarm_queue()
         await ai.store.log(
             {
-                "actor": DEFAULT_REVIEWER,
+                "actor": actor,
                 "action": "demo_alarm_queue",
                 "detail": f"{result['queue_size']} events: {', '.join(event_ids)}",
             }
@@ -55,7 +55,7 @@ async def demo_alarm_queue(request: Request, ai: Ai) -> Response:
 @router.post(
     "/admin/clear-alarm-queue", dependencies=[require_permission(Permission.DEMO_MAINTAIN)]
 )
-async def clear_alarm_queue(request: Request, ai: Ai) -> Response:
+async def clear_alarm_queue(request: Request, ai: Ai, actor: Actor) -> Response:
     """Take every event out of the alarm queue."""
     try:
         await _body(request)
@@ -65,7 +65,7 @@ async def clear_alarm_queue(request: Request, ai: Ai) -> Response:
         result = await ai.store.clear_alarm_queue()
         await ai.store.log(
             {
-                "actor": DEFAULT_REVIEWER,
+                "actor": actor,
                 "action": "clear_alarm_queue",
                 "detail": f"{result['cleared']} catalog row(s)",
             }
@@ -84,7 +84,7 @@ def _limit(raw: Any) -> float | None:
 
 
 @router.post("/admin/batch-ai-detection", dependencies=[require_permission(Permission.ML_RUN)])
-async def batch_ai_detection(request: Request, ai: Ai) -> Response:
+async def batch_ai_detection(request: Request, ai: Ai, actor: Actor) -> Response:
     """Score catalog events into a staging batch in the background (spark and OHL by default,
     VLM with ``vlm: true``; ``limit``, ``reanalyze``). Live AI files stay as they are until
     the batch is imported."""
@@ -100,6 +100,7 @@ async def batch_ai_detection(request: Request, ai: Ai) -> Response:
             run_equipment=get(body, "equipment") is not False,
             run_vlm=get(body, "vlm") is True,
             reanalyze=get(body, "reanalyze") is True,
+            actor=actor,
             limit=_limit(get(body, "limit")),
         )
     except Exception as exc:
@@ -157,7 +158,7 @@ async def update_staging_batch(batch_id: str, request: Request, ai: Ai) -> Respo
     "/admin/alarm-queue-staging/{batch_id}/import",
     dependencies=[require_permission(Permission.DATA_IMPORT)],
 )
-async def import_staging_batch(batch_id: str, request: Request, ai: Ai) -> Response:
+async def import_staging_batch(batch_id: str, request: Request, ai: Ai, actor: Actor) -> Response:
     """Put the batch's selected events in the alarm queue with their staged AI results
     (``mode: "replace"`` also takes every other event out of the queue)."""
     try:
@@ -166,7 +167,7 @@ async def import_staging_batch(batch_id: str, request: Request, ai: Ai) -> Respo
         return error(exc.status_code, exc.message)
     mode = "replace" if get(body, "mode") == "replace" else "merge"
     try:
-        result = await ai.import_staging(batch_id, mode)
+        result = await ai.import_staging(batch_id, mode, actor)
     except Exception as exc:
         return error(400, error_message(exc))
     return js_json({"ok": True, **result})
@@ -184,7 +185,7 @@ async def reload_ai_jsonl(request: Request, ai: Ai) -> Response:
 
 
 @router.post("/admin/rescan", dependencies=[require_permission(Permission.DEMO_MAINTAIN)])
-async def rescan(request: Request, ai: Ai) -> Response:
+async def rescan(request: Request, ai: Ai, actor: Actor) -> Response:
     """Rebuild the event catalog from the media folders (ai/scripts/build_event_catalog.py),
     then read every file again."""
     try:
@@ -199,5 +200,5 @@ async def rescan(request: Request, ai: Ai) -> Response:
     if status != 0:
         return js_json({"ok": False, "output": js.trim(out), "error": js.trim(err)}, 500)
     ai.store.reload()
-    await ai.store.log({"actor": DEFAULT_REVIEWER, "action": "rescan", "detail": js.trim(out)})
+    await ai.store.log({"actor": actor, "action": "rescan", "detail": js.trim(out)})
     return js_json({"ok": True, "output": js.trim(out), "events": len(ai.store.catalog)})

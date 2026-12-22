@@ -201,7 +201,7 @@ async def test_set_and_clear_label(demo: AsyncClient, root: Path) -> None:
     response = await demo.put(f"{API}/events/102/label", json={"human_label": "No Arc"})
     assert response.status_code == 200
     assert response.json()["verification_status"] == "verified"
-    assert response.json()["reviewer"] == "demo-user"
+    assert response.json()["reviewer"] == "alex"
     rows = labels(root, "human_labels.jsonl")
     assert rows[-1]["event_id"] == "102"
     assert list(rows[-1]) == [
@@ -234,16 +234,25 @@ async def test_segments(demo: AsyncClient, root: Path) -> None:
     assert segs[1]["end_ms"] is None  # Math.round(undefined) is NaN, written as null
     assert "note" not in segs[1]
     assert len(labels(root, "arc_segments.jsonl")) == 3
+    # Saving again keeps the author of what has not changed; anything else is the caller's,
+    # whatever name the request gives.
+    old = (await demo.get(f"{API}/events/100")).json()["arc_segments"][0]
+    assert old["reviewer"] == "ann"
+    moved = {**old, "segment_id": "new", "reviewer": "ann"}
+    again = await demo.put(f"{API}/events/100/segments", json={"segments": [old, moved]})
+    assert [s["reviewer"] for s in again.json()["arc_segments"]] == ["ann", "alex"]
     bad = await demo.put(f"{API}/events/102/segments", json={"segments": "x"})
     assert bad.status_code == 400
     assert bad.json() == {"error": "segments must be an array"}
 
 
 async def test_comments(demo: AsyncClient, root: Path) -> None:
-    response = await demo.post(f"{API}/events/100/comments", json={"text": "  look  "})
+    response = await demo.post(
+        f"{API}/events/100/comments", json={"text": "  look  ", "author": "ann"}
+    )
     comment = response.json()["comments"][-1]
     assert comment["text"] == "look"
-    assert comment["author"] == "demo-user"
+    assert comment["author"] == "alex"
     assert comment["comment_id"].startswith("c-")
     assert labels(root, "comments.jsonl")[-1]["text"] == "look"
     empty = await demo.post(f"{API}/events/100/comments", json={"text": "   "})
@@ -276,7 +285,7 @@ async def test_verdicts(demo: AsyncClient, root: Path) -> None:
     assert queued[0]["event_id"] == "101"
     assert queued[0]["clip_mp4"] is None  # no source video in the test tree
     last = labels(root, "activity_log.jsonl")[-1]
-    assert last["actor"] == "rev"
+    assert last["actor"] == "alex"  # not the name in the request
     assert last["action"] == "flag_incorrect"
     assert last["detail"] == "d1: incorrect"
 

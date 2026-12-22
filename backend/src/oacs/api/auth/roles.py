@@ -17,9 +17,16 @@ can_read = require_permission(Permission.ROLES_MANAGE, Permission.USERS_MANAGE)
 can_change = require_permission(Permission.ROLES_MANAGE)
 
 
-@router.get("/permissions", dependencies=[can_read])
+@router.get(
+    "/permissions",
+    dependencies=[
+        require_permission(
+            Permission.ROLES_MANAGE, Permission.USERS_MANAGE, Permission.SYSTEMS_MANAGE
+        )
+    ],
+)
 async def permissions(db: DbSession) -> list[PermissionOut]:
-    """Everything a role can allow."""
+    """Everything a role can allow. A connected system can have some of them."""
     return [PermissionOut.model_validate(p) for p in await role_admin.list_permissions(db)]
 
 

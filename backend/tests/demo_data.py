@@ -203,7 +203,7 @@ def demo_settings(root: Path, **values: Any) -> Settings:
 def signed_in(app: FastAPI) -> FastAPI:
     """Skip the session check (it needs PostgreSQL), as a user with every permission."""
     context = AuthContext(
-        user=MagicMock(must_change_password=False),
+        user=MagicMock(must_change_password=False, username="alex"),
         session=MagicMock(),
         permissions=frozenset(Permission),
     )

@@ -12,8 +12,8 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 
 from oacs.api.demo._http import (
-    DEFAULT_REVIEWER,
     NOT_FOUND,
+    Actor,
     Ai,
     BodyError,
     error,
@@ -48,6 +48,7 @@ async def _run_one(
     ai: DemoAi,
     event_id: str,
     request: Request,
+    actor: str,
     worker: ResidentWorker,
     unavailable: str,
     run: Callable[[View, Any], Awaitable[View | None]],
@@ -67,7 +68,7 @@ async def _run_one(
         entry = log(updated, body)
         await ai.store.log(
             {
-                "actor": DEFAULT_REVIEWER,
+                "actor": actor,
                 "action": entry["action"],
                 "event_id": view["event_id"],
                 "detail": entry["detail"],
@@ -79,7 +80,7 @@ async def _run_one(
 
 
 @router.post("/events/{event_id}/run-vlm", dependencies=[require_permission(Permission.ML_RUN)])
-async def run_vlm_event(event_id: str, request: Request, ai: Ai) -> Response:
+async def run_vlm_event(event_id: str, request: Request, ai: Ai, actor: Actor) -> Response:
     """Run the VLM arc check on one event and store its prediction."""
 
     def log(updated: View | None, _: Any) -> dict[str, Any]:
@@ -90,6 +91,7 @@ async def run_vlm_event(event_id: str, request: Request, ai: Ai) -> Response:
         ai,
         event_id,
         request,
+        actor,
         ai.workers.vlm,
         VLM_UNAVAILABLE,
         lambda view, _: analyze_vlm_one(ai.paths, ai.store, ai.workers, view),
@@ -101,7 +103,7 @@ async def run_vlm_event(event_id: str, request: Request, ai: Ai) -> Response:
     "/events/{event_id}/run-equipment-detection",
     dependencies=[require_permission(Permission.ML_RUN)],
 )
-async def run_equipment_event(event_id: str, request: Request, ai: Ai) -> Response:
+async def run_equipment_event(event_id: str, request: Request, ai: Ai, actor: Actor) -> Response:
     """Detect section insulators and neutral sections in one event (``confidenceThreshold``
     or ``conf`` optional, 0.01-0.99)."""
 
@@ -119,6 +121,7 @@ async def run_equipment_event(event_id: str, request: Request, ai: Ai) -> Respon
         ai,
         event_id,
         request,
+        actor,
         ai.workers.equipment,
         EQUIPMENT_UNAVAILABLE,
         lambda view, body: analyze_equipment_one(
@@ -131,7 +134,7 @@ async def run_equipment_event(event_id: str, request: Request, ai: Ai) -> Respon
 @router.post(
     "/events/{event_id}/run-spark-detection", dependencies=[require_permission(Permission.ML_RUN)]
 )
-async def run_spark_event(event_id: str, request: Request, ai: Ai) -> Response:
+async def run_spark_event(event_id: str, request: Request, ai: Ai, actor: Actor) -> Response:
     """Run the spark detector on one event and store its result."""
 
     def log(updated: View | None, _: Any) -> dict[str, Any]:
@@ -142,6 +145,7 @@ async def run_spark_event(event_id: str, request: Request, ai: Ai) -> Response:
         ai,
         event_id,
         request,
+        actor,
         ai.workers.spark,
         SPARK_UNAVAILABLE,
         lambda view, _: analyze_spark_one(ai.paths, ai.store, ai.workers, view),
@@ -155,6 +159,7 @@ async def run_spark_event(event_id: str, request: Request, ai: Ai) -> Response:
 async def _start_bulk(
     ai: DemoAi,
     request: Request,
+    actor: str,
     job: BulkJob,
     worker: ResidentWorker,
     running_message: str,
@@ -176,7 +181,7 @@ async def _start_bulk(
     ]
     if not targets:
         return js_json({"ok": True, "started": False, "total": 0, "message": "Nothing to analyze"})
-    job.start(ai.store, targets, lambda view: analyze(view, body))
+    job.start(ai.store, targets, actor, lambda view: analyze(view, body))
     return js_json({"ok": True, "started": True, "total": len(targets)})
 
 
@@ -189,12 +194,13 @@ def _status(job: BulkJob, worker: ResidentWorker) -> Response:
 
 
 @router.post("/admin/run-vlm", dependencies=[require_permission(Permission.ML_RUN)])
-async def run_vlm_all(request: Request, ai: Ai) -> Response:
+async def run_vlm_all(request: Request, ai: Ai, actor: Actor) -> Response:
     """VLM on every unverified event without a prediction (all of them with
     ``reanalyze: true``), in the background. Poll GET /admin/vlm-status."""
     return await _start_bulk(
         ai,
         request,
+        actor,
         ai.vlm_job,
         ai.workers.vlm,
         "VLM analysis already running",
@@ -211,11 +217,12 @@ async def vlm_status(ai: Ai) -> Response:
 
 
 @router.post("/admin/run-equipment-detection", dependencies=[require_permission(Permission.ML_RUN)])
-async def run_equipment_all(request: Request, ai: Ai) -> Response:
+async def run_equipment_all(request: Request, ai: Ai, actor: Actor) -> Response:
     """Equipment detection on every event not yet analysed, in the background."""
     return await _start_bulk(
         ai,
         request,
+        actor,
         ai.equipment_job,
         ai.workers.equipment,
         "Equipment detection already running",
@@ -235,11 +242,12 @@ async def equipment_status(ai: Ai) -> Response:
 
 
 @router.post("/admin/run-spark-detection", dependencies=[require_permission(Permission.ML_RUN)])
-async def run_spark_all(request: Request, ai: Ai) -> Response:
+async def run_spark_all(request: Request, ai: Ai, actor: Actor) -> Response:
     """Spark detection on every unverified event not yet analysed, in the background."""
     return await _start_bulk(
         ai,
         request,
+        actor,
         ai.spark_job,
         ai.workers.spark,
         "Spark detection already running",

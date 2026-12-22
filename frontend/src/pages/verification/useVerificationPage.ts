@@ -13,7 +13,7 @@ import {
   type EventView,
 } from "../../api";
 import { formatQueueAiLabel, modelArcText, sparkDetectionFor } from "../../constants";
-import { useReviewer, useThemeMode } from "../../main";
+import { useThemeMode } from "../../main";
 import { useLabelStudioProjects } from "../../hooks/useLabelStudioProjects";
 import { useCallbackRef } from "../useCallbackRef";
 import {
@@ -56,7 +56,6 @@ export function useVerificationPage() {
   const navigate = useNavigate();
   const { dark } = useThemeMode();
   const { message, modal } = App.useApp();
-  const { reviewer } = useReviewer();
   const labelStudio = useLabelStudioProjects();
 
   const [event, setEvent] = useState<EventView | null>(null);
@@ -607,7 +606,7 @@ export function useVerificationPage() {
     if (!event || d.kind !== "ai") return;
     setSaving(true);
     try {
-      const updated = await submitVerdict(event.event_id, v, reviewer || "oacs", verdictPayloadForDet(d), {
+      const updated = await submitVerdict(event.event_id, v, verdictPayloadForDet(d), {
         labelStudioProjectId: labelStudio.projectId,
         totalAiDetections: aiDets.length,
       });
@@ -633,7 +632,6 @@ export function useVerificationPage() {
         current = await submitVerdict(
           event.event_id,
           "correct",
-          reviewer || "oacs",
           verdictPayloadForDet(d),
           { labelStudioProjectId: labelStudio.projectId, totalAiDetections: aiDets.length },
         );
@@ -687,7 +685,7 @@ export function useVerificationPage() {
 
   const handleComment = async () => {
     if (!event || !commentText.trim()) return;
-    const updated = await addComment(event.event_id, commentText.trim(), reviewer || "anonymous");
+    const updated = await addComment(event.event_id, commentText.trim());
     setEvent(updated);
     setCommentText("");
     message.success("Comment added");
@@ -747,7 +745,6 @@ export function useVerificationPage() {
     navigate,
     dark,
     labelStudio,
-    reviewer,
     event,
     loading,
     saving,

@@ -235,7 +235,8 @@ uv run oacs revoke-role --username jdoe --role superadmin
   the route or its router. A test fails if one is missing.
 - A new permission also needs a migration that adds it to `permissions` and to `superadmin`.
 - **Managing roles:** `GET/POST /api/v1/roles`, `GET/PATCH/DELETE /api/v1/roles/{code}` and
-  `GET /api/v1/permissions`, with `roles.manage`. Nobody can create or change a role that has a
+  `GET /api/v1/permissions`, with `roles.manage` (`users.manage` can read both, `systems.manage`
+  the permissions). Nobody can create or change a role that has a
   permission they lack themselves. Default roles can be changed but not deleted, and a role
   someone holds cannot be deleted.
 - **Lines.** `uv run oacs set-lines --username jdoe --lines tml tcl` sets the lines a user covers

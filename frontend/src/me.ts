@@ -10,3 +10,14 @@ export const useCan = (permission: string) =>
 
 /** Codes of the lines the user covers. Empty when not assigned: start with every line. */
 export const useMyLines = () => useContext(MeContext)?.lines ?? [];
+
+/** Reads the signed-in user again, after a change to their own account or role. */
+export const RefreshMeContext = createContext<() => void>(() => {});
+export const useRefreshMe = () => useContext(RefreshMeContext);
+
+/** The signed-in user; only for pages inside the shell. */
+export function useMe(): Me {
+  const me = useContext(MeContext);
+  if (!me) throw new Error("useMe outside the signed-in shell");
+  return me;
+}
