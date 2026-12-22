@@ -55,6 +55,8 @@ class OpmsClient:
     """Blocking: call it through ``asyncio.to_thread``."""
 
     def __init__(self, settings: Settings) -> None:
+        if not settings.opms_base_url:
+            raise OpmsError("Set OACS_OPMS_BASE_URL")
         if not settings.opms_username or settings.opms_password is None:
             raise OpmsError("Set OACS_OPMS_USERNAME and OACS_OPMS_PASSWORD")
         if not settings.opms_base_url.lower().startswith("https://"):

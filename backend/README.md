@@ -298,9 +298,9 @@ stored). The migration creates them empty.
 
 ### Collecting from OPMS
 
-`services/opms/` reads NANNAR's openAPI. Set `OACS_OPMS_USERNAME` and `OACS_OPMS_PASSWORD`, and set
-the line up once. Every command can be run again: records are updated, and files we have are not
-fetched twice.
+`services/opms/` reads NANNAR's openAPI. Set `OACS_OPMS_BASE_URL` (ask the team for the
+address), `OACS_OPMS_USERNAME` and `OACS_OPMS_PASSWORD`, and set the line up once. Every command can
+be run again: records are updated, and files we have are not fetched twice.
 
 ```bash
 uv run oacs set-line --code tml --name "Tuen Ma Line" --opms-line tml2 --trains T27 --cutoff 01:00

@@ -91,6 +91,7 @@ class Settings(BaseSettings):
     media_root: Path = Path("../data")
 
     # OPMS, through NANNAR's openAPI. Its URLs hold the password, so they are never logged.
+    # No default: this repository is public, so the address is only ever set in the environment.
     opms_base_url: str = ""
     # NANNAR offers only plain HTTP so far, which shows the password and the data to anyone on
     # the way [PS §5.6.2; architecture, risk R1]. Staging and production refuse it unless this
@@ -182,8 +183,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _opms_encrypted(self) -> Self:
-        encrypted = self.opms_base_url.lower().startswith("https://")
-        if self.is_deployed and self.opms_username and not encrypted and not self.opms_allow_http:
+        plain = self.opms_base_url.lower().startswith("http://")
+        if self.is_deployed and self.opms_username and plain and not self.opms_allow_http:
             raise ValueError(
                 "OPMS would be called over plain HTTP. Set an https:// OACS_OPMS_BASE_URL, or "
                 "OACS_OPMS_ALLOW_HTTP=true to accept the risk"

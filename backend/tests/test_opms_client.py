@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from oacs.services.opms.client import OpmsClient, OpmsError
+from oacs.settings import Settings
 from tests.opms_fake import FakeOpms
 
 DAY = date(2026, 12, 15)
@@ -61,3 +62,11 @@ def test_errors_never_show_the_address(
         opms_client.query("tml2", "T27", DAY, DAY, 1, 10)
     assert "cret" not in caught.value.message
     assert caught.value.__suppress_context__
+
+
+def test_the_address_must_be_set() -> None:
+    settings = Settings(
+        _env_file=None, opms_base_url="", opms_username="user", opms_password="se/cret"
+    )
+    with pytest.raises(OpmsError, match="OACS_OPMS_BASE_URL"):
+        OpmsClient(settings)
