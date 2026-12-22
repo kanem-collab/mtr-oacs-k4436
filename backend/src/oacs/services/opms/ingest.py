@@ -45,6 +45,8 @@ MAX_FAILURES_SHOWN = 20
 MAX_FILE_BYTES = 1_000_000_000
 
 _FILE = re.compile(r"(?P<id>\d+)_(?P<camera>left|right)\.(?P<ext>jpg|mp4)", re.IGNORECASE)
+# A download by range also lists its alarms; the query already gave us those.
+_LISTING = re.compile(r"\d{8}-\d{8}\.csv")
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _TYPES = {"jpg": ("image", "image/jpeg"), "mp4": ("video", "video/mp4")}
 
@@ -196,6 +198,8 @@ def store_files(
                     raise OpmsError("a file in the download is too large")
                 # Only the last part of the name is used, so it cannot point elsewhere.
                 name = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                if _LISTING.fullmatch(name):
+                    continue
                 match = _FILE.fullmatch(name)
                 record = alarms.get(match["id"]) if match else None
                 key = ""

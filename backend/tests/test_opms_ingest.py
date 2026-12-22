@@ -95,6 +95,15 @@ def test_only_the_alarms_own_files_are_stored(tmp_path: Path) -> None:
     assert len([p for p in tmp_path.rglob("*") if p.is_file()]) == 1 + 1 + 5
 
 
+def test_download_by_range_holds_several_alarms(tmp_path: Path) -> None:
+    zipped = tmp_path / "a.zip"
+    zipped.write_bytes(archive("20261215-20261215.csv", "m/552392_left.jpg", "m/7_right.mp4"))
+    records = [to_record(RAW | {"faultId": n}, "tml") for n in (552392, 7, 8)]
+    unpacked = store_files(zipped, records, tmp_path / "media")
+    assert {k: len(files) for k, files in unpacked.media.items()} == {"552392": 1, "7": 1}
+    assert unpacked.quarantined == 0
+
+
 def test_empty_folder_means_no_media(tmp_path: Path) -> None:
     # What OPMS sends for alarms whose files it no longer has.
     zipped = tmp_path / "a.zip"
