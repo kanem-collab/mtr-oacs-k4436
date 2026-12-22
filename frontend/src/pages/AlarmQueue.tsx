@@ -4,6 +4,7 @@ import {
   FileImageOutlined,
   LeftOutlined,
   RightOutlined,
+  SearchOutlined,
   SettingOutlined,
   ThunderboltFilled,
   UploadOutlined,
@@ -13,6 +14,7 @@ import {
   App,
   Button,
   ConfigProvider,
+  Input,
   InputNumber,
   Popover,
   Progress,
@@ -158,8 +160,8 @@ export function AlarmQueue() {
   const myLines = useMyLines();
   const [filters, setFilters] = useState<Filters>(() => (myLines.length ? { line: myLines } : {}));
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
-  // What is typed in the Alarm filter; it reaches the query once typing pauses.
-  const [alarmText, setAlarmText] = useState("");
+  // What is typed in the search box; it reaches the query once typing pauses.
+  const [searchText, setSearchText] = useState("");
 
   const [rows, setRows] = useState<QueueRow[]>([]);
   // True until the first page arrives, so the empty state never shows before the loader.
@@ -234,11 +236,11 @@ export function AlarmQueue() {
     setFilters((f) => ({ ...f, [key]: value }));
   };
   useEffect(() => {
-    const wanted = alarmText.trim() || undefined;
-    if (wanted === filters.alarm) return;
-    const timer = window.setTimeout(() => setFilter("alarm", wanted), 300);
+    const wanted = searchText.trim() || undefined;
+    if (wanted === filters.search) return;
+    const timer = window.setTimeout(() => setFilter("search", wanted), 300);
     return () => window.clearTimeout(timer);
-  }, [alarmText, filters.alarm]);
+  }, [searchText, filters.search]);
 
   const goNext = () => {
     if (!nextCursor) return;
@@ -578,7 +580,7 @@ export function AlarmQueue() {
     restart();
     setFilters({});
     setRange(null);
-    setAlarmText("");
+    setSearchText("");
   };
 
   const listField = (key: ListFilter, label: string, opts: { value: string; label: string }[]): FilterField => ({
@@ -589,7 +591,6 @@ export function AlarmQueue() {
     value: filters[key] ?? [],
   });
   const filterFields: FilterField[] = [
-    { key: "alarm", label: "Alarm", kind: "text", placeholder: "All", value: alarmText },
     listField(
       "line",
       "Line",
@@ -740,6 +741,20 @@ export function AlarmQueue() {
           </div>
         </div>
 
+        {/* Free-text search, apart from the filters; it narrows whatever they pick. */}
+        <div className="aq-search-row">
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+            placeholder="Search alarm ID, station, next station, section or train"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            maxLength={64}
+            aria-label="Search alarms"
+            className="aq-search"
+          />
+        </div>
+
         <FilterBar
           fields={filterFields}
           onMulti={(key, v) => setFilter(key as ListFilter, v)}
@@ -748,7 +763,6 @@ export function AlarmQueue() {
             restart();
             setRange(v);
           }}
-          onText={(_, v) => setAlarmText(v)}
           onClearAll={clearFilters}
         />
 
