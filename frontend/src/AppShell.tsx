@@ -28,6 +28,7 @@ import { ModelPerformancePage } from "./pages/ModelPerformance";
 import { RolesPage } from "./pages/Roles";
 import { SystemsPage } from "./pages/Systems";
 import { UsersPage } from "./pages/Users";
+import { AlarmPage } from "./pages/AlarmPage";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { StationTrendsPage } from "./pages/StationTrends";
@@ -472,6 +473,7 @@ export function AppShell() {
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
+          <Route path="/alarms/:id" element={<AlarmPage />} />
           {/* The old address of Data & training. */}
           {adminPages.length > 0 && <Route path="/admin" element={<Navigate to={adminPages[0].path} replace />} />}
           <Route path="/account" element={<AccountPage onChanged={passwordChanged} />} />

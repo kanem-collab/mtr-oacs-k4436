@@ -10,3 +10,4 @@ A domain never queries another domain's tables; it calls that domain's service i
 def load_all_models() -> None:
     from oacs.models import alarms as _alarms  # noqa: F401
     from oacs.models import auth as _auth  # noqa: F401
+    from oacs.models import opms as _opms  # noqa: F401

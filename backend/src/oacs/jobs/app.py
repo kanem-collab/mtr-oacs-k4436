@@ -18,6 +18,7 @@ from oacs.settings import get_settings
 TASK_MODULES = [
     "oacs.jobs.examples",
     "oacs.tasks.auth",
+    "oacs.tasks.opms",
 ]
 
 _settings = get_settings()
@@ -47,17 +48,23 @@ celery_app.conf.update(
     worker_hijack_root_logger=False,
 )
 
-# Recurring jobs, run by `celery beat`. Example:
-#   from celery.schedules import crontab
-#   "opms-daily-collection": {
-#       "task": "opms.daily_collection",
-#       "schedule": crontab(hour=1, minute=0),
-#   },
+# Recurring jobs, run by `celery beat`.
 celery_app.conf.beat_schedule = {
     # Ended sessions and sign-in log rows past retention. Quiet hours, Hong Kong time.
     "auth-purge-expired": {
         "task": "auth.purge_expired",
         "schedule": crontab(hour=3, minute=15),
+    },
+    # Hourly, because each line has its own cut-off and a failed day is tried again. Does
+    # nothing when every finished day is complete.
+    "opms-collect-due": {
+        "task": "opms.collect_due",
+        "schedule": crontab(minute=5),
+    },
+    # Files take minutes each, so they are fetched a while at a time.
+    "opms-fetch-media": {
+        "task": "opms.fetch_media",
+        "schedule": crontab(minute="10,40"),
     },
 }
 

@@ -51,3 +51,22 @@ def test_signing_key_is_required_and_long() -> None:
         make(environment="production", database_password=STRONG)
     with pytest.raises(ValidationError, match="OACS_MEDIA_SIGNING_KEY"):
         make(media_signing_key="short")
+
+
+def test_plain_http_to_opms_must_be_accepted() -> None:
+    def deployed(**opms: object) -> Settings:
+        return Settings(
+            environment="production",
+            database_url="postgresql+asyncpg://oacs:long-and-random@db/oacs",
+            media_signing_key="k" * 32,
+            _env_file=None,
+            **opms,
+        )
+
+    deployed()  # OPMS is not used
+    with pytest.raises(ValidationError, match="OACS_OPMS_ALLOW_HTTP"):
+        deployed(opms_username="oacs", opms_base_url="http://opms.example/open/api")
+    deployed(
+        opms_username="oacs", opms_base_url="http://opms.example/open/api", opms_allow_http=True
+    )
+    deployed(opms_username="oacs", opms_base_url="https://opms.example/open/api")

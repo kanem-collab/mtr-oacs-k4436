@@ -8,17 +8,14 @@ from pydantic import BaseModel
 from oacs.models.alarms import Alarm, MediaFile
 from oacs.schemas.alarms.media import MediaLinks, MediaOut
 
-# The image shown in lists: the left camera's, else the right's.
+# The image shown in lists: the left camera's, else the right's; visible light before infrared.
 THUMBNAIL_ORDER = ("left", "right")
 
 
 def thumbnail(media: list[MediaFile]) -> MediaFile | None:
-    images = {
-        m.camera: m
-        for m in media
-        if m.kind == "image" and m.variant == "original" and m.spectrum == "visible"
-    }
-    return next((images[c] for c in THUMBNAIL_ORDER if c in images), None)
+    images = {m.camera: m for m in media if m.kind == "image" and m.variant == "original"}
+    found = [images[c] for c in THUMBNAIL_ORDER if c in images]
+    return next((m for m in found if m.spectrum == "visible"), found[0] if found else None)
 
 
 class AlarmSummary(BaseModel):
