@@ -1007,7 +1007,8 @@ export async function fetchNextUnverified(current?: {
 }
 
 export const mediaUrl = (path: string | null) =>
-  path ? `${DEMO}/media?path=${encodeURIComponent(path)}` : "";
+  // A file of an alarm in the database comes with its own signed link; demo files go by path.
+  path?.startsWith("/api/v1/media/") ? `${BACKEND_ORIGIN}${path}` : path ? `${DEMO}/media?path=${encodeURIComponent(path)}` : "";
 
 /** One event's OHL equipment detections as a download (an <a href>, so the session cookie goes with it). */
 export const equipmentDetectionsExportUrl = (eventId: string) =>

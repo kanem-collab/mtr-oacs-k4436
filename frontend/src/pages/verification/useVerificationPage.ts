@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { App } from "antd";
 import {
   addComment,
+  fetchAlarm,
   fetchEvent,
   fetchEvents,
   fetchNextUnverified,
@@ -10,6 +11,7 @@ import {
   runEventVlm,
   submitVerdict,
   verdictSuccessMessage,
+  type AlarmDetail,
   type EventView,
 } from "../../api";
 import { formatQueueAiLabel, modelArcText, sparkDetectionFor } from "../../constants";
@@ -26,6 +28,7 @@ import {
   type Det,
   type UiSide as Side,
 } from "./mapEventToDetections";
+import { eventFromAlarm, isAlarmId } from "./opmsEvent";
 import { buildInspFrameEntries } from "./inspFrameEntries";
 import { useInspectorVideoPreview } from "./useInspectorVideoPreview";
 import { demoPrimaryView, playbackMp4ForSide } from "./playbackVideo";
@@ -59,6 +62,8 @@ export function useVerificationPage() {
   const labelStudio = useLabelStudioProjects();
 
   const [event, setEvent] = useState<EventView | null>(null);
+  /** The alarm, when it comes from the database and not from the demo store. */
+  const [dbAlarm, setDbAlarm] = useState<AlarmDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [advancing, setAdvancing] = useState(false);
@@ -99,6 +104,8 @@ export function useVerificationPage() {
   const mediaStartOffsetRef = useRef<Record<ApiSide, number>>({ left: 0, right: 0 });
   const playableEndRef = useRef<Record<ApiSide, number>>({ left: 0, right: 0 });
   const playBothInFlightRef = useRef(false);
+  /** How often each video was loaded again by itself after an error. */
+  const videoRetriesRef = useRef<Record<Side, number>>({ L: 0, R: 0 });
   const [clipOpen, setClipOpen] = useState(false);
   const [vlmOpen, setVlmOpen] = useState(false);
 
@@ -199,8 +206,10 @@ export function useVerificationPage() {
   const loadEvent = useCallback(
     (eventId: string) => {
       setLoading(true);
-      fetchEvent(eventId)
-        .then((ev) => {
+      const found = isAlarmId(eventId) ? fetchAlarm(eventId) : null;
+      (found ? found.then(eventFromAlarm) : fetchEvent(eventId))
+        .then(async (ev) => {
+          setDbAlarm(await found);
           setEvent(ev);
           const primary = demoPrimaryView(ev);
           const primaryUi: Side = primary === "right" ? "R" : "L";
@@ -219,6 +228,7 @@ export function useVerificationPage() {
           setSideTime({ ...ZERO_SIDE_TIMES });
           setSidePlayingState({ ...ZERO_SIDE_PLAYING });
           setMediaErrors({ L: null, R: null });
+          videoRetriesRef.current = { L: 0, R: 0 };
           leftDur.current = 0;
           rightDur.current = 0;
           setLeftDurationMs(0);
@@ -743,12 +753,53 @@ export function useVerificationPage() {
     setMediaErrors((prev) => ({ ...prev, [side]: null }));
   };
 
+  /** Loads the video again and goes back to where it was. */
+  const reloadVideo = (side: Side, el: HTMLVideoElement, resume: boolean) => {
+    const at = videoMsFromTimeline(side, sideTimesRef.current[side]) / 1000;
+    el.addEventListener(
+      "loadeddata",
+      () => {
+        if (at > 0) el.currentTime = at;
+        if (resume) void el.play().catch(() => setSidePlaying(side, false));
+      },
+      { once: true },
+    );
+    el.load();
+  };
+
+  const onVideoError = (side: Side) => {
+    const el = videoForSide(uiToApi(side));
+    if (!el) return;
+    console.warn(`Video ${side} failed: code ${el.error?.code}`, el.error?.message);
+    const resume = playingSidesRef.current[side];
+    setSidePlaying(side, false);
+    // Most failures are a dropped connection, so try twice more before saying so.
+    if (videoRetriesRef.current[side] < 2) {
+      const wait = 800 * ++videoRetriesRef.current[side];
+      window.setTimeout(() => {
+        if (el.isConnected && el.error) reloadVideo(side, el, resume);
+      }, wait);
+      return;
+    }
+    setMediaErrors((prev) => ({ ...prev, [side]: "The video did not load" }));
+  };
+
+  const retryVideo = (side: Side) => {
+    const el = videoForSide(uiToApi(side));
+    if (!el) return;
+    videoRetriesRef.current[side] = 0;
+    setMediaErrors((prev) => ({ ...prev, [side]: null }));
+    reloadVideo(side, el, false);
+  };
+
   return {
     id,
     navigate,
     dark,
     labelStudio,
     event,
+    dbAlarm,
+    reload: () => id && loadEvent(id),
     loading,
     saving,
     advancing,
@@ -829,7 +880,8 @@ export function useVerificationPage() {
       initMediaTimeline(api);
     },
     onVideoProgress: refreshPlayableExtents,
-    onVideoError: (side: Side) => setMediaErrors((prev) => ({ ...prev, [side]: "Media failed to load" })),
+    onVideoError,
+    retryVideo,
     onVideoTimeUpdate: (side: Side, api: ApiSide) => {
       const el = videoForSide(api);
       if (!el || !playingSidesRef.current[side]) return;

@@ -224,13 +224,34 @@
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
   transition: box-shadow 0.15s ease;
 }
+/* One camera without a photo keeps the size it has beside the other (half, less the gap), so switching
+   between Both, Left and Right does not move the page. Full screen shows it large. */
 .vf-video-single {
-  max-width: 880px;
+  flex: 0 0 calc(50% - 4px);
 }
 .vf-video-active {
   box-shadow: 0 0 0 2px var(--vf-primary);
 }
-.vf-video video {
+.vf-zoom,
+.vf-zoom-inner {
+  width: 100%;
+  height: 100%;
+}
+.vf-zoom-inner {
+  transform-origin: 0 0;
+}
+.vf-zoomed {
+  cursor: grab;
+  touch-action: none;
+}
+.vf-zoomed:active {
+  cursor: grabbing;
+}
+.vf-photo {
+  cursor: default;
+}
+.vf-video video,
+.vf-video img {
   display: block;
   width: 100%;
   height: 100%;
@@ -259,7 +280,7 @@
   right: 8px;
   display: flex;
   gap: 4px;
-  opacity: 0;
+  opacity: 0.7;
   transition: opacity 0.15s ease;
 }
 .vf-video:hover .vf-video-tools,
@@ -280,7 +301,11 @@
   cursor: pointer;
   transition: background 0.15s ease;
 }
-.vf-icon-btn:hover {
+.vf-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.vf-icon-btn:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.8);
 }
 .vf-video-empty {
@@ -308,6 +333,18 @@
   background: rgba(207, 19, 34, 0.85);
   color: #fff;
   font-size: 12px;
+  white-space: nowrap;
+}
+.vf-video-error button {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* Transport, inside the stage */
@@ -360,6 +397,15 @@
   background: rgba(22, 119, 255, 0.35);
   color: #fff;
 }
+.vf-loop {
+  width: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.vf-loop.vf-t-on,
+.vf-loop.vf-t-on:hover {
+  background: var(--vf-primary);
+}
 .vf-time {
   margin-left: 8px;
   font-variant-numeric: tabular-nums;
@@ -387,9 +433,12 @@
   text-align: center;
   color: rgba(255, 255, 255, 0.7);
 }
+.vf-speed {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .vf-seg {
   display: inline-flex;
-  margin-left: auto;
   padding: 3px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.06);

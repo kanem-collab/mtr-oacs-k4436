@@ -8,7 +8,7 @@ import { ApiError, fetchAlarms, fetchEvent, type AlarmQuery, type AlarmSummary }
  */
 export interface ReviewItem {
   alarm: AlarmSummary;
-  /** Whether the demo store has an event for it, so it opens in the review tools. */
+  /** Whether the demo store has an event for it, so its AI results and labels can be reviewed. */
   reviewable: boolean;
 }
 
@@ -23,9 +23,9 @@ export interface ReviewList {
   items: ReviewItem[];
 }
 
-/** The page that shows the alarm: the review tools for a demo event, else the alarm's own page. */
+/** The alarm on the verification page: by its demo event if it has one, else from the database. */
 export const alarmPath = ({ alarm, reviewable }: ReviewItem) =>
-  reviewable ? `/verify/${alarm.source_alarm_id}` : `/alarms/${alarm.id}`;
+  `/verify/${reviewable ? alarm.source_alarm_id : alarm.id}`;
 
 const KEY = "oacs.reviewList";
 
