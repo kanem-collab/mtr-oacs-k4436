@@ -24,7 +24,7 @@ Many = Annotated[list[str], Query()]
 async def alarm_queue(
     db: DbSession,
     links: Links,
-    alarm: Annotated[str | None, Query(max_length=64)] = None,
+    search: Annotated[str | None, Query(max_length=64)] = None,
     line: Many = [],  # noqa: B006 - FastAPI copies query defaults
     train: Many = [],  # noqa: B006
     day_from: Annotated[date | None, Query(alias="from")] = None,
@@ -41,13 +41,14 @@ async def alarm_queue(
 ) -> AlarmPage:
     """Alarms newest first, a page at a time.
 
-    ``alarm`` matches alarms whose ID contains it, in any case. Repeat a filter to match any of
-    several values (``?line=tml&line=tcl``). ``from`` and ``to``
+    ``search`` matches alarms whose ID, station, next station, section or train number contains
+    it, in any case, and works with the other filters. Repeat a filter
+    to match any of several values (``?line=tml&line=tcl``). ``from`` and ``to``
     are operating days, inclusive. Pass the response's ``next_cursor`` as ``cursor`` for the next
     page. ``total`` counts every alarm that matches the filters, on all pages.
     """
     filters = AlarmFilters(
-        alarm=alarm,
+        search=search,
         lines=tuple(line),
         trains=tuple(train),
         day_from=day_from,

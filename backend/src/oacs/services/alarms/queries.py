@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Select, func, select, tuple_
+from sqlalchemy import Select, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +19,16 @@ DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 
 
+# What the free-text search looks in.
+SEARCHED_COLUMNS = (
+    Alarm.source_alarm_id,
+    Alarm.station,
+    Alarm.next_station,
+    Alarm.fault_section,
+    Alarm.train_no,
+)
+
+
 class InvalidCursorError(AppError):
     code = "invalid_cursor"
 
@@ -27,8 +37,8 @@ class InvalidCursorError(AppError):
 class AlarmFilters:
     """Each field narrows the list; a list field matches any of its values; empty means all."""
 
-    # Part of an alarm's ID (source_alarm_id), any case.
-    alarm: str | None = None
+    # Free text: part of the alarm ID, station, next station, section or train number, any case.
+    search: str | None = None
     lines: tuple[str, ...] = ()
     trains: tuple[str, ...] = ()
     # Operating days, inclusive at both ends.
@@ -85,8 +95,10 @@ def apply_filters(query: Select[Alarm], filters: AlarmFilters) -> Select[Alarm]:
     for column, values in columns:
         if values:
             query = query.where(column.in_(values))
-    if filters.alarm and filters.alarm.strip():
-        query = query.where(Alarm.source_alarm_id.icontains(filters.alarm.strip(), autoescape=True))
+    if filters.search and (needle := filters.search.strip()):
+        query = query.where(
+            or_(*(column.icontains(needle, autoescape=True) for column in SEARCHED_COLUMNS))
+        )
     if filters.day_from:
         query = query.where(Alarm.operating_day >= filters.day_from)
     if filters.day_to:
