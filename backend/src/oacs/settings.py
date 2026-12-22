@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     opms_base_url: str = ""
     opms_username: str = ""
     opms_password: SecretStr | None = None
+    # Clips to collect per day at least [PS §4.5.9.1]. Fewer is reported, not an error.
+    opms_daily_clip_minimum: int = Field(default=800, ge=0)
 
     # Signs the links to media files, which open one file without a session. At least 32
     # characters, and the same on every copy of the API. Empty in development: a random key,

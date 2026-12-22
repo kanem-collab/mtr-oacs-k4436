@@ -81,6 +81,8 @@ def _failures(failed: list[str]) -> str:
 @dataclass
 class IngestResult:
     found: int = 0  # what OPMS says there is, whatever the limit
+    received: int = 0  # what it sent
+    expected: int = 0  # of those, readable and in the operating day asked for
     created: int = 0
     updated: int = 0
     alarm_ids: list[str] = field(default_factory=list)
@@ -258,8 +260,10 @@ async def ingest(
     first: date,
     last: date,
     limit: int | None = None,
+    operating_day: date | None = None,
 ) -> IngestResult:
-    """Save the records of a line's alarms for these days, at most ``limit`` of them."""
+    """Save the records of a line's alarms for these calendar days, at most ``limit`` of them;
+    with ``operating_day``, only those that belong to it."""
     if first > last:
         raise OpmsError("The first day is after the last")
     result = IngestResult()
@@ -273,10 +277,14 @@ async def ingest(
     for train in trains:
         async for page in alarm_pages(client, line.opms_line_id, train, first, last, PAGE_SIZE):
             result.found += page.total if page.number == 1 else 0
+            result.received += len(page.records)
             records = []
             for raw in page.records[:left]:
                 try:
                     record = to_record(raw, line.code, line.data_cutoff)
+                    if operating_day not in (None, record.operating_day):
+                        continue
+                    result.expected += 1
                     if record.train_no not in trains:
                         raise OpmsError(f"train {record.train_no} is not set up on this line")
                     records.append(record)

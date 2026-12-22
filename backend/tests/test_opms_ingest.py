@@ -2,16 +2,14 @@
 
 import hashlib
 import zipfile
-from collections.abc import AsyncIterator
 from datetime import date, time
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from oacs.models.alarms import Alarm, Line, MediaFile, Train
-from oacs.services.alarms.ingest import ensure_line, ensure_train
+from oacs.models.alarms import Alarm, MediaFile
 from oacs.services.opms.client import OpmsClient, OpmsError
 from oacs.services.opms.ingest import (
     IngestResult,
@@ -112,26 +110,9 @@ def test_empty_folder_means_no_media(tmp_path: Path) -> None:
     assert (unpacked.media, unpacked.quarantined) == ({}, 0)
 
 
-@pytest.fixture
-async def sessions(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    """Commits for real, on a line of its own: other tests count the alarms on theirs."""
-    engine = create_async_engine(database_url)
-    async with AsyncSession(engine) as db:
-        await ensure_line(db, code="opmstest", name="Test", opms_line_id="test1")
-        await ensure_train(db, line_code="opmstest", opms_train_no="T27")
-        await db.commit()
-    yield async_sessionmaker(engine, expire_on_commit=False)
-    async with AsyncSession(engine) as db:
-        await db.execute(delete(Alarm).where(Alarm.line_code == "opmstest"))
-        await db.execute(delete(Train).where(Train.line_code == "opmstest"))
-        await db.execute(delete(Line).where(Line.code == "opmstest"))
-        await db.commit()
-    await engine.dispose()
-
-
 @pytest.mark.db
 async def test_records_then_files(
-    sessions: async_sessionmaker[AsyncSession],
+    opms_sessions: async_sessionmaker[AsyncSession],
     opms: FakeOpms,
     opms_client: OpmsClient,
     tmp_path: Path,
@@ -143,11 +124,11 @@ async def test_records_then_files(
     ]
 
     async def save() -> IngestResult:
-        return await ingest(sessions, opms_client, line_code="opmstest", first=DAY, last=DAY)
+        return await ingest(opms_sessions, opms_client, line_code="opmstest", first=DAY, last=DAY)
 
     async def fetch(limit: int | None = None, seconds: float | None = None) -> MediaResult:
         return await fetch_media(
-            sessions, opms_client, tmp_path, line_code="opmstest",
+            opms_sessions, opms_client, tmp_path, line_code="opmstest",
             first=DAY, last=DAY, limit=limit, seconds=seconds,
         )  # fmt: skip
 
@@ -167,7 +148,7 @@ async def test_records_then_files(
 
     # Saving the records again keeps the files.
     assert ((again := await save()).created, again.updated) == (0, 2)
-    async with sessions() as db:
+    async with opms_sessions() as db:
         query = select(MediaFile.storage_key).join(Alarm).where(Alarm.line_code == "opmstest")
         keys = list(await db.scalars(query))
     assert len(keys) == 2 and all((tmp_path / key).is_file() for key in keys)
@@ -175,8 +156,10 @@ async def test_records_then_files(
 
 @pytest.mark.db
 async def test_limit(
-    sessions: async_sessionmaker[AsyncSession], opms: FakeOpms, opms_client: OpmsClient
+    opms_sessions: async_sessionmaker[AsyncSession], opms: FakeOpms, opms_client: OpmsClient
 ) -> None:
     opms.records = [RAW | {"faultId": n} for n in range(1, 6)]
-    saved = await ingest(sessions, opms_client, line_code="opmstest", first=DAY, last=DAY, limit=2)
+    saved = await ingest(
+        opms_sessions, opms_client, line_code="opmstest", first=DAY, last=DAY, limit=2
+    )
     assert (saved.found, saved.created, saved.alarm_ids) == (5, 2, ["1", "2"])

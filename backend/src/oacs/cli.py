@@ -10,6 +10,7 @@
                   [--cutoff 01:00]
     oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--no-media]
                      [--limit 3]
+    oacs opms-collect --line tml --day 2026-12-15
     oacs opms-media --line tml --from 2026-12-15 --to 2026-12-21 [--limit 50]
     oacs demo sync-queue | clear-queue | validate-detections
 
@@ -50,6 +51,7 @@ from oacs.services.demo import commands as demo_commands
 from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.store import DemoStore
 from oacs.services.opms.client import OpmsClient
+from oacs.services.opms.collection import collect_day, run_summary
 from oacs.services.opms.ingest import fetch_media, ingest
 from oacs.settings import get_settings
 
@@ -155,6 +157,23 @@ async def _set_line(args: argparse.Namespace) -> str:
         )
 
     return await _in_transaction(work)
+
+
+async def _opms_collect(args: argparse.Namespace) -> bool:
+    settings = get_settings()
+    engine = create_async_engine(settings.database_url.get_secret_value(), poolclass=NullPool)
+    try:
+        run = await collect_day(
+            create_session_factory(engine),
+            OpmsClient(settings),
+            line_code=args.line,
+            day=args.day,
+            clip_minimum=settings.opms_daily_clip_minimum,
+        )
+    finally:
+        await engine.dispose()
+    print(run_summary(run))
+    return run.status == "complete"
 
 
 async def _opms(args: argparse.Namespace) -> bool:
@@ -283,6 +302,12 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--to", dest="last", type=date.fromisoformat, required=True)
         command.add_argument("--limit", type=_positive, help=limit)
 
+    collect = commands.add_parser(
+        "opms-collect", help="save one operating day's records and compare the count with OPMS"
+    )
+    collect.add_argument("--line", required=True, help="OACS line code, for example tml")
+    collect.add_argument("--day", type=date.fromisoformat, required=True)
+
     demo = commands.add_parser("demo", help="work on the demo alarm queue files")
     demo_actions = demo.add_subparsers(dest="action", required=True)
     demo_actions.add_parser(
@@ -326,6 +351,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_seed_alarms(args)))
         elif args.command == "set-line":
             print(asyncio.run(_set_line(args)))
+        elif args.command == "opms-collect":
+            return 0 if asyncio.run(_opms_collect(args)) else 1
         elif args.command in ("opms-ingest", "opms-media"):
             return 0 if asyncio.run(_opms(args)) else 1
         elif args.command == "demo":
