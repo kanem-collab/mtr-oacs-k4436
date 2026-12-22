@@ -33,6 +33,10 @@ class AlarmSummary(BaseModel):
     # Numbers as JSON numbers. Units are not yet confirmed by NANNAR.
     distance_from_last_station: float | None
     chainage: float | None
+    # The nearest equipment on the same track and how many metres away it is: not the cause.
+    equipment_name: str | None
+    equipment_kind: str | None
+    equipment_distance: float | None
     speed: float | None
     fault_type: str | None
     fault_value: float | None
@@ -91,6 +95,9 @@ def _summary_fields(alarm: Alarm, links: MediaLinks) -> dict[str, object]:
         "next_station": alarm.next_station,
         "distance_from_last_station": _number(alarm.distance_from_last_station),
         "chainage": _number(alarm.chainage),
+        "equipment_name": alarm.equipment_name,
+        "equipment_kind": alarm.equipment_kind,
+        "equipment_distance": _number(alarm.equipment_distance),
         "speed": _number(alarm.speed),
         "fault_type": alarm.fault_type,
         "fault_value": _number(alarm.fault_value),

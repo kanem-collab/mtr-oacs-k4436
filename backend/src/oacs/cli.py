@@ -9,6 +9,7 @@
     oacs set-line --code erl [--name "East Rail Line"] [--opms-line erl] [--trains T5]
                   [--cutoff 01:00] [--right-camera infrared]
     oacs import-chainages --line tml --file mapping.xlsx --stations mtr_lines_and_stations.csv
+    oacs import-equipment --line tml --file mapping.xlsx
     oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--no-media]
                      [--limit 3]
     oacs opms-collect --line tml --day 2026-12-15
@@ -39,8 +40,8 @@ from oacs.core.db import create_session_factory, session_scope
 from oacs.core.errors import AppError, NotFoundError
 from oacs.models.alarms._common import SPECTRUMS
 from oacs.models.auth import User
-from oacs.services.alarms.chainage import import_chainages
 from oacs.services.alarms.lines import set_line
+from oacs.services.alarms.location import import_chainages, import_equipment
 from oacs.services.alarms.seed import (
     SeedResult,
     delete_demo_alarms,
@@ -165,8 +166,10 @@ async def _set_line(args: argparse.Namespace) -> str:
     return await _in_transaction(work)
 
 
-async def _import_chainages(args: argparse.Namespace) -> str:
+async def _import_mapping(args: argparse.Namespace) -> str:
     async def work(session: AsyncSession) -> str:
+        if args.command == "import-equipment":
+            return (await import_equipment(session, args.line, args.file)).summary()
         return (await import_chainages(session, args.line, args.file, args.stations)).summary()
 
     return await _in_transaction(work)
@@ -308,8 +311,13 @@ def _parser() -> argparse.ArgumentParser:
         "import-chainages",
         help="load a line's station chainages from MTR's table, and work out its alarms' chainage",
     )
-    places.add_argument("--line", required=True, help="OACS line code, for example tml")
-    places.add_argument("--file", type=Path, required=True, help="MTR's Excel mapping table")
+    equipment = commands.add_parser(
+        "import-equipment",
+        help="load a line's equipment from MTR's table, and find what is nearest to its alarms",
+    )
+    for command in (places, equipment):
+        command.add_argument("--line", required=True, help="OACS line code, for example tml")
+        command.add_argument("--file", type=Path, required=True, help="MTR's Excel mapping table")
     places.add_argument(
         "--stations", type=Path, required=True, help="MTR open data's mtr_lines_and_stations.csv"
     )
@@ -379,8 +387,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_seed_alarms(args)))
         elif args.command == "set-line":
             print(asyncio.run(_set_line(args)))
-        elif args.command == "import-chainages":
-            print(asyncio.run(_import_chainages(args)))
+        elif args.command in ("import-chainages", "import-equipment"):
+            print(asyncio.run(_import_mapping(args)))
         elif args.command == "opms-collect":
             return 0 if asyncio.run(_opms_collect(args)) else 1
         elif args.command in ("opms-ingest", "opms-media"):

@@ -297,16 +297,20 @@ stored). The migration creates them empty.
   (`services/alarms/chainage.py`). The midpoints come from MTR's equipment mapping table; the
   direction is read from the two stations. It stays empty if a value is missing or the distance
   goes past the next station. NANNAR has not confirmed that OPMS measures from the midpoint.
-- **Not yet:** equipment at the chainage, labels and verdicts.
+- **Nearest equipment** is the closest section insulator, neutral section or overlap on the same
+  track, with its distance (`services/alarms/equipment.py`). It is not the cause of the alarm: the
+  chainage may be off, and MTR has not said how close counts as a match.
+- **Not yet:** labels and verdicts.
 
-### Station chainages
+### Station chainages and equipment
 
 ```bash
 curl -O https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv  # station codes and names
 uv run oacs import-chainages --line tml --file "<MTR's mapping table>.xlsx" --stations mtr_lines_and_stations.csv
+uv run oacs import-equipment --line tml --file "<MTR's mapping table>.xlsx"
 ```
 
-This replaces the line's chainages, works out its alarms' chainage again, and lists rows to check
+Each replaces what the line had, works out where its alarms are again, and lists rows to check
 with MTR. MTR's table is not public: keep it out of the repository.
 
 ### Collecting from OPMS

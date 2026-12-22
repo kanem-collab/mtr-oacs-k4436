@@ -58,6 +58,9 @@ class AlarmRecord:
     next_station: str | None = None
     distance_from_last_station: Decimal | None = None
     chainage: Decimal | None = None
+    equipment_name: str | None = None
+    equipment_kind: str | None = None
+    equipment_distance: Decimal | None = None
     speed: Decimal | None = None
     fault_item: str | None = None
     fault_type: str | None = None
@@ -209,6 +212,9 @@ async def _upsert(
             "next_station": record.next_station,
             "distance_from_last_station": record.distance_from_last_station,
             "chainage": record.chainage,
+            "equipment_name": record.equipment_name,
+            "equipment_kind": record.equipment_kind,
+            "equipment_distance": record.equipment_distance,
             "speed": record.speed,
             "fault_item": record.fault_item,
             "fault_type": record.fault_type,
