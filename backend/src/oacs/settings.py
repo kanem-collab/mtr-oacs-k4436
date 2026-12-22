@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     opms_collect_lines: list[str] = []
     # Clips to collect per day at least [PS §4.5.9.1]. Fewer is reported, not an error.
     opms_daily_clip_minimum: int = Field(default=800, ge=0)
+    # Downloading files stops while the media disk has less than this free (2 GB by default).
+    opms_min_free_bytes: int = Field(default=2_000_000_000, ge=0)
 
     # Signs the links to media files, which open one file without a session. At least 32
     # characters, and the same on every copy of the API. Empty in development: a random key,

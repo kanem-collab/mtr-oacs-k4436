@@ -283,6 +283,15 @@
   border-top: 1px solid;
 }
 
+.aq-count {
+  color: rgba(0, 0, 0, 0.88);
+  font-weight: 500;
+}
+.aq-page {
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
 /* ---- Floating bar for the selected alarms -------------------------------- */
 .aq-bulk-dock {
   position: sticky;
@@ -374,6 +383,9 @@
 /* ---- Dark mode ------------------------------------------------------------ */
 .aq-dark .aq-sub {
   color: rgba(255, 255, 255, 0.45);
+}
+.aq-dark .aq-count {
+  color: rgba(255, 255, 255, 0.85);
 }
 .aq-dark .aq-muted {
   color: rgba(255, 255, 255, 0.35);

@@ -224,6 +224,7 @@ async def _opms(args: argparse.Namespace) -> bool:
                 last=args.last,
                 only=only,
                 limit=args.limit,
+                min_free_bytes=settings.opms_min_free_bytes,
             )
             print(media.summary())
             failed = failed or bool(media.failed)

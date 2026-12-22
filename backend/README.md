@@ -331,7 +331,9 @@ uv run oacs opms-collect --line tml --day 2026-12-15   # one operating day, comp
 - **Every day:** name the lines in `OACS_OPMS_COLLECT_LINES`, for example `["tml"]`, and run a worker
   and beat. Each hour the worker collects the finished operating days of the last week that are not
   complete; twice an hour it fetches files for 20 minutes. The worker needs the same
-  `OACS_MEDIA_ROOT` as the API. Off by default.
+  `OACS_MEDIA_ROOT` as the API. Off by default. A day without alarms is asked about again once a
+  day, in case OPMS was late. Downloads stop while the disk has less than
+  `OACS_OPMS_MIN_FREE_BYTES` free (2 GB).
 - **`collection_runs`** has a row per attempt: alarms at OPMS and here, what went wrong, and the
   video clips against `OACS_OPMS_DAILY_CLIP_MINIMUM` (800).
 - **Files that are not what they should be** go to `opms/quarantine/` under the media root.
