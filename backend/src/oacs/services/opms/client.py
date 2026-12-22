@@ -4,11 +4,14 @@ The API takes the password and key in the URL, over plain HTTP. So no URL may re
 error message: errors here name the operation, never the address.
 """
 
+import http.client
 import json
 import shutil
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -21,15 +24,21 @@ from oacs.settings import Settings
 TIMEOUT_SECONDS = 60
 OK = 10000
 KEY_ENDED = frozenset({10007, 10008})
+NETWORK_ERROR = 10001
+TOO_MANY_DAYS = 10005
+# Seconds to wait before trying again after a network error.
+RETRY_DELAYS = (2.0, 10.0)
 MAX_DAYS = 7
 
 
 class OpmsError(AppError):
     code = "opms_error"
 
-    def __init__(self, message: str, opms_code: int | None = None) -> None:
+    def __init__(self, message: str, opms_code: int | None = None, *, retry: bool = False) -> None:
         super().__init__(message)
         self.opms_code = opms_code
+        # The same call may work in a moment.
+        self.retry = retry or opms_code == NETWORK_ERROR
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,28 +62,49 @@ class OpmsClient:
         self, line_id: str, train_no: str, first: date, last: date, page: int, page_size: int
     ) -> AlarmPage:
         """One page of alarms. At most 7 days per request."""
-        path = ("query", line_id, train_no.lower(), f"{first:%Y%m%d}", f"{last:%Y%m%d}")
-        try:
-            data = self._query(*path, str(page), str(page_size))
-        except OpmsError as error:
-            if error.opms_code not in KEY_ENDED:
-                raise
-            self._key = None  # get a new one, once
-            data = self._query(*path, str(page), str(page_size))
+        path = ("query", line_id, train_no.lower(), *_days(first, last), str(page), str(page_size))
+        data = self._call(lambda: self._query(*path))
         if not isinstance(data, dict) or not isinstance(data.get("list"), list):
             raise OpmsError("OPMS query: unexpected answer")
         return AlarmPage(total=int(data.get("total") or 0), records=data["list"])
 
     def download(self, line_id: str, train_no: str, fault_id: str, target: Path) -> None:
-        """Save the alarm's zip file to ``target``."""
+        """Save one alarm's zip file to ``target``."""
         path = ("download", line_id, train_no.lower(), fault_id)
-        try:
-            self._download(path, target)
-        except OpmsError as error:
-            if error.opms_code not in KEY_ENDED:
-                raise
-            self._key = None
-            self._download(path, target)
+        self._call(lambda: self._download(path, target))
+
+    def download_range(
+        self,
+        line_id: str,
+        train_no: str,
+        first: date,
+        last: date,
+        page: int,
+        page_size: int,
+        target: Path,
+    ) -> None:
+        """Save one zip file with the files of a whole page of alarms: the same alarms that
+        ``query`` lists for these arguments."""
+        days = _days(first, last)
+        path = ("download", line_id, train_no.lower(), *days, str(page), str(page_size))
+        self._call(lambda: self._download(path, target))
+
+    def _call[T](self, work: Callable[[], T]) -> T:
+        """Do the work, with a new key once if ours has ended, and again after network errors."""
+        delays = iter(RETRY_DELAYS)
+        renewed = False
+        while True:
+            try:
+                return work()
+            except OpmsError as error:
+                if error.opms_code in KEY_ENDED and not renewed:
+                    renewed = True
+                    self._key = None
+                    continue
+                delay = next(delays, None) if error.retry else None
+                if delay is None:
+                    raise
+            time.sleep(delay)
 
     def _query(self, *path: str) -> Any:
         with self._open("query", *path, self._get_key()) as response:
@@ -85,8 +115,9 @@ class OpmsClient:
             try:
                 with target.open("wb") as file:
                     shutil.copyfileobj(response, file)
-            except OSError as error:
-                raise OpmsError(f"OPMS download stopped: {type(error).__name__}") from None
+            except (OSError, http.client.HTTPException) as error:
+                name = type(error).__name__
+                raise OpmsError(f"OPMS download stopped: {name}", retry=True) from None
         with target.open("rb") as file:
             start = file.read(1)
         if start == b"{":  # an error arrives as JSON, also with status 200
@@ -107,16 +138,24 @@ class OpmsClient:
         try:
             return urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS)  # noqa: S310 - from settings
         except urllib.error.HTTPError as error:
-            raise OpmsError(f"OPMS {operation}: HTTP {error.code}") from None
-        except (OSError, ValueError) as error:
-            raise OpmsError(f"OPMS {operation}: no answer ({type(error).__name__})") from None
+            raise OpmsError(
+                f"OPMS {operation}: HTTP {error.code}", retry=error.code >= 500
+            ) from None
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            name = type(error).__name__
+            raise OpmsError(f"OPMS {operation}: no answer ({name})", retry=True) from None
 
     @staticmethod
     def _read(response: Any) -> bytes:
         try:
             return bytes(response.read())
-        except OSError as error:
-            raise OpmsError(f"OPMS stopped answering: {type(error).__name__}") from None
+        except (OSError, http.client.HTTPException) as error:
+            name = type(error).__name__
+            raise OpmsError(f"OPMS stopped answering: {name}", retry=True) from None
+
+
+def _days(first: date, last: date) -> tuple[str, str]:
+    return f"{first:%Y%m%d}", f"{last:%Y%m%d}"
 
 
 def _data(operation: str, body: bytes) -> Any:
