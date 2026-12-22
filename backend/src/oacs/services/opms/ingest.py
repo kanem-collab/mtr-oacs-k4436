@@ -69,6 +69,9 @@ STATIONS = {
     "九龙塘": "Kowloon Tong", "沙田": "Sha Tin", "火炭": "Fo Tan", "马场": "Racecourse",
     "大学": "University", "大埔墟": "Tai Po Market", "太和": "Tai Wo", "粉岭": "Fanling",
     "上水": "Sheung Shui", "罗湖": "Lo Wu", "落马洲": "Lok Ma Chau",
+    # Tung Chung Line (Nam Cheong is above)
+    "香港": "Hong Kong", "九龙": "Kowloon", "奥运": "Olympic", "荔景": "Lai King",
+    "青衣": "Tsing Yi", "欣澳": "Sunny Bay", "东涌": "Tung Chung",
 }  # fmt: skip
 
 
