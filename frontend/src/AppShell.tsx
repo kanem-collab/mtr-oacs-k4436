@@ -30,6 +30,7 @@ import { SystemsPage } from "./pages/Systems";
 import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
+import { StationTrendsPage } from "./pages/StationTrends";
 import { kodiflyTokens } from "./theme";
 
 interface MenuPage {
@@ -50,6 +51,13 @@ const PAGES: MenuPage[] = [
     icon: <LineChartOutlined />,
     needs: "dashboard.view",
     element: <ModelPerformancePage />,
+  },
+  {
+    path: "/trends",
+    name: "Station Trends",
+    icon: <LineChartOutlined />,
+    needs: "alarms.view",
+    element: <StationTrendsPage />,
   },
 ];
 

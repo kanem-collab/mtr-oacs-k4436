@@ -8,7 +8,7 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.alarms import detail, filters, queue
+from oacs.api.alarms import detail, filters, queue, trends_routes
 from oacs.api.deps import require_permission
 from oacs.services.auth.permissions import Permission
 
@@ -20,3 +20,4 @@ router.include_router(queue.router, prefix=PREFIX)
 # Before the detail route, so "filters" is not read as an alarm ID.
 router.include_router(filters.router, prefix=PREFIX)
 router.include_router(detail.router, prefix=PREFIX)
+router.include_router(trends_routes.router, prefix=PREFIX)
