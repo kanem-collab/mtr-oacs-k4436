@@ -247,6 +247,8 @@ export function AlarmQueue() {
     setCursors((c) => [...c.slice(0, pageIndex + 1), nextCursor]);
     setPageIndex((i) => i + 1);
   };
+  // Never fewer than the page shown, should alarms go while someone pages through them.
+  const pageCount = Math.max(pageIndex + 1, Math.ceil(total / pageSize));
   const goPrevious = () => setPageIndex((i) => Math.max(0, i - 1));
 
   /**
@@ -868,7 +870,16 @@ export function AlarmQueue() {
         </ConfigProvider>
 
         <div className="aq-footer" style={{ borderColor: token.colorSplit }}>
-          <span className="aq-sub aq-num">Page {pageIndex + 1}</span>
+          <span className="aq-sub aq-num">
+            {rows.length > 0 && (
+              <>
+                <span className="aq-count">
+                  {(pageIndex * pageSize + 1).toLocaleString()}–{(pageIndex * pageSize + rows.length).toLocaleString()}
+                </span>{" "}
+                of {total.toLocaleString()} alarms
+              </>
+            )}
+          </span>
           <Space size={6}>
             <Select
               size="small"
@@ -890,6 +901,9 @@ export function AlarmQueue() {
                 onClick={goPrevious}
               />
             </Tooltip>
+            <span className="aq-sub aq-num aq-page">
+              Page <span className="aq-count">{(pageIndex + 1).toLocaleString()}</span> of {pageCount.toLocaleString()}
+            </span>
             <Tooltip title="Next page">
               <Button
                 size="small"
