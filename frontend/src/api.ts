@@ -1285,3 +1285,44 @@ export const decideTraining = (
 
 export const refreshTraining = () =>
   jsonFetch<{ changed: number }>(`${TRAINING}/refresh`, { method: "POST" });
+
+// ---- Model Training: retraining runs --------------------------------------------------------
+
+export interface RunPreview {
+  alarms: number;
+  clips: number;
+  boxes: number;
+}
+
+export interface TrainingRun extends RunPreview {
+  id: string;
+  number: number;
+  /** Class codes, and "false_alarm" for false alarms with no class. */
+  groups: string[];
+  class_list_version: number;
+  /** "waiting": nothing trains on the boxes yet; the ML team takes the snapshot. */
+  status: string;
+  started_by: string;
+  started_at: string;
+}
+
+const groupQuery = (groups: string[]) => groups.map((g) => `group=${encodeURIComponent(g)}`).join("&");
+
+export const fetchRunPreview = (groups: string[]) =>
+  jsonFetch<RunPreview>(`${TRAINING}/runs/preview?${groupQuery(groups)}`);
+
+export const fetchTrainingRuns = () => jsonFetch<TrainingRun[]>(`${TRAINING}/runs`);
+
+export const startTrainingRun = (groups: string[]) =>
+  jsonFetch<TrainingRun>(`${TRAINING}/runs`, { method: "POST", body: JSON.stringify({ groups }) });
+
+/** Saves the run's snapshot, the file the ML team trains from. */
+export async function downloadRunSnapshot(run: TrainingRun): Promise<void> {
+  const res = await apiFetch(`${TRAINING}/runs/${run.id}/snapshot`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `oacs-run-${run.number}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

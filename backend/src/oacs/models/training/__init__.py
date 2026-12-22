@@ -8,5 +8,6 @@
 """
 
 from oacs.models.training.pick import TrainingPick, TrainingTask
+from oacs.models.training.run import TrainingRun, TrainingRunItem
 
-__all__ = ["TrainingPick", "TrainingTask"]
+__all__ = ["TrainingPick", "TrainingRun", "TrainingRunItem", "TrainingTask"]

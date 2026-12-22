@@ -1,14 +1,17 @@
-"""The Training data page: GET /training/coverage, GET /training/candidates, POST
-/training/decisions and POST /training/refresh."""
+"""The Training Data and Model Training pages: GET /training/coverage, GET /training/candidates,
+POST /training/decisions, POST /training/refresh, and the retraining runs under /training/runs."""
 
+import json
+import uuid
 from datetime import timedelta
 from enum import Enum
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from oacs.api.deps import AppSettings, CurrentAuth, DbSession, Links, require_permission
 from oacs.core.errors import ErrorResponse
+from oacs.models.training import TrainingRun
 from oacs.schemas.training import (
     CandidateOut,
     CoverageOut,
@@ -17,12 +20,16 @@ from oacs.schemas.training import (
     DecisionsOut,
     Failure,
     RefreshOut,
+    RunIn,
+    RunOut,
+    RunPreview,
 )
 from oacs.services.audit.record import Actor
 from oacs.services.auth.permissions import Permission
 from oacs.services.auth.users import display_names
 from oacs.services.training.label_studio import LabelStudio
 from oacs.services.training.picks import Sender, candidates, coverage, decide, refresh
+from oacs.services.training.runs import get_run, list_runs, preview, snapshot, start_run
 
 TAGS: list[str | Enum] = ["training"]
 
@@ -90,3 +97,58 @@ async def training_decisions(
 async def training_refresh(db: DbSession, label_studio: LabelStudioApi) -> RefreshOut:
     """Read the boxes people have submitted in Label Studio."""
     return RefreshOut(changed=await refresh(db, label_studio))
+
+
+Groups = Annotated[list[str], Query(alias="group")]
+
+
+@router.get("/runs/preview", responses={400: {"model": ErrorResponse}})
+async def run_preview(db: DbSession, groups: Groups = []) -> RunPreview:  # noqa: B006
+    """How many boxed alarms, clips and boxes a run of these classes would learn from."""
+    found = await preview(db, groups)
+    return RunPreview(alarms=found.alarms, clips=found.clips, boxes=found.boxes)
+
+
+@router.get("/runs")
+async def training_runs(db: DbSession) -> list[RunOut]:
+    """Every retraining run, newest first."""
+    runs = await list_runs(db)
+    names = await display_names(db, {r.created_by for r in runs})
+    return [_run(r, names) for r in runs]
+
+
+@router.post("/runs", status_code=201, responses={400: {"model": ErrorResponse}})
+async def start_training_run(body: RunIn, db: DbSession, auth: CurrentAuth) -> RunOut:
+    """Start a run: keep a fixed copy of the boxed alarms of these classes."""
+    run = await start_run(db, Actor.of(auth), body.groups)
+    return _run(run, await display_names(db, {run.created_by}))
+
+
+@router.get(
+    "/runs/{run_id}/snapshot",
+    responses={200: {"content": {"application/json": {}}}, 404: {"model": ErrorResponse}},
+)
+async def run_snapshot(run_id: uuid.UUID, db: DbSession) -> Response:
+    """The run as a file for the ML team: each clip, where its video is, and its boxes."""
+    run = await get_run(db, run_id)
+    body = json.dumps(await snapshot(db, run), ensure_ascii=False, indent=2)
+    return Response(
+        body,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="oacs-run-{run.number}.json"'},
+    )
+
+
+def _run(run: TrainingRun, names: dict[uuid.UUID, str]) -> RunOut:
+    return RunOut(
+        id=run.id,
+        number=run.number,
+        groups=run.groups,
+        class_list_version=run.class_list_version,
+        status=run.status,
+        alarms=run.alarms,
+        clips=run.clips,
+        boxes=run.boxes,
+        started_by=names.get(run.created_by, ""),
+        started_at=run.created_at,
+    )

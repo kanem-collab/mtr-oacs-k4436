@@ -169,3 +169,28 @@ class DecisionsOut(BaseModel):
 
 class RefreshOut(BaseModel):
     changed: int
+
+
+class RunPreview(BaseModel):
+    alarms: int
+    clips: int
+    boxes: int
+
+
+class RunIn(BaseModel):
+    # Class codes, and "false_alarm" for false alarms with no class.
+    groups: list[str] = Field(min_length=1, max_length=100)
+
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    number: int
+    groups: list[str]
+    class_list_version: int
+    # "waiting": nothing trains on the boxes yet; the ML team takes the snapshot.
+    status: str
+    alarms: int
+    clips: int
+    boxes: int
+    started_by: str
+    started_at: datetime

@@ -213,7 +213,6 @@ export function TrainingDataPage() {
     <PageContainer pageHeaderRender={false}>
       <PageHead
         title="Training Data"
-        section="Admin"
         lede="Choose the verified alarms the AI learns from. Send them to Label Studio to draw boxes, then get the boxes back here."
         extra={
           // Label Studio is where the boxes are drawn: its logo opens it, and refresh brings the
