@@ -1,0 +1,139 @@
+import { useMemo } from "react";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import dayjs from "dayjs";
+
+export interface MonthlyCount {
+  month: string;
+  station: string;
+  alarms: number;
+}
+
+const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+const OTHER = "#a3a3a3";
+const OTHER_KEY = "Other stations";
+
+export const monthLabel = (month: string) => dayjs(`${month}-01`).format("MMM YYYY");
+
+function csvCell(value: string | number): string {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
+/** Stations as rows, months as columns, with totals: the monthly station alarm report. */
+export function monthlyReportCsv(counts: MonthlyCount[]): string {
+  const months = [...new Set(counts.map((c) => c.month))].sort();
+  const byStation = new Map<string, Map<string, number>>();
+  for (const c of counts) {
+    if (!byStation.has(c.station)) byStation.set(c.station, new Map());
+    byStation.get(c.station)!.set(c.month, c.alarms);
+  }
+  const stationTotal = (s: string) => [...byStation.get(s)!.values()].reduce((a, b) => a + b, 0);
+  const stations = [...byStation.keys()].sort((a, b) => stationTotal(b) - stationTotal(a) || a.localeCompare(b));
+  const monthTotal = (m: string) => counts.filter((c) => c.month === m).reduce((a, c) => a + c.alarms, 0);
+
+  const rows = [
+    ["Station", ...months.map(monthLabel), "Total"],
+    ...stations.map((s) => [s, ...months.map((m) => byStation.get(s)!.get(m) ?? 0), stationTotal(s)]),
+    ["Total", ...months.map(monthTotal), counts.reduce((a, c) => a + c.alarms, 0)],
+  ];
+  return rows.map((r) => r.map(csvCell).join(",")).join("\n");
+}
+
+export interface ChartSeries {
+  name: string;
+  color: string;
+}
+
+/** The chart's rows (one per month) and series (top stations, then "Other stations"). */
+export function chartData(counts: MonthlyCount[]): { rows: Record<string, string | number>[]; series: ChartSeries[] } {
+  const totals = new Map<string, number>();
+  for (const c of counts) totals.set(c.station, (totals.get(c.station) ?? 0) + c.alarms);
+  const top = [...totals.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, SERIES.length)
+    .map(([station]) => station);
+  const hasOther = totals.size > top.length;
+
+  const months = [...new Set(counts.map((c) => c.month))].sort();
+  const rows = months.map((month) => {
+    const row: Record<string, string | number> = { month: monthLabel(month) };
+    for (const s of top) row[s] = 0;
+    if (hasOther) row[OTHER_KEY] = 0;
+    for (const c of counts.filter((c) => c.month === month)) {
+      const key = top.includes(c.station) ? c.station : OTHER_KEY;
+      row[key] = (row[key] as number) + c.alarms;
+    }
+    return row;
+  });
+  const series = top.map((name, i) => ({ name, color: SERIES[i] }));
+  if (hasOther) series.push({ name: OTHER_KEY, color: OTHER });
+  return { rows, series };
+}
+
+interface TooltipEntry {
+  name?: string | number;
+  value?: number | string | (number | string)[];
+  color?: string;
+}
+
+function TrendTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) {
+  if (!active || !payload?.length) return null;
+  const entries = [...payload].reverse();
+  const total = entries.reduce((sum, e) => sum + Number(e.value ?? 0), 0);
+  return (
+    <div style={{
+      background: "#fff",
+      border: "1px solid #f0f0f0",
+      borderRadius: 8,
+      boxShadow: "0 6px 16px rgba(0,0,0,0.08)",
+      padding: "8px 10px",
+      fontSize: 12,
+      lineHeight: "18px",
+      minWidth: 150,
+    }}>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      {entries.map((e) => (
+        <div key={String(e.name)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: e.color, flexShrink: 0 }} />
+          <span style={{ flex: 1, color: "rgba(0,0,0,0.65)" }}>{e.name}</span>
+          <span style={{ fontVariantNumeric: "tabular-nums", color: Number(e.value) ? "rgba(0,0,0,0.88)" : "rgba(0,0,0,0.25)" }}>{e.value}</span>
+        </div>
+      ))}
+      <div style={{ display: "flex", borderTop: "1px solid #f0f0f0", marginTop: 4, paddingTop: 4, fontWeight: 600 }}>
+        <span style={{ flex: 1 }}>Total</span>
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>{total}</span>
+      </div>
+    </div>
+  );
+}
+
+export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
+  const { rows, series } = useMemo(() => chartData(counts), [counts]);
+
+  if (rows.length === 0) {
+    return <div style={{ padding: 32, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>No alarms in the last 12 months</div>;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+        <CartesianGrid vertical={false} stroke="#f0f0f0" />
+        <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: "#d9d9d9" }} tick={{ fontSize: 12, fill: "rgba(0,0,0,0.55)" }} />
+        <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "rgba(0,0,0,0.55)" }} />
+        <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} content={<TrendTooltip />} />
+        <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+        {series.map((s, i) => (
+          <Bar
+            key={s.name}
+            dataKey={s.name}
+            stackId="alarms"
+            fill={s.color}
+            stroke="#fff"
+            strokeWidth={2}
+            maxBarSize={36}
+            radius={i === series.length - 1 ? [4, 4, 0, 0] : 0}
+          />
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
