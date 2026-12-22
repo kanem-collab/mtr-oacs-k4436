@@ -4,9 +4,10 @@ import {
   MoonOutlined,
   SunOutlined,
   AppstoreOutlined,
-  LineChartOutlined,
+  FundOutlined,
+  TeamOutlined,
   LogoutOutlined,
-  SettingOutlined,
+  ExperimentOutlined,
   AlertOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -48,14 +49,14 @@ const PAGES: MenuPage[] = [
   {
     path: "/performance",
     name: "Model Performance",
-    icon: <LineChartOutlined />,
+    icon: <ExperimentOutlined />,
     needs: "dashboard.view",
     element: <ModelPerformancePage />,
   },
   {
     path: "/trends",
     name: "Station Trends",
-    icon: <LineChartOutlined />,
+    icon: <FundOutlined />,
     needs: "alarms.view",
     element: <StationTrendsPage />,
   },
@@ -243,7 +244,7 @@ export function AppShell() {
   const menu = [
     ...PAGES.filter(allowed).map(entry),
     ...(adminPages.length
-      ? [{ path: "/admin", name: "Admin", icon: <SettingOutlined />, routes: adminPages.map(entry) }]
+      ? [{ path: "/admin", name: "Admin", icon: <TeamOutlined />, routes: adminPages.map(entry) }]
       : []),
   ];
   const name = me.user.display_name;
