@@ -1032,7 +1032,10 @@ export interface AlarmSummary {
   operating_day: string;
   track: string | null;
   fault_section: string | null;
+  station: string | null;
+  next_station: string | null;
   distance_from_last_station: number | null;
+  chainage: number | null;
   speed: number | null;
   fault_type: string | null;
   fault_value: number | null;

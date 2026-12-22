@@ -56,7 +56,10 @@ class Alarm(Base):
     # these stay free text or plain numbers until they are.
     track: Mapped[str | None] = mapped_column(Text)  # direction
     fault_section: Mapped[str | None] = mapped_column(Text)
+    station: Mapped[str | None] = mapped_column(Text)  # Previous station
+    next_station: Mapped[str | None] = mapped_column(Text)  # Next station
     distance_from_last_station: Mapped[Decimal | None] = mapped_column(Numeric)
+    chainage: Mapped[Decimal | None] = mapped_column(Numeric)  # Chainage along the track
     speed: Mapped[Decimal | None] = mapped_column(Numeric)
 
     fault_item: Mapped[str | None] = mapped_column(Text)  # faulty equipment

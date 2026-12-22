@@ -419,23 +419,50 @@ export function AlarmQueue() {
           <div>{lineName(r.alarm.line_code)}</div>
           <div className="aq-sub">
             Train {r.alarm.train_no}
-            {r.alarm.track ? ` · ${r.alarm.track}` : ""}
           </div>
         </div>
       ),
     },
     {
-      title: "Section",
-      key: "section",
-      width: 180,
-      render: (_, r) =>
-        r.alarm.fault_section ? (
-          <Tooltip title={r.alarm.fault_section} placement="topLeft">
-            <span className="aq-ellipsis aq-muted-strong">{r.alarm.fault_section}</span>
-          </Tooltip>
-        ) : (
-          <span className="aq-muted">—</span>
-        ),
+      title: "Station",
+      key: "station",
+      width: 140,
+      render: (_, r) => r.alarm.station ? <span className="aq-muted-strong">{r.alarm.station}</span> : <span className="aq-muted">—</span>,
+    },
+    {
+      title: "Next Station",
+      key: "next_station",
+      width: 140,
+      render: (_, r) => r.alarm.next_station ? <span className="aq-muted-strong">{r.alarm.next_station}</span> : <span className="aq-muted">—</span>,
+    },
+    {
+      title: "Direction",
+      key: "track",
+      width: 90,
+      render: (_, r) => {
+        const directionMap: Record<string, string> = {
+          "UP": "Up",
+          "DN": "Down",
+        };
+        const displayText = r.alarm.track ? directionMap[r.alarm.track] || r.alarm.track : null;
+        return displayText ? <span className="aq-muted-strong">{displayText}</span> : <span className="aq-muted">—</span>;
+      },
+    },
+    {
+      title: "Chainage (m)",
+      key: "chainage",
+      width: 100,
+      sorter: (a, b) => byNullable(a.alarm.chainage, b.alarm.chainage),
+      showSorterTooltip: sortHint,
+      render: (_, r) => r.alarm.chainage != null ? <span className="aq-num">{Number(r.alarm.chainage).toFixed(0)}</span> : <span className="aq-muted">—</span>,
+    },
+    {
+      title: "Speed (km/h)",
+      key: "speed",
+      width: 110,
+      sorter: (a, b) => byNullable(a.alarm.speed, b.alarm.speed),
+      showSorterTooltip: sortHint,
+      render: (_, r) => r.alarm.speed != null ? <span className="aq-num">{Number(r.alarm.speed).toFixed(1)}</span> : <span className="aq-muted">—</span>,
     },
     {
       title: "Fault",
@@ -512,9 +539,9 @@ export function AlarmQueue() {
       },
     },
     {
-      title: "",
+      title: "Remarks",
       key: "notes",
-      width: 56,
+      width: 80,
       align: "right",
       render: (_, r) =>
         r.event && r.event.comments.length > 0 ? (
