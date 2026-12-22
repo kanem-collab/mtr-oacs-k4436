@@ -59,7 +59,9 @@ class Alarm(Base):
     station: Mapped[str | None] = mapped_column(Text)  # Previous station
     next_station: Mapped[str | None] = mapped_column(Text)  # Next station
     distance_from_last_station: Mapped[Decimal | None] = mapped_column(Numeric)
-    chainage: Mapped[Decimal | None] = mapped_column(Numeric)  # Chainage along the track
+    chainage: Mapped[Decimal | None] = mapped_column(
+        Numeric
+    )  # metres, worked out: see services/alarms/chainage
     speed: Mapped[Decimal | None] = mapped_column(Numeric)
 
     fault_item: Mapped[str | None] = mapped_column(Text)  # faulty equipment

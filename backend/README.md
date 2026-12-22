@@ -293,8 +293,21 @@ stored). The migration creates them empty.
   `alarms.view`, and are the same for a few minutes so the browser can cache. Without a live link
   the route checks the session as usual. A link keeps working until it expires, even if its user
   signs out.
-- **Not yet:** station and chainage (waiting on NANNAR's section format and MTR's mapping table),
-  labels and verdicts.
+- **Chainage** is the last station's midpoint plus or minus the distance from it, in metres
+  (`services/alarms/chainage.py`). The midpoints come from MTR's equipment mapping table; the
+  direction is read from the two stations. It stays empty if a value is missing or the distance
+  goes past the next station. NANNAR has not confirmed that OPMS measures from the midpoint.
+- **Not yet:** equipment at the chainage, labels and verdicts.
+
+### Station chainages
+
+```bash
+curl -O https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv  # station codes and names
+uv run oacs import-chainages --line tml --file "<MTR's mapping table>.xlsx" --stations mtr_lines_and_stations.csv
+```
+
+This replaces the line's chainages, works out its alarms' chainage again, and lists rows to check
+with MTR. MTR's table is not public: keep it out of the repository.
 
 ### Collecting from OPMS
 
