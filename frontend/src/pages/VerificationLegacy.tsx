@@ -88,7 +88,7 @@ import {
   sparkDetectionFor,
   sparkTierColor,
 } from "../constants";
-import { useReviewer, useThemeMode } from "../main";
+import { useThemeMode } from "../main";
 import {
   clampEquipmentConfThreshold,
   getSavedEquipmentConfThreshold,
@@ -165,7 +165,6 @@ export function Verification() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const { dark } = useThemeMode();
-  const { reviewer } = useReviewer();
   const labelStudio = useLabelStudioProjects();
 
   const [event, setEvent] = useState<EventView | null>(null);
@@ -715,7 +714,7 @@ export function Verification() {
       start_ms: Math.round(start),
       end_ms: Math.round(end),
       duration_ms: Math.round(end - start),
-      reviewer: reviewer || null,
+      reviewer: null,
       reviewed_at: new Date().toISOString(),
     };
     setSegments((s) => [...s, seg]);
@@ -779,13 +778,11 @@ export function Verification() {
   // ---- save ----
   const handleVerdict = async (verdict: "correct" | "incorrect") => {
     if (!event) return;
-    const who = reviewer || "oacs";
     setSaving(true);
     try {
       const updated = await submitVerdict(
         event.event_id,
         verdict,
-        who,
         verdict === "incorrect" ? labelStudio.projectId : undefined,
       );
       setEvent(updated);
@@ -807,14 +804,10 @@ export function Verification() {
       message.warning("Select a clip-level label before saving.");
       return;
     }
-    if (!reviewer) {
-      message.warning("Set your reviewer name (top-right) before saving.");
-      return;
-    }
     setSaving(true);
     try {
-      await saveSegments(event.event_id, segments, reviewer);
-      const updated = await saveLabel(event.event_id, humanLabel, reviewer);
+      await saveSegments(event.event_id, segments);
+      const updated = await saveLabel(event.event_id, humanLabel);
       setEvent(updated);
       setSegments(updated.arc_segments.map((s) => ({ ...s })));
       setDirty(false);
@@ -1187,7 +1180,6 @@ export function Verification() {
       n++;
       return id;
     };
-    const who = reviewer || null;
     const now = new Date().toISOString();
     const next = normalizedSparkSegments.map((seg) => ({
       event_id: event.event_id,
@@ -1196,7 +1188,7 @@ export function Verification() {
       start_ms: Math.round(seg.start_ms),
       end_ms: Math.round(seg.end_ms),
       duration_ms: Math.round(seg.end_ms - seg.start_ms),
-      reviewer: who,
+      reviewer: null,
       reviewed_at: now,
     }));
     setSegments(next);
@@ -1298,11 +1290,7 @@ export function Verification() {
 
   const handleComment = async () => {
     if (!event || !commentText.trim()) return;
-    const updated = await addComment(
-      event.event_id,
-      commentText.trim(),
-      reviewer || "anonymous",
-    );
+    const updated = await addComment(event.event_id, commentText.trim());
     setEvent(updated);
     setCommentText("");
     message.success("Comment added");

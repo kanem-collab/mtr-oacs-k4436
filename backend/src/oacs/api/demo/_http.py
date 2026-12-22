@@ -8,6 +8,8 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Request, Response
 
+from oacs.api.deps import Caller
+from oacs.services.auth.systems import SystemContext
 from oacs.services.demo import js
 from oacs.services.demo.ai_jobs import DemoAi
 from oacs.services.demo.media import BrowserSafeMedia
@@ -17,8 +19,6 @@ from oacs.services.demo.store import DemoStore
 JSON_TYPE = "application/json; charset=utf-8"
 # express.json({ limit: "2mb" })
 MAX_BODY_BYTES = 2 * 1024 * 1024
-# Who the Node server recorded as the reviewer when the client named none.
-DEFAULT_REVIEWER = "demo-user"
 
 
 def get_demo_store(request: Request) -> DemoStore:
@@ -46,6 +46,17 @@ def get_demo_paths(store: Store) -> DemoPaths:
 
 
 Paths = Annotated[DemoPaths, Depends(get_demo_paths)]
+
+
+def get_actor(caller: Caller) -> str:
+    """Who to record against a verdict or in the activity log: the signed-in user's username,
+    or the connected system's name. A name in the request is ignored."""
+    if isinstance(caller, SystemContext):
+        return caller.system.name
+    return caller.user.username
+
+
+Actor = Annotated[str, Depends(get_actor)]
 
 
 def js_json(value: Any, status_code: int = 200) -> Response:

@@ -9,7 +9,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
-from oacs.api.demo._http import DEFAULT_REVIEWER, BodyError, Store, error, js_json, read_body
+from oacs.api.demo._http import Actor, BodyError, Store, error, js_json, read_body
 from oacs.api.deps import require_permission
 from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
@@ -28,7 +28,9 @@ UploadBatches = Annotated[Uploads, Depends(get_uploads)]
 
 
 @router.post("/uploads/demo-media")
-async def stage_uploads(request: Request, store: Store, uploads: UploadBatches) -> Response:
+async def stage_uploads(
+    request: Request, store: Store, uploads: UploadBatches, actor: Actor
+) -> Response:
     """Stage video and image files (form field ``media``, up to 80 files of 2 GiB each) and
     propose how they pair into events."""
     files: list[UploadFile] = []
@@ -65,7 +67,7 @@ async def stage_uploads(request: Request, store: Store, uploads: UploadBatches) 
                 batch = uploads.stage(incoming)
                 await store.log(
                     {
-                        "actor": DEFAULT_REVIEWER,
+                        "actor": actor,
                         "action": "stage_upload",
                         "detail": f"{len(batch['files'])} file(s) in {batch['batch_id']}",
                     }
@@ -80,7 +82,9 @@ async def stage_uploads(request: Request, store: Store, uploads: UploadBatches) 
 
 
 @router.post("/uploads/demo-media/import")
-async def import_uploads(request: Request, store: Store, uploads: UploadBatches) -> Response:
+async def import_uploads(
+    request: Request, store: Store, uploads: UploadBatches, actor: Actor
+) -> Response:
     """Add the confirmed groups (``batch_id``, ``groups``) to the catalog as events."""
     try:
         body: Any = js.coalesce(await read_body(request), {})
@@ -105,7 +109,7 @@ async def import_uploads(request: Request, store: Store, uploads: UploadBatches)
     await store.add_catalog_records(records)
     await store.log(
         {
-            "actor": DEFAULT_REVIEWER,
+            "actor": actor,
             "action": "import_upload",
             "detail": f"{len(records)} event(s) from {js.to_string(batch_id)}",
         }

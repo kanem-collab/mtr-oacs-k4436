@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 WELL_COVERED_MIN = 200
 SCHEDULER_INTERVAL_SECONDS = 60 * 60
 _LOG_TAIL = 4000
+# Who the activity log names for a run the schedule started.
+SCHEDULER = "schedule"
 _DAY_MS = 86_400_000
 
 
@@ -177,7 +179,7 @@ class Retraining:
         }
 
     async def start(
-        self, *, smoke: bool, classes: list[str] | None, triggered_by: str
+        self, *, smoke: bool, classes: list[str] | None, triggered_by: str, actor: str
     ) -> dict[str, Any]:
         """Start a training run. Raises RuntimeError if one is running or the script is
         missing."""
@@ -224,11 +226,11 @@ class Retraining:
         self._child = child
         job["pid"] = child.pid
         self._write_job(job)
-        self._watch = asyncio.create_task(self._follow(child, job, wanted))
+        self._watch = asyncio.create_task(self._follow(child, job, wanted, actor))
         return job
 
     async def _follow(
-        self, child: asyncio.subprocess.Process, job: dict[str, Any], classes: list[str]
+        self, child: asyncio.subprocess.Process, job: dict[str, Any], classes: list[str], actor: str
     ) -> None:
         tail = ""
         log_path = self._file("last-job.log")
@@ -262,7 +264,7 @@ class Retraining:
         detail = "success" if exit_code == 0 else (error or "failed")
         if classes:
             detail += f" · classes: {', '.join(classes)}"
-        await self.store.log({"actor": "admin", "action": "retrain_spark", "detail": detail})
+        await self.store.log({"actor": actor, "action": "retrain_spark", "detail": detail})
 
     # ------------------------------------------------------------ schedule check
 
@@ -289,7 +291,7 @@ class Retraining:
         if not should_run:
             return
         try:
-            await self.start(smoke=False, classes=None, triggered_by=triggered_by)
+            await self.start(smoke=False, classes=None, triggered_by=triggered_by, actor=SCHEDULER)
             interval = js.to_number(schedule.get("interval_days"))
             self.write_schedule(
                 {

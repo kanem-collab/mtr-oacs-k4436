@@ -649,9 +649,6 @@ export const fetchSso = () =>
 /** Opened by the browser itself, which the backend sends on to the provider. */
 export const SSO_LOGIN_URL = `${AUTH}/sso/login`;
 
-/** Set while the browser is away at the provider, so its return counts as a new sign-in. */
-export const SSO_STARTED_KEY = "oacs.sso-started";
-
 export const changePassword = (current_password: string, new_password: string) =>
   jsonFetch<Me>(`${AUTH}/password`, {
     method: "PUT",
@@ -795,7 +792,6 @@ export interface VerdictDetectionPayload {
 export const submitVerdict = (
   id: string,
   verdict: "correct" | "incorrect",
-  reviewer: string,
   detection: VerdictDetectionPayload,
   opts?: { labelStudioProjectId?: number | null; totalAiDetections?: number },
 ) =>
@@ -803,7 +799,6 @@ export const submitVerdict = (
     method: "POST",
     body: JSON.stringify({
       verdict,
-      reviewer,
       detection,
       total_ai_detections: opts?.totalAiDetections,
       ...(opts?.labelStudioProjectId != null
@@ -830,22 +825,22 @@ export function incorrectVerdictSuccessMessage(updated: EventView): string {
   return verdictSuccessMessage(updated);
 }
 
-export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
+export const saveLabel = (id: string, human_label: string | null) =>
   jsonFetch<EventView>(`${DEMO}/events/${id}/label`, {
     method: "PUT",
-    body: JSON.stringify({ human_label, reviewer }),
+    body: JSON.stringify({ human_label }),
   });
 
-export const saveSegments = (id: string, segments: ArcSegment[], reviewer: string) =>
+export const saveSegments = (id: string, segments: ArcSegment[]) =>
   jsonFetch<EventView>(`${DEMO}/events/${id}/segments`, {
     method: "PUT",
-    body: JSON.stringify({ segments, reviewer }),
+    body: JSON.stringify({ segments }),
   });
 
-export const addComment = (id: string, text: string, author: string) =>
+export const addComment = (id: string, text: string) =>
   jsonFetch<EventView>(`${DEMO}/events/${id}/comments`, {
     method: "POST",
-    body: JSON.stringify({ text, author }),
+    body: JSON.stringify({ text }),
   });
 
 export const deleteEvent = (id: string) =>

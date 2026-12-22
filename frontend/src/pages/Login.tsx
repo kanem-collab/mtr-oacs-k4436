@@ -4,7 +4,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Divider, Form, Grid, Input, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
-import { ApiError, SSO_LOGIN_URL, SSO_STARTED_KEY, fetchSso, login, type Me } from "../api";
+import { ApiError, SSO_LOGIN_URL, fetchSso, login, type Me } from "../api";
 
 function signInError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -48,7 +48,6 @@ export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
   const wide = Grid.useBreakpoint().lg ?? false;
 
   useEffect(() => {
-    sessionStorage.removeItem(SSO_STARTED_KEY);
     void fetchSso().then((sso) => setSsoName(sso.enabled ? sso.name : null));
     // The message is on screen; a reload should not bring it back.
     const url = new URL(window.location.href);
@@ -284,12 +283,7 @@ export function LoginPage({ onSuccess }: { onSuccess: (me: Me) => void }) {
             {ssoName && (
               <>
                 <Divider plain>or</Divider>
-                <Button
-                  block
-                  href={SSO_LOGIN_URL}
-                  onClick={() => sessionStorage.setItem(SSO_STARTED_KEY, "1")}
-                  style={{ height: 48, borderRadius: 12 }}
-                >
+                <Button block href={SSO_LOGIN_URL} style={{ height: 48, borderRadius: 12 }}>
                   Continue with {ssoName}
                 </Button>
               </>

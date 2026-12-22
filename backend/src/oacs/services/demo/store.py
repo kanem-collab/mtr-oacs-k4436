@@ -420,6 +420,11 @@ class DemoStore:
             if event_id not in self.catalog:
                 return None
             now = js.iso_now()
+            # Saving sends every segment: one that has not changed stays its author's.
+            saved = {
+                tuple(get(s, k) for k in ("segment_id", "view", "start_ms", "end_ms")): s
+                for s in self.segments.get(event_id, [])
+            }
             normalized = []
             for i, s in enumerate(segments):
                 if s is None:
@@ -433,10 +438,14 @@ class DemoStore:
                     "start_ms": _int_if_whole(js.js_round(start)),
                     "end_ms": _int_if_whole(js.js_round(end)),
                     "duration_ms": _int_if_whole(js.js_max(0, js.js_round(end - start))),
-                    "reviewer": coalesce(get(s, "reviewer"), reviewer),
-                    "reviewed_at": coalesce(get(s, "reviewed_at"), now),
+                    "reviewer": reviewer,
+                    "reviewed_at": now,
                     "note": get(s, "note"),
                 }
+                same = saved.get((seg["segment_id"], seg["view"], seg["start_ms"], seg["end_ms"]))
+                if same is not None:
+                    seg["reviewer"] = get(same, "reviewer")
+                    seg["reviewed_at"] = get(same, "reviewed_at")
                 normalized.append(seg)
             self.segments[event_id] = normalized
             self._persist_segments()
