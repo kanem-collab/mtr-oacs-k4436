@@ -1,6 +1,6 @@
 """Alarm trends and reports."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,3 +42,25 @@ async def get_monthly_station_trends(session: AsyncSession, months: int = 12) ->
         }
         for row in rows
     ]
+
+
+def first_month(today: date, months: int) -> date:
+    """The first day of the earliest of the last ``months`` months, this one included."""
+    index = today.year * 12 + today.month - 1 - (months - 1)
+    return date(index // 12, index % 12 + 1, 1)
+
+
+async def get_monthly_station_counts(
+    session: AsyncSession, months: int = 12, today: date | None = None
+) -> list[dict]:
+    """How many alarms each station had in each of the last ``months`` operating months."""
+    month = func.to_char(Alarm.operating_day, "YYYY-MM")
+    stmt = (
+        select(month.label("month"), Alarm.station, func.count().label("alarms"))
+        .where(Alarm.operating_day >= first_month(today or date.today(), months))
+        .where(Alarm.station.isnot(None))
+        .group_by(month, Alarm.station)
+        .order_by(month, Alarm.station)
+    )
+    rows = (await session.execute(stmt)).all()
+    return [{"month": m, "station": station, "alarms": alarms} for m, station, alarms in rows]
