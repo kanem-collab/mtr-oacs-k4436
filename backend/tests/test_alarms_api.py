@@ -45,6 +45,7 @@ async def test_newest_first(api: AsyncClient) -> None:
     assert response.status_code == 200
     assert ids(response) == ["1005", "1004", "1003", "1002", "1001", "1000"]
     assert response.json()["next_cursor"] is None
+    assert response.json()["total"] == 6
 
 
 async def test_summary_fields(api: AsyncClient) -> None:
@@ -64,6 +65,7 @@ async def test_pages_cover_every_alarm_once(api: AsyncClient) -> None:
     while True:
         params = {"limit": 4} | ({"cursor": cursor} if cursor else {})
         body = (await api.get("/api/v1/alarms", params=params)).json()
+        assert body["total"] == 6  # every page counts all matches, not just its own rows
         seen += [i["source_alarm_id"] for i in body["items"]]
         pages += 1
         cursor = body["next_cursor"]
@@ -95,6 +97,7 @@ async def test_filters(api: AsyncClient, params: dict[str, object], expected: li
     response = await api.get("/api/v1/alarms", params=params)
     assert response.status_code == 200
     assert ids(response) == expected
+    assert response.json()["total"] == len(expected)
 
 
 @pytest.mark.parametrize(

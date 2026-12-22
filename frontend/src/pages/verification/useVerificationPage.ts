@@ -573,22 +573,25 @@ export function useVerificationPage() {
     }
   }, [event, navigate, message]);
 
-  const tryNext = () => {
+  /** Runs `go` (leaving this alarm), first asking to discard any labels not saved yet. */
+  const guardStaged = (go: () => void) => {
     if (staged.length) {
       modal.confirm({
-        title: "Discard staged bars?",
-        content: `${staged.length} staged bar${staged.length > 1 ? "s" : ""} will be lost.`,
+        title: "Discard labels not saved?",
+        content: `${staged.length} new label${staged.length > 1 ? "s" : ""} will be lost.`,
         okText: "Discard & continue",
         cancelText: "Cancel",
         onOk: () => {
           setStaged([]);
-          void goNext();
+          go();
         },
       });
       return;
     }
-    void goNext();
+    go();
   };
+
+  const tryNext = () => guardStaged(() => void goNext());
 
   const verdictPayloadForDet = (d: Det) => {
     const api = uiToApi(d.side);
@@ -804,6 +807,7 @@ export function useVerificationPage() {
     selectDet,
     stageBar,
     tryNext,
+    guardStaged,
     setAllCorrect,
     setVerdict,
     revertIncorrect,

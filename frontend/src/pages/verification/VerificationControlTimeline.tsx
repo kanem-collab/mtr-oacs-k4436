@@ -1,52 +1,32 @@
-import { PauseCircleFilled, PlayCircleFilled } from "@ant-design/icons";
-import { Button, Card, Select, Space } from "antd";
+import { CaretRightOutlined, PauseOutlined } from "@ant-design/icons";
 import { useRef } from "react";
-import { CLASSES } from "./mapEventToDetections";
 import type { UiSide as Side } from "./mapEventToDetections";
-import { ganttTickTimes, pctOfDuration } from "./fmt";
+import { pctOfDuration } from "./fmt";
 import { VERIFICATION_COL_GAP, VERIFICATION_LABEL_COL } from "./verificationConstants";
+import { SIDE_COLOR } from "./VerificationSection";
 
 export interface VerificationControlTimelineProps {
-  dark: boolean;
-  ganttDurMs: number;
   visibleSides: Side[];
   sidePlaying: Record<Side, boolean>;
   sideTime: Record<Side, number>;
   selection: { start: number; end: number; side: Side } | null;
-  pickedClass: string;
-  setPickedClass: (id: string) => void;
-  onStageBar: () => void;
   timelineDurationMs: (side: Side) => number;
   seekSide: (side: Side, ms: number) => void;
   playSide: (side: Side, fromMs?: number) => Promise<void>;
-  togglePlaySide: (side: Side) => void;
   setSelection: React.Dispatch<
     React.SetStateAction<{ start: number; end: number; side: Side } | null>
   >;
 }
 
+/**
+ * The top of the timeline card: one track per camera. Click to seek, drag the handle to scrub,
+ * drag across the track to select a range, double-click to play from a point.
+ */
 export function VerificationControlTimeline(props: VerificationControlTimelineProps) {
-  const {
-    dark,
-    ganttDurMs,
-    visibleSides,
-    sidePlaying,
-    sideTime,
-    selection,
-    pickedClass,
-    setPickedClass,
-    onStageBar,
-    timelineDurationMs,
-    seekSide,
-    playSide,
-    setSelection,
-  } = props;
+  const { visibleSides, sidePlaying, sideTime, selection, timelineDurationMs, seekSide, playSide, setSelection } = props;
 
   const railRefs = useRef<Record<Side, HTMLDivElement | null>>({ L: null, R: null });
-  const railCls = dark ? "arc-rail arc-rail-dark" : "arc-rail";
-  const pctGantt = (ms: number) => pctOfDuration(ms, ganttDurMs);
-  const pctSide = (side: Side, ms: number) =>
-    pctOfDuration(ms, timelineDurationMs(side));
+  const pctSide = (side: Side, ms: number) => pctOfDuration(ms, timelineDurationMs(side));
 
   const timeAt = (side: Side, clientX: number) => {
     const r = railRefs.current[side]!.getBoundingClientRect();
@@ -96,142 +76,49 @@ export function VerificationControlTimeline(props: VerificationControlTimelinePr
     return Array.from({ length: Math.floor(dur / step) + 1 }, (_, i) => i * step);
   };
 
-  const ticks = ganttTickTimes(ganttDurMs);
-
-  const railBlock = (side: Side, last: boolean) => (
-    <div
-      ref={(el) => {
-        railRefs.current[side] = el;
-      }}
-      className={railCls}
-      style={{
-        height: 36,
-        cursor: "crosshair",
-        marginBottom: last ? 0 : 4,
-        overflow: "visible",
-        background: side === "L" ? "rgba(255, 77, 79, 0.2)" : "rgba(82, 196, 26, 0.2)",
-      }}
-      onMouseDown={onCtlDown(side)}
-      onDoubleClick={onCtlDouble(side)}
-    >
-      {sideTickMarks(side).map((ms) => (
-        <div
-          key={ms}
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: pctSide(side, ms),
-            width: 1,
-            background: dark ? "#4a4a4a" : ms % 2000 === 0 ? "#b0b0b0" : "#cfcfcf",
-            pointerEvents: "none",
-          }}
-        />
-      ))}
-      {selection?.side === side && (
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: pctSide(side, selection.start),
-            width: pctSide(side, selection.end - selection.start),
-            background: "rgba(22,119,255,.16)",
-            borderLeft: "2px solid #1677ff",
-            borderRight: "2px solid #1677ff",
-            pointerEvents: "none",
-          }}
-        />
-      )}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          bottom: 0,
-          left: pctSide(side, sideTime[side]),
-          width: 2,
-          background: side === "L" ? "#ff4d4f" : "#52c41a",
-          pointerEvents: "none",
-          zIndex: 6,
-        }}
-      />
-      <div
-        className="vp-grab-dot"
-        onMouseDown={dotDrag(side)}
-        style={{
-          left: pctSide(side, sideTime[side]),
-          top: side === "L" ? -14 : undefined,
-          bottom: side === "R" ? -14 : undefined,
-          background: side === "L" ? "#ff4d4f" : "#52c41a",
-        }}
-      />
-    </div>
-  );
-
   return (
-    <Card size="small" title="Timeline" style={{ marginBottom: 12 }}>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: `${VERIFICATION_LABEL_COL}px 1fr`,
-          columnGap: VERIFICATION_COL_GAP,
-        }}
-      >
-        <div>
-          {visibleSides.map((side) => (
-            <div
-              key={side}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "48px 36px",
-                columnGap: 12,
-                alignItems: "center",
-                height: 36,
-                marginBottom: side === visibleSides[visibleSides.length - 1] ? 0 : 4,
-              }}
+    <div className="vf-lanes" style={{ gridTemplateColumns: `${VERIFICATION_LABEL_COL}px 1fr`, columnGap: VERIFICATION_COL_GAP }}>
+      {visibleSides.map((side) => (
+        <div key={side} style={{ display: "contents" }}>
+          <div className="vf-lane-label" style={{ height: 34, marginBottom: 8 }}>
+            <span className="vf-side-dot" style={{ background: SIDE_COLOR[side] }} />
+            {side === "L" ? "Left camera" : "Right camera"}
+            <button
+              type="button"
+              className="vf-play-mini"
+              aria-label={sidePlaying[side] ? "Pause this camera" : "Play this camera"}
+              onClick={() => (sidePlaying[side] ? seekSide(side, sideTime[side]) : playSide(side))}
             >
-              <span style={{ fontSize: 12, fontWeight: 700, color: side === "L" ? "#ff4d4f" : "#52c41a" }}>
-                {side === "L" ? "LEFT" : "RIGHT"}
-              </span>
-              <Button
-                icon={sidePlaying[side] ? <PauseCircleFilled /> : <PlayCircleFilled />}
-                onClick={() => (sidePlaying[side] ? seekSide(side, sideTime[side]) : playSide(side))}
-                style={{ height: 36, width: 36, padding: 0 }}
-              />
-            </div>
-          ))}
-        </div>
-        <div style={{ position: "relative" }}>
-          {visibleSides.map((side) => railBlock(side, side === visibleSides[visibleSides.length - 1]))}
-          <div style={{ position: "relative", height: 16 }}>
-            {ticks.map((ms) => (
-              <span
-                key={ms}
-                style={{
-                  position: "absolute",
-                  left: pctGantt(ms),
-                  transform: "translateX(-50%)",
-                  fontSize: 10,
-                  color: "#999",
-                }}
-              >
-                {(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s
-              </span>
+              {sidePlaying[side] ? <PauseOutlined /> : <CaretRightOutlined />}
+            </button>
+          </div>
+          <div
+            ref={(el) => {
+              railRefs.current[side] = el;
+            }}
+            className="vf-rail"
+            style={{ marginBottom: 8 }}
+            onMouseDown={onCtlDown(side)}
+            onDoubleClick={onCtlDouble(side)}
+          >
+            {sideTickMarks(side).map((ms) => (
+              <div key={ms} className="vf-tick" style={{ left: pctSide(side, ms) }} />
             ))}
+            {selection?.side === side && (
+              <div
+                className="vf-selection"
+                style={{ left: pctSide(side, selection.start), width: pctSide(side, selection.end - selection.start) }}
+              />
+            )}
+            <div className="vf-playhead" style={{ left: pctSide(side, sideTime[side]), background: SIDE_COLOR[side] }} />
+            <div
+              className="vf-grab"
+              onMouseDown={dotDrag(side)}
+              style={{ left: pctSide(side, sideTime[side]), background: SIDE_COLOR[side] }}
+            />
           </div>
         </div>
-      </div>
-      <Space wrap style={{ marginTop: 8 }}>
-        <Select
-          value={pickedClass}
-          onChange={setPickedClass}
-          style={{ minWidth: 220 }}
-          options={CLASSES.map((c) => ({ value: c.id, label: c.name }))}
-        />
-        <Button type="primary" onClick={onStageBar}>
-          + Add to timeline
-        </Button>
-      </Space>
-    </Card>
+      ))}
+    </div>
   );
 }

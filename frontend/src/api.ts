@@ -1071,6 +1071,8 @@ export interface AlarmPage {
   items: AlarmSummary[];
   /** Pass back as `cursor` for the next page; null on the last page. */
   next_cursor: string | null;
+  /** Alarms matching the filters, on every page. */
+  total: number;
 }
 
 export interface AlarmFilterOptions {

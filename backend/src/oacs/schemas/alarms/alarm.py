@@ -71,6 +71,8 @@ class AlarmPage(BaseModel):
     items: list[AlarmSummary]
     # Pass as ?cursor= to get the next page; null on the last page.
     next_cursor: str | None
+    # Alarms matching the filters, on every page.
+    total: int
 
 
 def _summary_fields(alarm: Alarm, links: MediaLinks) -> dict[str, object]:

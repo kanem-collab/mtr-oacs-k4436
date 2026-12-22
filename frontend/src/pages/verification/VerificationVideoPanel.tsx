@@ -1,5 +1,4 @@
-import { ExpandOutlined, PauseCircleFilled, PlayCircleFilled } from "@ant-design/icons";
-import { Button, Card, Tag } from "antd";
+import { CaretRightOutlined, ExpandOutlined, PauseOutlined, VideoCameraOutlined } from "@ant-design/icons";
 import type { RefObject } from "react";
 import type { EventView } from "../../api";
 import { mediaUrl } from "../../api";
@@ -8,6 +7,7 @@ import { fmtTimelineMs } from "./fmt";
 import type { ApiSide } from "./mapEventToDetections";
 import type { UiSide as Side } from "./mapEventToDetections";
 import type { LaneFilter } from "./verificationConstants";
+import { SIDE_COLOR } from "./VerificationSection";
 
 export interface VerificationVideoPanelProps {
   event: EventView;
@@ -34,10 +34,10 @@ export interface VerificationVideoPanelProps {
   togglePlaySide: (side: Side) => void;
 }
 
+/** The camera videos, side by side (or one, large), inside the dark stage. */
 export function VerificationVideoPanel(props: VerificationVideoPanelProps) {
   const {
     event,
-    view,
     visibleSides,
     activeSide,
     setActiveSide,
@@ -60,32 +60,25 @@ export function VerificationVideoPanel(props: VerificationVideoPanelProps) {
     togglePlaySide,
   } = props;
 
+  const single = visibleSides.length === 1;
+
   const renderSide = (side: Side) => {
     const api: ApiSide = side === "L" ? "left" : "right";
     const playable = isSidePlayable(side);
     const url = mediaUrl(playbackMp4ForSide(event, side)) || "";
     const ref = side === "L" ? leftRef : rightRef;
-    const active = activeSide === side || visibleSides.length === 1;
+    const active = !single && activeSide === side;
 
     return (
       <div
         key={side}
-        className="video-frame"
+        className={`vf-video${single ? " vf-video-single" : ""}${active ? " vf-video-active" : ""}`}
         ref={(el) => {
           if (videoWrapRefs.current) videoWrapRefs.current[side] = el;
         }}
         onClick={() => {
           activeSideRef.current = side;
           setActiveSide(side);
-        }}
-        style={{
-          flex: "1 1 0",
-          maxWidth: visibleSides.length === 1 ? "calc(50% - 5px)" : undefined,
-          aspectRatio: "16 / 9",
-          background: "#000",
-          boxShadow: active ? "0 0 0 2px #1677ff" : "0 0 0 1px rgba(0,0,0,.12)",
-          cursor: "pointer",
-          position: "relative",
         }}
       >
         {playable ? (
@@ -96,84 +89,58 @@ export function VerificationVideoPanel(props: VerificationVideoPanelProps) {
             preload="auto"
             playsInline
             muted
-            onLoadedMetadata={(e) => {
-              const el = e.currentTarget;
-              onVideoLoadedMetadata(side, api, el.duration * 1000);
-            }}
+            onLoadedMetadata={(e) => onVideoLoadedMetadata(side, api, e.currentTarget.duration * 1000)}
             onLoadedData={() => onVideoLoadedData(api)}
             onProgress={() => onVideoProgress(api)}
             onError={() => onVideoError(side)}
-            onTimeUpdate={(e) => onVideoTimeUpdate(side, api)}
+            onTimeUpdate={() => onVideoTimeUpdate(side, api)}
             onPlay={() => onVideoPlay(side)}
             onPause={() => onVideoPause(side)}
-            style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />
         ) : (
-          <div style={{ color: "#fff", textAlign: "center", paddingTop: "35%" }}>
-            <Tag color="error">Media unavailable</Tag>
+          <div className="vf-video-empty">
+            <VideoCameraOutlined />
+            No footage from the {side === "L" ? "left" : "right"} camera
           </div>
         )}
-        <div
-          className="video-badge"
-          style={{
-            top: "auto",
-            bottom: 8,
-            left: side === "L" ? 8 : "auto",
-            right: side === "R" ? 8 : "auto",
-          }}
-        >
+        <div className="vf-video-badge">
+          <span className="vf-side-dot" style={{ background: SIDE_COLOR[side] }} />
           {side === "L" ? "LEFT" : "RIGHT"}
           {timelineDurationMs(side) > 0 ? ` · ${fmtTimelineMs(sideTime[side])}` : ""}
         </div>
-        {mediaErrors[side] && (
-          <div className="video-ended-overlay">
-            <Tag color="error">{mediaErrors[side]}</Tag>
+        {mediaErrors[side] && <div className="vf-video-error">{mediaErrors[side]}</div>}
+        {playable && (
+          <div className="vf-video-tools">
+            <button
+              type="button"
+              className="vf-icon-btn"
+              aria-label={sidePlaying[side] ? "Pause this camera" : "Play this camera"}
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePlaySide(side);
+              }}
+            >
+              {sidePlaying[side] ? <PauseOutlined /> : <CaretRightOutlined />}
+            </button>
+            <button
+              type="button"
+              className="vf-icon-btn"
+              aria-label="Full screen"
+              onClick={(e) => {
+                e.stopPropagation();
+                const el = videoWrapRefs.current?.[side];
+                if (!el) return;
+                if (document.fullscreenElement) void document.exitFullscreen();
+                else void el.requestFullscreen();
+              }}
+            >
+              <ExpandOutlined />
+            </button>
           </div>
         )}
-        <div style={{ position: "absolute", top: 8, right: 8, display: "flex", gap: 4, zIndex: 5 }}>
-          <Button
-            size="small"
-            type="text"
-            icon={sidePlaying[side] ? <PauseCircleFilled /> : <PlayCircleFilled />}
-            style={{ color: "#fff", background: "rgba(0,0,0,.5)" }}
-            onClick={(e) => {
-              e.stopPropagation();
-              togglePlaySide(side);
-            }}
-          />
-          <Button
-            size="small"
-            type="text"
-            icon={<ExpandOutlined />}
-            style={{ color: "#fff", background: "rgba(0,0,0,.5)" }}
-            onClick={(e) => {
-              e.stopPropagation();
-              const el = videoWrapRefs.current?.[side];
-              if (!el) return;
-              if (document.fullscreenElement) void document.exitFullscreen();
-              else void el.requestFullscreen();
-            }}
-          />
-        </div>
       </div>
     );
   };
 
-  return (
-    <Card
-      size="small"
-      title={`Video — ${view === "both" ? "Both" : view === "L" ? "Left" : "Right"}`}
-      style={{ marginBottom: 12 }}
-    >
-      <div
-        style={{
-          display: "flex",
-          gap: 10,
-          justifyContent: visibleSides.length === 1 ? "center" : "flex-start",
-        }}
-      >
-        {visibleSides.map(renderSide)}
-      </div>
-    </Card>
-  );
+  return <div className="vf-stage-videos">{visibleSides.map(renderSide)}</div>;
 }

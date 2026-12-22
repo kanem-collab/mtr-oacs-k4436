@@ -50,6 +50,7 @@ import { LabelStudioProjectSelect } from "../components/LabelStudioProjectSelect
 import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 import { FilterBar, type FilterField } from "./alarmQueue/FilterBar";
 import { EmptyState } from "./alarmQueue/EmptyState";
+import { saveReviewList } from "./verification/reviewList";
 import { useThemeMode } from "../main";
 import { useCan, useMyLines } from "../me";
 import "./alarmQueue.css";
@@ -166,6 +167,8 @@ export function AlarmQueue() {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [pageIndex, setPageIndex] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  // Alarms matching the filters, on every page.
+  const [total, setTotal] = useState(0);
   // Ignores answers to a request that a newer one has replaced.
   const requestSeq = useRef(0);
 
@@ -196,6 +199,7 @@ export function AlarmQueue() {
       if (seq !== requestSeq.current) return;
       setRows(page.items.map((alarm, i) => ({ alarm, event: events[i] })));
       setNextCursor(page.next_cursor);
+      setTotal(page.total);
     } catch (err) {
       if (seq === requestSeq.current) setError(errorText(err));
     } finally {
@@ -229,6 +233,22 @@ export function AlarmQueue() {
     setPageIndex((i) => i + 1);
   };
   const goPrevious = () => setPageIndex((i) => Math.max(0, i - 1));
+
+  /**
+   * Opens an alarm's review page, saving this page's alarms (in order, with the query, where the
+   * page starts, the total and the next page's cursor) so Previous and Next there walk the queue
+   * as shown here.
+   */
+  const openAlarm = (alarm: AlarmSummary) => {
+    saveReviewList({
+      query,
+      offset: pageIndex * pageSize,
+      total,
+      cursor: nextCursor,
+      items: rows.map((row) => ({ alarm: row.alarm, reviewable: Boolean(row.event) })),
+    });
+    navigate(`/verify/${alarm.source_alarm_id}`, { state: { alarm } });
+  };
 
   // The AI runs on demo events, so only selected alarms that have one can be sent.
   const selectedEventIds = rows
@@ -373,7 +393,6 @@ export function AlarmQueue() {
       title: "Alarm",
       key: "alarm",
       width: 230,
-      fixed: "left",
       sorter: (a, b) => dayjs(a.alarm.occurred_at).valueOf() - dayjs(b.alarm.occurred_at).valueOf(),
       showSorterTooltip: sortHint,
       render: (_, r) => {
@@ -745,7 +764,6 @@ export function AlarmQueue() {
               preserveSelectedRowKeys: true,
               onChange: setSelectedRowKeys,
               columnWidth: 44,
-              fixed: true,
             }}
             columns={columns}
             dataSource={rows}
@@ -775,12 +793,10 @@ export function AlarmQueue() {
               onClick: (e) => {
                 if (!r.event) return;
                 if ((e.target as HTMLElement).closest(".ant-table-selection-column")) return;
-                navigate(`/verify/${r.alarm.source_alarm_id}`);
+                openAlarm(r.alarm);
               },
               onKeyDown: (e) => {
-                if (r.event && e.key === "Enter" && e.target === e.currentTarget) {
-                  navigate(`/verify/${r.alarm.source_alarm_id}`);
-                }
+                if (r.event && e.key === "Enter" && e.target === e.currentTarget) openAlarm(r.alarm);
               },
               tabIndex: r.event ? 0 : undefined,
               title: r.event ? undefined : "No footage for this alarm, so it cannot be reviewed",
