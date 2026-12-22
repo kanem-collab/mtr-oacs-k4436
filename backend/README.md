@@ -187,6 +187,9 @@ The browser never sees the token, and nothing goes in `localStorage`.
 - Someone with a temporary password (`must_change_password`: set by an administrator, or by
   `create-user --must-change-password`) gets 403 `password_change_required` from everything but
   `/auth/me`, `/auth/password` and `/auth/logout` until they change it.
+- Disabling or deleting an account, or resetting its password, ends all its sessions. Changing
+  your own password ends your other ones. An open WebSocket is rechecked every minute, so it
+  closes, or follows a role change, within that time.
 - Not yet: rate limiting per user.
 
 ### Roles and permissions

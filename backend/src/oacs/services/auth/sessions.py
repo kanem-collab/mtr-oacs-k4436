@@ -164,6 +164,28 @@ async def authenticate_token(
     return await AuthContext.load(db, user, session)
 
 
+async def recheck_session(
+    db: AsyncSession, session_id: uuid.UUID, settings: Settings, *, now: datetime | None = None
+) -> AuthContext | None:
+    """The session as it is now, or None if it has ended. Does not count as activity, so an
+    open WebSocket cannot keep an idle session alive."""
+    row = (
+        await db.execute(
+            select(Session, User)
+            .join(User, Session.user_id == User.id)
+            .where(
+                Session.id == session_id,
+                Session.revoked_at.is_(None),
+                User.is_active,
+                User.deleted_at.is_(None),
+            )
+        )
+    ).one_or_none()
+    if row is None or (now or datetime.now(UTC)) >= ends_at(row[0], settings):
+        return None
+    return await AuthContext.load(db, row[1], row[0])
+
+
 async def revoke_session(
     db: AsyncSession, session: Session, reason: str, *, now: datetime | None = None
 ) -> None:
@@ -175,13 +197,20 @@ async def revoke_session(
 
 
 async def revoke_user_sessions(
-    db: AsyncSession, user_id: uuid.UUID, reason: str, *, now: datetime | None = None
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    reason: str,
+    *,
+    keep: uuid.UUID | None = None,
+    now: datetime | None = None,
 ) -> int:
-    """End every live session of a user, for example when they are disabled. Returns the count."""
+    """End every live session of a user, for example when they are disabled, except ``keep``.
+    Returns the count."""
+    query = update(Session).where(Session.user_id == user_id, Session.revoked_at.is_(None))
+    if keep is not None:
+        query = query.where(Session.id != keep)
     result = await db.execute(
-        update(Session)
-        .where(Session.user_id == user_id, Session.revoked_at.is_(None))
-        .values(revoked_at=now or datetime.now(UTC), revoked_reason=reason)
+        query.values(revoked_at=now or datetime.now(UTC), revoked_reason=reason)
         .returning(Session.id)
         .execution_options(synchronize_session="fetch")
     )

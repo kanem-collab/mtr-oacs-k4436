@@ -1,3 +1,4 @@
+import threading
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -62,6 +63,40 @@ def test_websocket_closes_at_session_max_age(app: FastAPI, monkeypatch: pytest.M
         pytest.raises(WebSocketDisconnect) as exc,
     ):
         ws.receive_text()
+    assert exc.value.code == 1008
+
+
+def test_websocket_notices_changed_permissions_and_ended_sessions(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _signed_in(monkeypatch)
+    monkeypatch.setattr("oacs.api.ws.RECHECK_SECONDS", 0.05)
+    demoted = AuthContext(
+        user=MagicMock(must_change_password=False),
+        session=MagicMock(expires_at=datetime.now(UTC) + timedelta(hours=1)),
+        permissions=frozenset(),
+    )
+    rechecked = threading.Event()
+    ended = threading.Event()
+
+    async def recheck(*_: object) -> AuthContext | None:
+        # The second call comes only after the first result is in use.
+        if recheck_calls:
+            rechecked.set()
+        recheck_calls.append(1)
+        return None if ended.is_set() else demoted
+
+    recheck_calls: list[int] = []
+    monkeypatch.setattr("oacs.api.ws._recheck", recheck)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/ws") as ws:
+        assert rechecked.wait(5)
+        client.portal.call(  # type: ignore[union-attr]
+            app.state.ws_manager.broadcast, '{"type": "alarm.labelled"}'
+        )
+        ended.set()
+        # Closed without the event having been delivered.
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
     assert exc.value.code == 1008
 
 

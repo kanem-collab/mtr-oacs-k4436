@@ -22,7 +22,7 @@ from oacs.services.auth.lines import set_user_lines
 from oacs.services.auth.passwords import check_password_policy, hash_password
 from oacs.services.auth.role_admin import require_within, role_permissions
 from oacs.services.auth.roles import grant_role, keep_a_superadmin, load_access, revoke_role
-from oacs.services.auth.sessions import AuthContext
+from oacs.services.auth.sessions import AuthContext, revoke_user_sessions
 from oacs.services.auth.users import (
     check_email_free,
     create_user,
@@ -131,6 +131,8 @@ async def edit_user(
         if not is_active:
             await keep_a_superadmin(db, user)
         user.is_active = is_active
+        if not is_active:
+            await revoke_user_sessions(db, user.id, "user_disabled")
     await db.flush()
     logger.info("User %s changed by user %s", user.id, actor.user.id)
     return await get_user(db, user.id)
@@ -145,6 +147,7 @@ async def delete_user(db: AsyncSession, actor: AuthContext, user_id: uuid.UUID) 
     user.is_active = False
     user.deleted_at = datetime.now(UTC)
     await db.flush()
+    await revoke_user_sessions(db, user.id, "user_disabled")
     logger.info("User %s deleted by user %s", user.id, actor.user.id)
 
 
@@ -177,7 +180,8 @@ async def set_lines(
 async def reset_password(
     db: AsyncSession, actor: AuthContext, user_id: uuid.UUID, password: str
 ) -> None:
-    """Set a temporary password, which its owner must change, and lift any lockout."""
+    """Set a temporary password, which its owner must change, lift any lockout, and sign them
+    out everywhere."""
     user = await _target(db, actor, user_id)
     _not_yourself(actor, user, "reset the password of")
     check_password_policy(password)
@@ -187,6 +191,7 @@ async def reset_password(
     user.failed_login_count = 0
     user.locked_until = None
     await db.flush()
+    await revoke_user_sessions(db, user.id, "password_changed")
     await record_event(db, "password_changed", user_id=user.id)
     logger.info("Password of user %s reset by user %s", user.id, actor.user.id)
 

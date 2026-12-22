@@ -16,7 +16,7 @@ from oacs.services.auth.passwords import (
     hash_password,
     verify_password,
 )
-from oacs.services.auth.sessions import AuthContext
+from oacs.services.auth.sessions import AuthContext, revoke_user_sessions
 from oacs.settings import Settings
 
 
@@ -30,7 +30,7 @@ async def change_password(
     client: ClientInfo | None = None,
     now: datetime | None = None,
 ) -> None:
-    """Replace the signed-in user's password.
+    """Replace the signed-in user's password, and end their sessions everywhere else.
 
     A wrong current password counts towards the lockout like a failed sign-in, so an unattended
     browser cannot be used to guess it.
@@ -59,6 +59,7 @@ async def change_password(
     user.must_change_password = False
     user.failed_login_count = 0
     await db.flush()
+    await revoke_user_sessions(db, user.id, "password_changed", keep=context.session.id, now=now)
     await record_event(
         db, "password_changed", client=client, user_id=user.id, session_id=context.session.id
     )
