@@ -1,5 +1,7 @@
 """From OPMS to the alarms tables."""
 
+import hashlib
+import zipfile
 from datetime import date, time
 from pathlib import Path
 
@@ -60,11 +62,35 @@ async def test_window_that_is_too_long_is_halved(opms: FakeOpms, opms_client: Op
 
 def test_only_the_alarms_own_files_are_stored(tmp_path: Path) -> None:
     zipped = tmp_path / "a.zip"
-    zipped.write_bytes(archive("x/../../552392_right.mp4", "999_left.jpg", "notes.txt"))
+    names = ("x/", "x/../../552392_right.mp4", "999_left.jpg", "../no tes.txt", "552392_left.png")
+    zipped.write_bytes(archive(*names, "again/552392_right.mp4"))
+    with zipfile.ZipFile(zipped, "a") as more:
+        more.writestr("552392_left.jpg", b"<html>not a picture")
+        more.writestr("552392_right.jpg", b"")
     root = tmp_path / "media"
-    media = store_files(zipped, to_record(RAW, "tml"), root)
-    assert [m.storage_key for m in media] == ["opms/tml/2026/12/15/552392_right.mp4"]
-    assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == ["a.zip", "552392_right.mp4"]
+    unpacked = store_files(zipped, [to_record(RAW, "tml")], root)
+    (stored,) = unpacked.media["552392"]
+    assert stored.storage_key == "opms/tml/2026/12/15/552392_right.mp4"
+    content = (root / stored.storage_key).read_bytes()
+    assert stored.sha256 == hashlib.sha256(content).digest()
+    assert unpacked.quarantined == 5
+    kept = sorted(p.name for p in (root / "opms/quarantine/tml/2026-12-15").iterdir())
+    assert kept == [
+        "552392_2_999_left.jpg",
+        "552392_3_no_tes.txt",
+        "552392_4_552392_left.png",
+        "552392_5_552392_right.mp4",
+        "552392_6_552392_left.jpg",
+    ]
+    assert len([p for p in tmp_path.rglob("*") if p.is_file()]) == 1 + 1 + 5
+
+
+def test_empty_folder_means_no_media(tmp_path: Path) -> None:
+    # What OPMS sends for alarms whose files it no longer has.
+    zipped = tmp_path / "a.zip"
+    zipped.write_bytes(archive("alarmListMedia/2024/06/18/"))
+    unpacked = store_files(zipped, [to_record(RAW, "tml")], tmp_path / "media")
+    assert (unpacked.media, unpacked.quarantined) == ({}, 0)
 
 
 @pytest.mark.db
@@ -88,7 +114,7 @@ async def test_ingest_twice_and_retry_files(
             await ensure_train(db, line_code="opmstest", opms_train_no="T27")
             await db.commit()
         good, opms.files = opms.files, b"not a zip"
-        assert "1 created" in (text := await run()) and "not a zip" in text
+        assert "1 created" in (text := await run()) and "not a complete zip" in text
         opms.files = good
         assert "2 alarms: 0 created, 1 updated, 0 already here, 2 media" in await run()
         assert "0 created, 0 updated, 1 already here" in await run()

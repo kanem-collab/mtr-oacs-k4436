@@ -11,7 +11,8 @@ import re
 import shutil
 import tempfile
 import zipfile
-from collections.abc import AsyncIterator, Iterator
+import zlib
+from collections.abc import AsyncIterator, Collection, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -35,6 +36,7 @@ PAGE_SIZE = 100
 MAX_FILE_BYTES = 1_000_000_000
 
 _FILE = re.compile(r"(?P<id>\d+)_(?P<camera>left|right)\.(?P<ext>jpg|mp4)", re.IGNORECASE)
+_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _TYPES = {"jpg": ("image", "image/jpeg"), "mp4": ("video", "video/mp4")}
 
 # OPMS answers in simplified Chinese. Anything not listed is kept as sent; raw_record always is.
@@ -66,6 +68,8 @@ class IngestResult:
     updated: int = 0
     already_here: int = 0
     media_files: int = 0
+    no_media: int = 0  # OPMS has the alarm but no files for it
+    quarantined: int = 0
     failed: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -73,6 +77,10 @@ class IngestResult:
             f"OPMS has {self.found} alarms: {self.created} created, {self.updated} updated, "
             f"{self.already_here} already here, {self.media_files} media files"
         )
+        if self.no_media:
+            text += f", {self.no_media} without files at OPMS"
+        if self.quarantined:
+            text += f", {self.quarantined} files in quarantine"
         return text + "".join(f"\n  failed: {reason}" for reason in self.failed)
 
 
@@ -139,46 +147,78 @@ def to_record(raw: dict[str, Any], line_code: str, cutoff: time = DEFAULT_CUTOFF
         raise OpmsError(f"unreadable record: {type(error).__name__}") from error
 
 
-def store_files(archive: Path, record: AlarmRecord, media_root: Path) -> tuple[MediaRecord, ...]:
-    """Unpack the alarm's own files from ``archive`` into the media root."""
-    day = record.operating_day
-    folder = f"opms/{record.line_code}/{day:%Y/%m/%d}"
-    media = []
+@dataclass(frozen=True, slots=True)
+class Unpacked:
+    media: dict[str, tuple[MediaRecord, ...]]  # by alarm ID; an alarm without files is not in it
+    quarantined: int
+
+
+def store_files(archive: Path, records: Collection[AlarmRecord], media_root: Path) -> Unpacked:
+    """Unpack these alarms' files from ``archive`` into the media root.
+
+    A file that is not one of theirs, or is not what its name says, goes to
+    ``opms/quarantine`` for a person to look at. Empty files count as missing.
+    """
+    alarms = {record.source_alarm_id: record for record in records}
+    media: dict[str, dict[str, MediaRecord]] = {}
+    quarantined = 0
     try:
         with zipfile.ZipFile(archive) as zipped:
-            for info in zipped.infolist():
-                # Only the last part of the name is used, so it cannot point elsewhere.
-                match = _FILE.fullmatch(info.filename.replace("\\", "/").rsplit("/", 1)[-1])
-                if match is None or match["id"] != record.source_alarm_id or not info.file_size:
+            for number, info in enumerate(zipped.infolist()):
+                if info.is_dir() or not info.file_size:
                     continue
                 if info.file_size > MAX_FILE_BYTES:
                     raise OpmsError("a file in the download is too large")
-                camera, ext = match["camera"].lower(), match["ext"].lower()
-                kind, content_type = _TYPES[ext]
-                key = f"{folder}/{record.source_alarm_id}_{camera}.{ext}"
-                target = media_root / key
-                target.parent.mkdir(parents=True, exist_ok=True)
-                part = target.with_name(target.name + ".part")
-                with zipped.open(info) as source, part.open("wb") as file:
-                    shutil.copyfileobj(source, file)
-                with part.open("rb") as file:
-                    digest = hashlib.file_digest(file, "sha256").digest()
-                part.replace(target)
-                media.append(
-                    MediaRecord(
-                        kind=kind,
-                        camera=camera,
-                        storage_key=key,
-                        content_type=content_type,
-                        size_bytes=info.file_size,
-                        sha256=digest,
+                # Only the last part of the name is used, so it cannot point elsewhere.
+                name = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                match = _FILE.fullmatch(name)
+                record = alarms.get(match["id"]) if match else None
+                key = ""
+                if match and record and _is_what_it_says(zipped, info, match["ext"].lower()):
+                    file = f"{match['id']}_{match['camera']}.{match['ext']}".lower()
+                    key = f"opms/{record.line_code}/{record.operating_day:%Y/%m/%d}/{file}"
+                if match is None or not key or key in media.get(match["id"], {}):
+                    owner = next(iter(alarms.values()))
+                    safe = _UNSAFE.sub("_", name)[-100:]
+                    _unpack(
+                        zipped,
+                        info,
+                        media_root
+                        / f"opms/quarantine/{owner.line_code}/{owner.operating_day:%Y-%m-%d}"
+                        / f"{owner.source_alarm_id}_{number}_{safe}",
                     )
+                    quarantined += 1
+                    continue
+                kind, content_type = _TYPES[match["ext"].lower()]
+                media.setdefault(match["id"], {})[key] = MediaRecord(
+                    kind=kind,
+                    camera=match["camera"].lower(),
+                    storage_key=key,
+                    content_type=content_type,
+                    size_bytes=info.file_size,
+                    sha256=_unpack(zipped, info, media_root / key),
                 )
-    except zipfile.BadZipFile:
-        raise OpmsError("the download is not a zip file") from None
-    if not media:
-        raise OpmsError("the download has no files for this alarm")
-    return tuple(media)
+    except (zipfile.BadZipFile, zlib.error, EOFError):
+        raise OpmsError("the download is not a complete zip file") from None
+    return Unpacked({k: tuple(files.values()) for k, files in media.items()}, quarantined)
+
+
+def _is_what_it_says(zipped: zipfile.ZipFile, info: zipfile.ZipInfo, ext: str) -> bool:
+    with zipped.open(info) as file:
+        start = file.read(12)
+    return start.startswith(b"\xff\xd8\xff") if ext == "jpg" else start[4:8] == b"ftyp"
+
+
+def _unpack(zipped: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path) -> bytes:
+    """Write one file, whole or not at all, and return its SHA-256."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    with zipped.open(info) as source, part.open("wb") as file:
+        shutil.copyfileobj(source, file)
+    with part.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").digest()
+    part.replace(target)
+    return digest
 
 
 async def ingest(
@@ -249,8 +289,10 @@ async def _ingest_one(
                     record.source_alarm_id,
                     archive,
                 )
-                media = await asyncio.to_thread(store_files, archive, record, media_root)
-            record = replace(record, media=media)
+                unpacked = await asyncio.to_thread(store_files, archive, [record], media_root)
+            record = replace(record, media=unpacked.media.get(record.source_alarm_id, ()))
+            result.no_media += not record.media
+            result.quarantined += unpacked.quarantined
         except OpmsError as error:
             result.failed.append(f"files of {name}: {error.message}")
         async with session_scope(sessions) as db:

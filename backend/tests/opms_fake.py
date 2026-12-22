@@ -19,7 +19,8 @@ def archive(*names: str) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zipped:
         for name in names:
-            zipped.writestr(name, b"content of " + name.encode())
+            start = b"\xff\xd8\xff" if name.endswith("jpg") else b"\0\0\0\x18ftyp"
+            zipped.writestr(name, b"" if name.endswith("/") else start + name.encode())
     return buffer.getvalue()
 
 
