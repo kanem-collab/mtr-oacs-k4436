@@ -1,6 +1,7 @@
 """GET /alarms: protection, order, paging and every filter, end to end."""
 
 from collections.abc import AsyncIterator
+from decimal import Decimal
 
 import pytest
 from httpx2 import AsyncClient
@@ -16,8 +17,8 @@ async def api(db_client: AsyncClient, database_url: str) -> AsyncIterator[AsyncC
     await add_alarms(
         database_url,
         [
-            record(0, media=media_files(0)),
-            record(1, track="DN", grade="2"),
+            record(0, media=media_files(0), distance_from_last_station=Decimal("3303")),
+            record(1, track="DN", grade="2", distance_from_last_station=Decimal("0")),
             record(2, line_code="tcl", train_no="T16", fault_type="Hard spot"),
             record(3, context_label="Neutral Section", media=media_files(3, kinds=("image",))),
             record(4, fault_section="Siu Hong - Tin Shui Wai"),
@@ -52,6 +53,8 @@ async def test_summary_fields(api: AsyncClient) -> None:
     items = {i["source_alarm_id"]: i for i in (await api.get("/api/v1/alarms")).json()["items"]}
     first = items["1000"]
     assert (first["line_code"], first["train_no"], first["speed"]) == ("tml", "T27", 60.0)
+    distances = [items[i]["distance_from_last_station"] for i in ("1000", "1001", "1002")]
+    assert distances == [3303.0, 0.0, None]
     assert first["media_complete"] is True
     assert first["thumbnail_url"].startswith("/api/v1/media/")
     assert items["1001"]["thumbnail_url"] is None
