@@ -1,5 +1,5 @@
 import { PageContainer } from "@ant-design/pro-components";
-import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input, DatePicker, Dropdown } from "antd";
+import { Button, Space, Table, Spin, message, Breadcrumb, Select, Input, DatePicker, Dropdown, theme } from "antd";
 import { DownOutlined, DownloadOutlined, FilePdfOutlined, LeftOutlined, RightOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
@@ -29,6 +29,7 @@ function downloadCsv(csv: string, name: string) {
 }
 
 export function StationTrendsPage() {
+  const { token } = theme.useToken();
   const [data, setData] = useState<TrendData[]>([]);
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState<MonthlyCount[]>([]);
@@ -97,21 +98,29 @@ export function StationTrendsPage() {
     "DN": "Down",
   };
 
-  const [filters, setFilters] = useState({ station: "", date: "", direction: "" });
+  const [filters, setFilters] = useState<{ station: string; from: string; to: string; direction: string }>({
+    station: "",
+    from: "",
+    to: "",
+    direction: "",
+  });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
   const filteredData = useMemo(() => {
     return data.filter(item => {
       if (filters.station && !item.station?.toLowerCase().includes(filters.station.toLowerCase())) return false;
-      if (filters.date && dayjs(item.occurred_at).format("YYYY-MM-DD") !== filters.date) return false;
+      // Either end may be left open; both ends are inclusive days.
+      const day = item.occurred_at ? dayjs(item.occurred_at).format("YYYY-MM-DD") : "";
+      if (filters.from && (!day || day < filters.from)) return false;
+      if (filters.to && (!day || day > filters.to)) return false;
       if (filters.direction && item.track !== filters.direction) return false;
       return true;
     });
   }, [data, filters]);
 
   const stations = useMemo(() => [...new Set(data.map(d => d.station).filter(Boolean))].sort(), [data]);
-  const directions = useMemo(() => [...new Set(data.map(d => d.track).filter(Boolean))], [data]);
+  const directions = useMemo(() => [...new Set(data.map(d => d.track).filter((t): t is string => Boolean(t)))], [data]);
 
   const columns = [
     {
@@ -194,20 +203,20 @@ export function StationTrendsPage() {
           </Dropdown>
         </Space.Compact>
       </div>
-      <p style={{ fontSize: 14, color: "rgba(0,0,0,0.65)", margin: 0, marginBottom: 24 }}>
+      <p style={{ fontSize: 14, color: token.colorTextSecondary, margin: 0, marginBottom: 24 }}>
         Monthly alarm counts by station with location details (station, next station, direction, chainage, speed)
       </p>
 
       <div style={{
-        border: "1px solid #f0f0f0",
+        border: `1px solid ${token.colorBorderSecondary}`,
         borderRadius: 8,
-        backgroundColor: "#fff",
+        backgroundColor: token.colorBgContainer,
         padding: "16px 16px 8px",
         marginBottom: 24,
       }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
           <h2 style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>Monthly alarms by station</h2>
-          <span style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>Last 12 months · top 5 stations</span>
+          <span style={{ fontSize: 12, color: token.colorTextTertiary }}>Last 12 months · top 5 stations</span>
         </div>
         <Spin spinning={countsLoading}>
           <div ref={chartRef}>
@@ -218,10 +227,10 @@ export function StationTrendsPage() {
 
       <Spin spinning={loading}>
         <div style={{
-          border: "1px solid #f0f0f0",
+          border: `1px solid ${token.colorBorderSecondary}`,
           borderRadius: 8,
           overflow: "hidden",
-          backgroundColor: "#fafafa",
+          backgroundColor: token.colorBgContainer,
           boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px 0 rgba(0, 0, 0, 0.02)"
         }}>
           <style>{`
@@ -230,7 +239,7 @@ export function StationTrendsPage() {
               align-items: center !important;
               margin: 0 !important;
               padding: 6px 0 !important;
-              border-top: 1px solid #f0f0f0;
+              border-top: 1px solid ${token.colorBorderSecondary};
             }
             .station-trends-table .ant-pagination-total-text {
               order: 1;
@@ -239,7 +248,7 @@ export function StationTrendsPage() {
               height: auto !important;
               line-height: 1 !important;
               font-size: 13px;
-              color: rgba(0,0,0,0.55);
+              color: ${token.colorTextSecondary};
             }
             .station-trends-table .ant-pagination-options {
               order: 2;
@@ -278,25 +287,25 @@ export function StationTrendsPage() {
               display: inline-flex;
               align-items: center;
               justify-content: center;
-              border: 1px solid #d9d9d9;
+              border: 1px solid ${token.colorBorder};
               border-radius: 6px;
-              background: #fff;
-              color: rgba(0,0,0,0.65);
+              background: ${token.colorBgContainer};
+              color: ${token.colorTextSecondary};
               font-size: 10px;
               cursor: pointer;
               transition: border-color .2s, color .2s;
             }
             .station-trends-table .trend-page-btn:hover:not(:disabled) {
-              border-color: #1677ff;
-              color: #1677ff;
+              border-color: ${token.colorPrimary};
+              color: ${token.colorPrimary};
             }
             .station-trends-table .trend-page-btn:disabled {
-              background: #f5f5f5;
-              color: rgba(0,0,0,0.25);
+              background: ${token.colorBgContainerDisabled};
+              color: ${token.colorTextDisabled};
               cursor: not-allowed;
             }
           `}</style>
-          <div style={{ padding: 16, borderBottom: "1px solid #f0f0f0", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", backgroundColor: "#fff" }}>
+          <div style={{ padding: 16, borderBottom: `1px solid ${token.colorBorderSecondary}`, display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <Input
               placeholder="Search station..."
               value={filters.station}
@@ -304,12 +313,19 @@ export function StationTrendsPage() {
               style={{ width: 200 }}
               allowClear
             />
-            <DatePicker
-              placeholder="Date"
-              value={filters.date ? dayjs(filters.date) : null}
-              onChange={(value) => setFilters({ ...filters, date: value ? value.format("YYYY-MM-DD") : "" })}
+            <DatePicker.RangePicker
+              placeholder={["Start", "End"]}
+              allowEmpty={[true, true]}
+              value={[filters.from ? dayjs(filters.from) : null, filters.to ? dayjs(filters.to) : null]}
+              onChange={(range) =>
+                setFilters({
+                  ...filters,
+                  from: range?.[0] ? range[0].format("YYYY-MM-DD") : "",
+                  to: range?.[1] ? range[1].format("YYYY-MM-DD") : "",
+                })
+              }
               format="MMM D, YYYY"
-              style={{ width: 160 }}
+              style={{ width: 280 }}
               allowClear
             />
             <Select
@@ -320,10 +336,10 @@ export function StationTrendsPage() {
               options={directions.map(d => ({ label: directionMap[d] || d, value: d }))}
               allowClear
             />
-            {(filters.station || filters.date || filters.direction) && (
+            {(filters.station || filters.from || filters.to || filters.direction) && (
               <a
-                onClick={() => setFilters({ station: "", date: "", direction: "" })}
-                style={{ color: "#1890ff", cursor: "pointer", fontSize: 14 }}
+                onClick={() => setFilters({ station: "", from: "", to: "", direction: "" })}
+                style={{ color: token.colorPrimary, cursor: "pointer", fontSize: 14 }}
               >
                 Clear all
               </a>
@@ -361,14 +377,14 @@ export function StationTrendsPage() {
               },
             }}
             size="middle"
-            style={{ marginTop: 0, backgroundColor: "#fff", padding: "0 16px" }}
+            style={{ marginTop: 0, padding: "0 16px" }}
             rowClassName={(_, index) => index % 2 === 0 ? "" : ""}
             onRow={() => ({
               style: {
                 cursor: "pointer",
               },
               onMouseEnter(e) {
-                (e.currentTarget as HTMLElement).style.backgroundColor = "#fafafa";
+                (e.currentTarget as HTMLElement).style.backgroundColor = token.colorFillAlter;
               },
               onMouseLeave(e) {
                 (e.currentTarget as HTMLElement).style.backgroundColor = "";
