@@ -554,7 +554,7 @@ export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://loca
   "",
 );
 /** Routes served by the OACS backend, which owns the session (every API call now). */
-const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
+export const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
 const AUTH = `${BACKEND}auth`;
 /** The demo routes, moved from the demo server to the backend (same paths under /api/v1). */
 const DEMO = `${BACKEND_ORIGIN}/api/v1`;
@@ -601,11 +601,15 @@ async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
-async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+export async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await sendOnly(url, init)).json() as Promise<T>;
+}
+
+/** For calls whose answer has no body. */
+export async function sendOnly(url: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await apiFetch(url, { ...init, headers });
-  return res.json() as Promise<T>;
+  return apiFetch(url, { ...init, headers });
 }
 
 // ---- Auth (OACS backend session API) ------------------------------------------------------

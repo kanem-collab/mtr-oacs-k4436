@@ -5,20 +5,21 @@ import {
   SunOutlined,
   AppstoreOutlined,
   LineChartOutlined,
-  LockOutlined,
   LogoutOutlined,
   SettingOutlined,
   AlertOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
 import { App, Button, Dropdown, Result, Space, Spin, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useThemeMode } from "./main";
-import { MeContext } from "./me";
+import { MeContext, RefreshMeContext } from "./me";
 import { fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
-import { ChangePasswordModal, ChangePasswordPage } from "./components/ChangePassword";
+import { ChangePasswordPage } from "./components/ChangePassword";
+import { AccountPage } from "./pages/Account";
 import { AdminPage } from "./pages/Admin";
 import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
@@ -74,14 +75,14 @@ function UserMenu({
   name,
   sessionRemaining,
   dark,
-  onChangePassword,
+  onAccount,
   onToggleTheme,
   onSignOut,
 }: {
   name: string;
   sessionRemaining: number | null;
   dark: boolean;
-  onChangePassword: () => void;
+  onAccount: () => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
 }) {
@@ -122,7 +123,7 @@ function UserMenu({
         <div>minicpm-v-4.6-arc-v1</div>
       </div>
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
-      {row(<LockOutlined />, "Change password", onChangePassword)}
+      {row(<UserOutlined />, "My account", onAccount)}
       {row(dark ? <SunOutlined /> : <MoonOutlined />, dark ? "Light mode" : "Dark mode", onToggleTheme)}
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "6px 4px" }} />
       {row(<LogoutOutlined />, "Sign out", onSignOut)}
@@ -139,13 +140,14 @@ export function AppShell() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     fetchMe()
       .then(setMe)
       .catch(() => setMe(null));
   }, []);
+
+  const refreshMe = useCallback(() => void fetchMe().then(setMe, () => undefined), []);
 
   const sessionEnded = useCallback(() => {
     setMe((current) => {
@@ -187,9 +189,13 @@ export function AppShell() {
     setMe(null);
   };
 
+  const openAccount = () => {
+    setMenuOpen(false);
+    navigate("/account");
+  };
+
   const passwordChanged = (updated: Me) => {
     setMe(updated);
-    setPasswordOpen(false);
     message.success("Password changed");
   };
 
@@ -215,6 +221,7 @@ export function AppShell() {
 
   return (
     <MeContext.Provider value={me}>
+    <RefreshMeContext.Provider value={refreshMe}>
     <ProConfigProvider dark={dark}>
       <ProLayout
         title="OACS"
@@ -321,10 +328,7 @@ export function AppShell() {
                     name={name}
                     sessionRemaining={remaining}
                     dark={dark}
-                    onChangePassword={() => {
-                      setMenuOpen(false);
-                      setPasswordOpen(true);
-                    }}
+                    onAccount={openAccount}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -364,10 +368,7 @@ export function AppShell() {
                     name={name}
                     sessionRemaining={remaining}
                     dark={dark}
-                    onChangePassword={() => {
-                      setMenuOpen(false);
-                      setPasswordOpen(true);
-                    }}
+                    onAccount={openAccount}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -428,14 +429,10 @@ export function AppShell() {
           <Route path="/verify/:id" element={<Verification />} />
           <Route path="/performance" element={<ModelPerformancePage />} />
           {me.permissions.includes("ml.view") && <Route path="/admin" element={<AdminPage />} />}
+          <Route path="/account" element={<AccountPage onChanged={passwordChanged} />} />
           <Route path="*" element={<Navigate to={menu[0].path} replace />} />
         </Routes>
       </ProLayout>
-      <ChangePasswordModal
-        open={passwordOpen}
-        onClose={() => setPasswordOpen(false)}
-        onChanged={passwordChanged}
-      />
       <SessionWarning
         remaining={remaining}
         atMaximum={atMaximum}
@@ -443,6 +440,7 @@ export function AppShell() {
         onSignOut={() => void signOut()}
       />
     </ProConfigProvider>
+    </RefreshMeContext.Provider>
     </MeContext.Provider>
   );
 }
