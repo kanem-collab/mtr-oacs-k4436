@@ -47,6 +47,18 @@ def test_unknown_values_are_kept_and_night_belongs_to_the_day_before() -> None:
     assert late.operating_day == date(2026, 12, 14)
 
 
+def test_tung_chung_line_stations() -> None:
+    chinese = ["香港", "九龙", "奥运", "南昌", "荔景", "青衣", "欣澳", "东涌"]
+    english = [
+        "Hong Kong", "Kowloon", "Olympic", "Nam Cheong",
+        "Lai King", "Tsing Yi", "Sunny Bay", "Tung Chung",
+    ]  # fmt: skip
+    for i in range(len(chinese) - 1):
+        section = f"{chinese[i]}站-{chinese[i + 1]}站"
+        record = to_record(RAW | {"faultSection": section, "carId": "T16"}, "tcl")
+        assert (record.station, record.next_station) == (english[i], english[i + 1])
+
+
 def test_unreadable_record() -> None:
     with pytest.raises(OpmsError, match="unreadable"):
         to_record({"faultId": 1}, "tml")
