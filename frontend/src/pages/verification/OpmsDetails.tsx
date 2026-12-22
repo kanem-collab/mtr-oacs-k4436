@@ -37,12 +37,15 @@ export function OpmsDetails({ alarm }: { alarm: AlarmSummary }) {
         <dd>{alarm.station ?? "—"}</dd>
         <dt>Next Station</dt>
         <dd>{alarm.next_station ?? "—"}</dd>
+        {/* OPMS gives no unit for distance or speed, so none is shown until NANNAR confirms them. */}
+        <dt>Distance from last station</dt>
+        <dd>{alarm.distance_from_last_station ?? "—"}</dd>
         <dt>Direction</dt>
         <dd>{alarm.track ? (TRACKS[alarm.track] ?? alarm.track) : "—"}</dd>
         <dt>Chainage</dt>
         <dd>{alarm.chainage !== null ? `${Math.round(Number(alarm.chainage))} m` : "—"}</dd>
         <dt>Speed</dt>
-        <dd>{alarm.speed !== null ? `${alarm.speed} km/h` : "—"}</dd>
+        <dd>{alarm.speed ?? "—"}</dd>
         <dt>Section</dt>
         <dd>{alarm.fault_section ?? "—"}</dd>
         <dt>Occurred</dt>

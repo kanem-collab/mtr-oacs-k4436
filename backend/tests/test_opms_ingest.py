@@ -3,6 +3,7 @@
 import hashlib
 import zipfile
 from datetime import date, time
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -45,6 +46,21 @@ def test_unknown_values_are_kept_and_night_belongs_to_the_day_before() -> None:
     assert erl.fault_section == "Sheung Shui - Fanling"
     late = to_record(RAW, "tml", cutoff=time(5, 30))
     assert late.operating_day == date(2026, 12, 14)
+
+
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [(3303, Decimal("3303")), (12.5, Decimal("12.5")), (0, Decimal("0")), (None, None), (-1, None)],
+)
+def test_distance_is_kept_as_opms_sent_it(sent: float | None, kept: Decimal | None) -> None:
+    record = to_record(RAW | {"distanceFromLastStation": sent}, "tml")
+    assert record.distance_from_last_station == kept
+    assert record.raw_record["distanceFromLastStation"] == sent
+
+
+def test_distance_may_be_left_out() -> None:
+    raw = {key: value for key, value in RAW.items() if key != "distanceFromLastStation"}
+    assert to_record(raw, "tml").distance_from_last_station is None
 
 
 def test_tung_chung_line_stations() -> None:
