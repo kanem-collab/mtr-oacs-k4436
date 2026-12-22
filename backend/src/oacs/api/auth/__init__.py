@@ -1,4 +1,4 @@
-"""Auth routes: sign-in, sign-out, the current user, and managing roles.
+"""Auth routes: sign-in, sign-out, the current user, and managing users and roles.
 
 ``public_router`` holds the routes open to anyone (sign-in); ``router`` holds the rest, and
 ``api/router.py`` mounts it behind the sign-in check.
@@ -8,7 +8,7 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.auth import login, me, roles
+from oacs.api.auth import login, me, roles, users
 
 PREFIX = "/auth"
 TAGS: list[str | Enum] = ["auth"]
@@ -23,3 +23,4 @@ router.include_router(me.router)
 # Managing access: outside /auth, because these are records rather than the caller's own session.
 admin_router = APIRouter(tags=TAGS)
 admin_router.include_router(roles.router)
+admin_router.include_router(users.router)

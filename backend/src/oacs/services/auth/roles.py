@@ -48,6 +48,22 @@ async def _lock_role(db: AsyncSession, role_code: str) -> Role:
     return role
 
 
+async def keep_a_superadmin(db: AsyncSession, user: User) -> None:
+    """Refuse if ``user`` is the last active superadmin. Call before they lose the role or
+    their account. Locks the role, so two of them cannot go at the same moment."""
+    await _lock_role(db, SUPERADMIN)
+    holders = select(UserRole.user_id).where(UserRole.role_code == SUPERADMIN)
+    if user.id not in set(await db.scalars(holders)):
+        return
+    others = await db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(User.id.in_(holders), User.id != user.id, User.is_active)
+    )
+    if not others:
+        raise ConflictError("This is the last active superadmin")
+
+
 async def grant_role(db: AsyncSession, user: User, role_code: str) -> None:
     """Give the user a role. Does nothing if they already hold it."""
     await _lock_role(db, role_code)
@@ -60,14 +76,7 @@ async def revoke_role(db: AsyncSession, user: User, role_code: str) -> None:
     """Take a role away. The last active superadmin keeps theirs, so nobody is locked out."""
     await _lock_role(db, role_code)
     if role_code == SUPERADMIN:
-        others = await db.scalar(
-            select(func.count())
-            .select_from(UserRole)
-            .join(User, User.id == UserRole.user_id)
-            .where(UserRole.role_code == SUPERADMIN, User.id != user.id, User.is_active)
-        )
-        if not others:
-            raise ConflictError("The last active superadmin cannot lose the role")
+        await keep_a_superadmin(db, user)
     removed = await db.execute(
         delete(UserRole)
         .where(UserRole.user_id == user.id, UserRole.role_code == role_code)

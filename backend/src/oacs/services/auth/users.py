@@ -5,6 +5,7 @@ repeat the same rules as a second line of defence.
 """
 
 import re
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
@@ -57,6 +58,16 @@ async def get_by_username(session: AsyncSession, username: str) -> User | None:
     return result.scalar_one_or_none()
 
 
+async def check_email_free(
+    session: AsyncSession, email: str, *, except_user: uuid.UUID | None = None
+) -> None:
+    holder = await session.scalar(
+        select(User.id).where(func.lower(User.email) == email.lower(), User.deleted_at.is_(None))
+    )
+    if holder is not None and holder != except_user:
+        raise ConflictError(f"Email {email!r} is already in use")
+
+
 async def create_user(
     session: AsyncSession,
     *,
@@ -75,13 +86,7 @@ async def create_user(
     if await get_by_username(session, username) is not None:
         raise ConflictError(f"Username {username!r} is already taken")
     if email is not None:
-        taken = await session.scalar(
-            select(User.id).where(
-                func.lower(User.email) == email.lower(), User.deleted_at.is_(None)
-            )
-        )
-        if taken is not None:
-            raise ConflictError(f"Email {email!r} is already in use")
+        await check_email_free(session, email)
 
     user = User(
         username=username,

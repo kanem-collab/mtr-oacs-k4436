@@ -222,7 +222,11 @@ uv run oacs revoke-role --username jdoe --role superadmin
   (`--lines` alone clears them; the lines must exist, see `seed-alarms`). The Alarm Queue starts
   filtered to them. It is a default, not a limit: users can still open other lines, and someone
   without lines starts with all. Waiting on MTR for which staff cover each line.
-- Not yet: the API and screens to manage users. Operators cannot see the activity log until it can show them
+- **Managing users:** `/api/v1/users` lists, creates, edits, disables and deletes accounts, sets
+  their roles and lines, and resets passwords, with `users.manage`. You can only act on someone
+  whose permissions you all hold yourself, so an `admin` cannot touch a `superadmin` or make one.
+  New and reset passwords are temporary (`must_change_password`).
+- Not yet: the screens to manage users and roles. Operators cannot see the activity log until it can show them
   only their own entries.
 
 ## Alarms and media
