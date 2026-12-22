@@ -18,9 +18,21 @@ async def api(db_client: AsyncClient, database_url: str) -> AsyncIterator[AsyncC
         database_url,
         [
             record(0, media=media_files(0), distance_from_last_station=Decimal("3303")),
-            record(1, track="DN", grade="2", distance_from_last_station=Decimal("0")),
+            record(
+                1,
+                track="DN",
+                grade="2",
+                distance_from_last_station=Decimal("0"),
+                station="Long Ping",
+                next_station="Yuen Long",
+            ),
             record(2, line_code="tcl", train_no="T16", fault_type="Hard spot"),
-            record(3, context_label="Neutral Section", media=media_files(3, kinds=("image",))),
+            record(
+                3,
+                context_label="Neutral Section",
+                media=media_files(3, kinds=("image",)),
+                fault_item="Contact wire",
+            ),
             record(4, fault_section="Siu Hong - Tin Shui Wai"),
             record(5, operating_day=record(5).operating_day.replace(day=3)),
         ],
@@ -94,6 +106,25 @@ async def test_pages_cover_every_alarm_once(api: AsyncClient) -> None:
         ({"from": "2026-12-03"}, ["1005"]),
         ({"to": "2026-12-01"}, ["1004", "1003", "1002", "1001", "1000"]),
         ({"line": "tml", "track": "UP", "grade": "1"}, ["1005", "1004", "1003", "1000"]),
+        # Search: part of any searched field, any case, ignoring spaces around it.
+        ({"search": "1003"}, ["1003"]),
+        ({"search": " 1004 "}, ["1004"]),
+        ({"search": "00"}, ["1005", "1004", "1003", "1002", "1001", "1000"]),
+        ({"search": "long ping"}, ["1001"]),
+        ({"search": "YUEN"}, ["1001"]),
+        ({"search": "tin shui"}, ["1004"]),
+        ({"search": "t16"}, ["1002"]),
+        # Line, fault type and faulty equipment are not searched.
+        ({"search": "TCL"}, []),
+        ({"search": "hard"}, []),
+        ({"search": "contact"}, []),
+        ({"search": "nowhere"}, []),
+        # % and _ are not wildcards.
+        ({"search": "%"}, []),
+        ({"search": "10_3"}, []),
+        # It narrows the other filters, not replaces them.
+        ({"search": "1002", "line": "tml"}, []),
+        ({"search": "tuen mun", "grade": "2"}, ["1001"]),
     ],
 )
 async def test_filters(api: AsyncClient, params: dict[str, object], expected: list[str]) -> None:
@@ -111,6 +142,7 @@ async def test_filters(api: AsyncClient, params: dict[str, object], expected: li
         ({"limit": 0}, 422, "validation_error"),
         ({"limit": 201}, 422, "validation_error"),
         ({"from": "yesterday"}, 422, "validation_error"),
+        ({"search": "1" * 65}, 422, "validation_error"),
     ],
 )
 async def test_bad_requests(

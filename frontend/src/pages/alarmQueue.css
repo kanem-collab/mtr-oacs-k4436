@@ -429,6 +429,15 @@
   line-height: 20px;
 }
 
+/* ---- Search: its own row above the filters -------------------------------- */
+.aq-search-row {
+  padding: 12px 16px 0;
+}
+.aq-search {
+  width: 100%;
+  max-width: 440px;
+}
+
 /* ---- Filter dropdowns: the field's name sits inside its control ------------ */
 .aq-filterbar {
   gap: 8px;

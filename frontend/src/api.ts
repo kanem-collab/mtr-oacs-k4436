@@ -1095,6 +1095,8 @@ export interface AlarmFilterOptions {
 }
 
 export interface AlarmQuery {
+  /** Part of the alarm ID, station, next station, section or train number, any case. */
+  search?: string;
   line?: string[];
   train?: string[];
   /** Operating days, inclusive, YYYY-MM-DD. */

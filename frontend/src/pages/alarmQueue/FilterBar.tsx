@@ -45,6 +45,7 @@ const WIDTHS: Record<string, number> = {
   fault_section: 230,
   track: 150,
   grade: 150,
+  status: 170,
   context_label: 200,
   media_complete: 180,
 };

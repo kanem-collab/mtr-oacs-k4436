@@ -4,6 +4,7 @@ import {
   FileImageOutlined,
   LeftOutlined,
   RightOutlined,
+  SearchOutlined,
   SettingOutlined,
   ThunderboltFilled,
   UploadOutlined,
@@ -13,6 +14,7 @@ import {
   App,
   Button,
   ConfigProvider,
+  Input,
   InputNumber,
   Popover,
   Progress,
@@ -71,7 +73,7 @@ interface QueueRow {
 
 /** Backend filters set on the page; `from`/`to` come from the date range, paging from the pager. */
 type Filters = Omit<AlarmQuery, "from" | "to" | "limit" | "cursor">;
-type ListFilter = "line" | "train" | "fault_type" | "fault_section" | "track" | "grade" | "context_label";
+type ListFilter = "line" | "train" | "fault_type" | "fault_section" | "track" | "grade" | "status" | "context_label";
 
 /** Each verification status: its name and the colour of its dot. */
 const STATUS_STYLES: Record<string, { text: string; dot: string }> = {
@@ -158,6 +160,8 @@ export function AlarmQueue() {
   const myLines = useMyLines();
   const [filters, setFilters] = useState<Filters>(() => (myLines.length ? { line: myLines } : {}));
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  // What is typed in the search box; it reaches the query once typing pauses.
+  const [searchText, setSearchText] = useState("");
 
   const [rows, setRows] = useState<QueueRow[]>([]);
   // True until the first page arrives, so the empty state never shows before the loader.
@@ -231,6 +235,13 @@ export function AlarmQueue() {
     restart();
     setFilters((f) => ({ ...f, [key]: value }));
   };
+  useEffect(() => {
+    const wanted = searchText.trim() || undefined;
+    if (wanted === filters.search) return;
+    const timer = window.setTimeout(() => setFilter("search", wanted), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchText, filters.search]);
+
   const goNext = () => {
     if (!nextCursor) return;
     setCursors((c) => [...c.slice(0, pageIndex + 1), nextCursor]);
@@ -569,6 +580,7 @@ export function AlarmQueue() {
     restart();
     setFilters({});
     setRange(null);
+    setSearchText("");
   };
 
   const listField = (key: ListFilter, label: string, opts: { value: string; label: string }[]): FilterField => ({
@@ -597,6 +609,11 @@ export function AlarmQueue() {
     listField("fault_section", "Section", options(filterOptions?.fault_sections ?? [])),
     listField("track", "Track", options(filterOptions?.tracks ?? [])),
     listField("grade", "Grade", options(filterOptions?.grades ?? [])),
+    listField(
+      "status",
+      "Status",
+      (filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES)).map((s) => ({ value: s, label: statusLabel(s) })),
+    ),
     listField("context_label", "Context", options(filterOptions?.context_labels ?? [])),
     {
       key: "media_complete",
@@ -610,7 +627,8 @@ export function AlarmQueue() {
     },
   ];
 
-  const statusTab = filters.status?.length === 1 ? filters.status[0] : "all";
+  // The tabs and the Status filter share one setting; several statuses picked in the filter match no tab.
+  const statusTab = !filters.status?.length ? "all" : filters.status.length === 1 ? filters.status[0] : null;
   const statusTabs = ["all", ...(filterOptions?.verification_statuses ?? Object.keys(STATUS_STYLES))];
 
   const settingsPanel = (
@@ -721,6 +739,20 @@ export function AlarmQueue() {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Free-text search, apart from the filters; it narrows whatever they pick. */}
+        <div className="aq-search-row">
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+            placeholder="Search alarm ID, station, next station, section or train"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            maxLength={64}
+            aria-label="Search alarms"
+            className="aq-search"
+          />
         </div>
 
         <FilterBar
