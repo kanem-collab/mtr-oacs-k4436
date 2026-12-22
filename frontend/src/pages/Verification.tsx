@@ -3,6 +3,7 @@ import {
   CheckCircleFilled,
   LeftOutlined,
   PaperClipOutlined,
+  VideoCameraOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   RightOutlined,
@@ -10,23 +11,23 @@ import {
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import { Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
-import dayjs from "dayjs";
 import { PageCrumbs } from "../components/PageCrumbs";
 import type { EventView } from "../api";
 import { AddAlarmFilesModal, missingFileCount } from "../components/AddAlarmFilesModal";
 import { useCan } from "../me";
-import { contextSectionTitle, formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
+import { formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import { VerificationControlTimeline } from "./verification/VerificationControlTimeline";
 import { VerificationDetectionsGantt } from "./verification/VerificationDetectionsGantt";
 import { VerificationFrameGallery } from "./verification/VerificationFrameGallery";
 import { DetectionPanel, LabelStudioPanel, NotesPanel } from "./verification/VerificationInspectorColumn";
 import { VerificationTransportBar } from "./verification/VerificationTransportBar";
 import { VerificationVideoPanel } from "./verification/VerificationVideoPanel";
-import { Pill, Section } from "./verification/VerificationSection";
+import { Section } from "./verification/VerificationSection";
 import { useVerificationPage } from "./verification/useVerificationPage";
 import { CLASSES } from "./verification/mapEventToDetections";
 import { fmtTimelineMs } from "./verification/fmt";
-import { AlarmDetails, LINES } from "./verification/AlarmDetails";
+import { AlarmDetails } from "./verification/AlarmDetails";
+import { AlarmHeading } from "./verification/AlarmHeading";
 import { useReviewNav } from "./verification/useReviewNav";
 import "./verification/verification.css";
 
@@ -47,6 +48,8 @@ export function Verification() {
   const nav = useReviewNav(v.event?.event_id, v.guardStaged, v.tryNext);
   const alarm = v.dbAlarm ?? nav.alarm;
   const missingFiles = v.dbAlarm ? missingFileCount(v.dbAlarm) : 0;
+  // An OPMS alarm whose files are not here has nothing to play.
+  const noFootage = v.dbAlarm !== null && v.dbAlarm !== undefined && v.dbAlarm.media.length === 0;
   const [tab, setTab] = useState("review");
   const [speed, setSpeed] = useState(1);
 
@@ -102,26 +105,26 @@ export function Verification() {
         : neutral;
   const reviewed = v.aiDets.filter((d) => d.verdict).length;
   const total = v.aiDets.length;
-  const line = alarm ? LINES[alarm.line_code] : undefined;
 
   const selection = v.selection;
-  const sideTab = (
+  const details = (
+    <div className="vf-tab-body">
+      <AlarmDetails alarm={alarm} event={event} sparkModel={v.sparkResult?.model_version} viewOnly={viewOnly} />
+    </div>
+  );
+  // An alarm that cannot be reviewed yet has only its details to show, so it gets no tabs.
+  const sidePanel = viewOnly ? (
+    details
+  ) : (
     <Tabs
       className="vf-tabs"
-      activeKey={viewOnly && tab === "notes" ? "details" : tab}
+      activeKey={tab}
       onChange={setTab}
       items={[
         {
           key: "review",
           label: "Review",
-          children: viewOnly ? (
-            <div className="vf-tab-body">
-              <div className="vf-pick-hint">
-                AI detection, labels and notes do not work on OPMS alarms yet. You can watch the footage and see
-                the details.
-              </div>
-            </div>
-          ) : (
+          children: (
             <div className="vf-tab-body">
               {/* Progress through the AI's detections. */}
               <div className="vf-review-row">
@@ -192,16 +195,7 @@ export function Verification() {
         {
           key: "details",
           label: "Details",
-          children: (
-            <div className="vf-tab-body">
-              <AlarmDetails
-                alarm={alarm}
-                event={event}
-                sparkModel={v.sparkResult?.model_version}
-                viewOnly={viewOnly}
-              />
-            </div>
-          ),
+          children: details,
         },
         {
           key: "notes",
@@ -210,7 +204,6 @@ export function Verification() {
               Notes{event.comments.length ? <span className="vf-count" style={{ marginLeft: 6 }}>{event.comments.length}</span> : null}
             </span>
           ),
-          disabled: viewOnly,
           children: (
             <div className="vf-tab-body">
               <NotesPanel
@@ -231,67 +224,39 @@ export function Verification() {
     <PageContainer pageHeaderRender={false}>
       <div className="vf-page" style={vars}>
         <PageCrumbs
-          trail={[QUEUE_CRUMB, `Alarm ${event.event_id}`]}
+          trail={[QUEUE_CRUMB]}
           leave={(to) => v.guardStaged(() => v.navigate(to))}
         />
         {/* Header: the alarm, its status, one line on what it is, and the page's actions. */}
         <div className="vf-head">
-          <div style={{ minWidth: 0 }}>
-            <div className="vf-title-row">
-              <h1 className="vf-title">
-                Alarm <span className="vf-title-id">{event.event_id}</span>
-              </h1>
-              {v.eventVerified ? (
-                <Pill color={token.colorSuccess} dot>
-                  Verified
-                </Pill>
-              ) : (
-                <Pill color={neutral} dot>
-                  Not verified
-                </Pill>
-              )}
-              <Pill color={aiColor}>AI: {aiLabel}</Pill>
-            </div>
-            <div className="vf-meta">
-              {alarm ? (
-                <>
-                  <span className="vf-line-dot" style={{ background: line?.color ?? token.colorBorder }} />
-                  <span>
-                    {line?.name ?? alarm.line_code.toUpperCase()} · {alarm.train_no}
-                    {alarm.fault_section ? ` · ${alarm.fault_section.replace(/\s+-\s+/, " → ")}` : ""}
-                    {` · ${dayjs(alarm.occurred_at).format("D MMM YYYY, HH:mm")}`}
-                  </span>
-                </>
-              ) : (
-                <span>
-                  {contextSectionTitle(event.context_label)}
-                  {event.event_date ? ` · ${dayjs(event.event_date).format("D MMM YYYY")}` : ""}
-                </span>
-              )}
-            </div>
-          </div>
+          <AlarmHeading
+            event={event}
+            alarm={alarm}
+            verified={v.eventVerified}
+            neutral={neutral}
+            ai={viewOnly ? null : { label: aiLabel, color: aiColor }}
+          />
           <div className="vf-actions">
             {canRunAi && (
-              <Button size="large" icon={<ThunderboltOutlined />} loading={v.detectingSpark} onClick={() => void v.runSparkDetection()}>
+              <Button type="text" icon={<ThunderboltOutlined />} loading={v.detectingSpark} onClick={() => void v.runSparkDetection()}>
                 Run spark detection
               </Button>
             )}
-            {v.dbAlarm && canImport && missingFiles > 0 && (
+            {v.dbAlarm && canImport && missingFiles > 0 && !noFootage && (
               <Button
-                size="large"
                 color="primary"
                 variant="outlined"
                 icon={<PaperClipOutlined />}
                 onClick={() => setAdding(true)}
               >
-                Attach Media
+                Attach media
               </Button>
             )}
             <div className="vf-nav">
               {nav.inList && (
                 <>
                   <Tooltip title={nav.prev ? `Previous alarm: ${nav.prev.source_alarm_id}` : "This is the first alarm in the list"}>
-                    <Button size="large" icon={<LeftOutlined />} aria-label="Previous alarm" disabled={!nav.prev} onClick={nav.goPrev} />
+                    <Button icon={<LeftOutlined />} aria-label="Previous alarm" disabled={!nav.prev} onClick={nav.goPrev} />
                   </Tooltip>
                   <span className="vf-nav-pos" aria-live="polite">
                     {nav.position.toLocaleString()} <span>of {nav.total.toLocaleString()}</span>
@@ -301,7 +266,6 @@ export function Verification() {
               {(nav.inList || !viewOnly) && (
                 <Tooltip title={nav.inList ? (nav.hasNext ? "Next alarm in the queue" : "This is the last alarm") : "Next unverified alarm"}>
                   <Button
-                    size="large"
                     type="primary"
                     loading={v.advancing || nav.loadingMore}
                     disabled={nav.inList && !nav.hasNext}
@@ -317,6 +281,19 @@ export function Verification() {
 
         <div className="vf-grid">
           <div className="vf-main">
+            {noFootage ? (
+              <section className="vf-section vf-no-footage">
+                <VideoCameraOutlined className="vf-no-footage-icon" />
+                <h2>No footage yet</h2>
+                <p>The videos and images of this alarm are not in OACS.</p>
+                {canImport && (
+                  <Button color="primary" variant="outlined" icon={<PaperClipOutlined />} onClick={() => setAdding(true)}>
+                    Attach media
+                  </Button>
+                )}
+              </section>
+            ) : (
+            <>
             {/* The video stage: the cameras and their transport. */}
             <div className="vf-stage">
               <VerificationVideoPanel
@@ -342,6 +319,9 @@ export function Verification() {
                 onVideoTimeUpdate={v.onVideoTimeUpdate}
                 onVideoPlay={v.onVideoPlay}
                 onVideoPause={v.onVideoPause}
+                onVideoEnded={(side) => {
+                  if (v.loop) void v.playSide(side, 0);
+                }}
                 togglePlaySide={v.togglePlaySide}
                 speed={speed}
                 loop={v.loop}
@@ -415,6 +395,7 @@ export function Verification() {
                 setSelection={v.setSelection}
               />
               <VerificationDetectionsGantt
+                showEmpty={!viewOnly}
                 ganttDurMs={v.ganttDurMs}
                 visibleSides={v.visibleSides}
                 all={v.all}
@@ -428,6 +409,8 @@ export function Verification() {
                 setDetections={v.setDetections}
               />
             </Section>
+            </>
+            )}
 
             {v.galleryItems.length > 0 && (
               <VerificationFrameGallery
@@ -443,7 +426,7 @@ export function Verification() {
           </div>
 
           <aside className="vf-side">
-            <section className="vf-section">{sideTab}</section>
+            <section className="vf-section">{sidePanel}</section>
           </aside>
         </div>
       </div>

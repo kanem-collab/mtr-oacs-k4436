@@ -7,6 +7,8 @@ import { VERIFICATION_COL_GAP, VERIFICATION_LABEL_COL } from "./verificationCons
 import { SIDE_COLOR } from "./VerificationSection";
 
 export interface VerificationDetectionsGanttProps {
+  /** False where detection cannot run, so an empty row would only puzzle: just the axis is shown. */
+  showEmpty?: boolean;
   ganttDurMs: number;
   visibleSides: Side[];
   all: Det[];
@@ -22,7 +24,7 @@ export interface VerificationDetectionsGanttProps {
  * saved labels, labels not saved yet), on the same time axis as the camera tracks, and the axis.
  */
 export function VerificationDetectionsGantt(props: VerificationDetectionsGanttProps) {
-  const { ganttDurMs, visibleSides, all, sideTime, selectedId, onSelectDet, setStaged, setDetections } = props;
+  const { ganttDurMs, visibleSides, all, sideTime, selectedId, onSelectDet, setStaged, setDetections, showEmpty = true } = props;
 
   const suppressClickRef = useRef<string | null>(null);
   const pctGantt = (ms: number) => pctOfDuration(ms, ganttDurMs);
@@ -34,10 +36,12 @@ export function VerificationDetectionsGantt(props: VerificationDetectionsGanttPr
   return (
     <>
       {rows.length === 0 ? (
-        <div style={grid}>
-          <div />
-          <div className="vf-gantt-none">No detections yet.</div>
-        </div>
+        showEmpty && (
+          <div style={grid}>
+            <div />
+            <div className="vf-gantt-none">No detections yet.</div>
+          </div>
+        )
       ) : (
         <div style={{ ...grid, marginTop: 4 }}>
           <div className="vf-class-col">

@@ -24,39 +24,39 @@
 }
 .vf-title {
   margin: 0;
+  font-variant-numeric: tabular-nums;
   font-size: 22px;
   font-weight: 600;
   line-height: 30px;
   letter-spacing: -0.01em;
   color: var(--vf-text);
 }
-.vf-title-id {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  font-weight: 600;
-}
+/* Facts side by side, with a thin rule between them. */
 .vf-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  margin-top: 6px;
+  row-gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
   color: var(--vf-text-2);
 }
-.vf-meta-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
+.vf-meta li:not(:last-child)::after {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 12px;
+  margin: 0 12px;
+  vertical-align: -1px;
+  background: var(--vf-text-3);
+  opacity: 0.5;
 }
-.vf-meta-item .anticon {
-  font-size: 12px;
-  color: var(--vf-text-3);
-}
-.vf-line-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  flex: none;
+.vf-meta-place {
+  font-weight: 500;
+  color: var(--vf-text);
 }
 .vf-actions {
   display: flex;
@@ -870,9 +870,6 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-left: 4px;
-  padding-left: 12px;
-  border-left: 1px solid var(--vf-split);
 }
 .vf-nav-pos {
   min-width: 56px;
@@ -886,6 +883,38 @@
 .vf-nav-pos span {
   font-weight: 400;
   color: var(--vf-text-3);
+}
+
+.vf-details-note {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: var(--vf-text-3);
+}
+/* An alarm without any files: one quiet card in place of the player. */
+.vf-no-footage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+  padding: 32px;
+  text-align: center;
+}
+.vf-no-footage-icon {
+  margin-bottom: 12px;
+  font-size: 32px;
+  color: var(--vf-text-3);
+}
+.vf-no-footage h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--vf-text);
+}
+.vf-no-footage p {
+  margin: 4px 0 16px;
+  font-size: 14px;
+  color: var(--vf-text-2);
 }
 
 /* ---- Decluttered layout: one timeline card, a tabbed side panel ------------------ */
@@ -992,10 +1021,6 @@
   align-items: center;
   gap: 2px;
   margin-left: auto;
-}
-.vf-meta {
-  gap: 8px;
-  margin-top: 4px;
 }
 .vf-ls-off {
   display: flex;
