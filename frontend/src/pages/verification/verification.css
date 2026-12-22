@@ -333,6 +333,18 @@
   background: rgba(207, 19, 34, 0.85);
   color: #fff;
   font-size: 12px;
+  white-space: nowrap;
+}
+.vf-video-error button {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* Transport, inside the stage */
@@ -385,6 +397,15 @@
   background: rgba(22, 119, 255, 0.35);
   color: #fff;
 }
+.vf-loop {
+  width: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.vf-loop.vf-t-on,
+.vf-loop.vf-t-on:hover {
+  background: var(--vf-primary);
+}
 .vf-time {
   margin-left: 8px;
   font-variant-numeric: tabular-nums;
@@ -412,19 +433,15 @@
   text-align: center;
   color: rgba(255, 255, 255, 0.7);
 }
+.vf-speed {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .vf-seg {
   display: inline-flex;
-  margin-left: auto;
   padding: 3px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.06);
-}
-.vf-seg + .vf-seg {
-  margin-left: 0;
-}
-.vf-seg-speed button {
-  padding: 0 9px;
-  font-variant-numeric: tabular-nums;
 }
 .vf-seg button {
   height: 26px;

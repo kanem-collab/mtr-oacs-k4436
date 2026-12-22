@@ -1,11 +1,12 @@
 import {
   CaretRightOutlined,
+  CheckOutlined,
+  DashboardOutlined,
   PauseOutlined,
-  RetweetOutlined,
   StepBackwardOutlined,
   StepForwardOutlined,
 } from "@ant-design/icons";
-import { Tooltip } from "antd";
+import { ConfigProvider, Dropdown, Tooltip, theme } from "antd";
 import { fmtTimelineMs } from "./fmt";
 import type { LaneFilter } from "./verificationConstants";
 import type { UiSide as Side } from "./mapEventToDetections";
@@ -32,7 +33,26 @@ const VIEWS: { value: LaneFilter; label: string }[] = [
   { value: "R", label: "Right" },
 ];
 
-const SPEEDS = [1, 0.5, 0.25, 0.1];
+const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
+
+const LoopIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="17"
+    height="17"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <path d="m17 2 4 4-4 4" />
+    <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+    <path d="m7 22-4-4 4-4" />
+    <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+  </svg>
+);
 
 /** Play, frame steps, loop, speed, the time and the camera view: the bottom of the video stage. */
 export function VerificationTransportBar(props: VerificationTransportBarProps) {
@@ -77,24 +97,45 @@ export function VerificationTransportBar(props: VerificationTransportBarProps) {
       <Tooltip title={loop ? "Loop is on" : "Loop"}>
         <button
           type="button"
-          className={`vf-t-btn${loop ? " vf-t-on" : ""}`}
+          className={`vf-t-btn vf-loop${loop ? " vf-t-on" : ""}`}
           aria-label="Loop"
           aria-pressed={loop}
           onClick={() => setLoop((l) => !l)}
         >
-          <RetweetOutlined />
+          <LoopIcon />
         </button>
       </Tooltip>
       <span className="vf-time">
         {fmtTimelineMs(sideTime[activeSide])} <span>/ {fmtTimelineMs(timelineDurationMs(activeSide))}</span>
       </span>
-      <div className="vf-seg vf-seg-speed" role="group" aria-label="Playback speed">
-        {SPEEDS.map((s) => (
-          <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)}>
-            {s}×
+      {/* The bar is dark in both themes, so its menu is too. */}
+      <ConfigProvider theme={{ algorithm: theme.darkAlgorithm }}>
+        <Dropdown
+          trigger={["click"]}
+          placement="topRight"
+          menu={{
+            selectable: true,
+            selectedKeys: [String(speed)],
+            onClick: ({ key }) => setSpeed(Number(key)),
+            items: [
+              {
+                type: "group",
+                label: "Playback speed",
+                children: SPEEDS.map((s) => ({
+                  key: String(s),
+                  icon: <CheckOutlined style={{ visibility: s === speed ? "visible" : "hidden" }} />,
+                  label: s === 1 ? "Normal" : `${s}×`,
+                })),
+              },
+            ],
+          }}
+        >
+          <button type="button" className="vf-t-btn vf-speed" aria-label="Playback speed" title="Playback speed">
+            <DashboardOutlined />
+            {speed !== 1 && `${speed}×`}
           </button>
-        ))}
-      </div>
+        </Dropdown>
+      </ConfigProvider>
       <div className="vf-seg" role="group" aria-label="Cameras shown">
         {VIEWS.map((o) => (
           <button
