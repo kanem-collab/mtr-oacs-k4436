@@ -6,6 +6,7 @@
     oacs revoke-role --username jdoe --role superadmin
     oacs set-lines --username jdoe --lines tml tcl
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
+    oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--limit 3]
     oacs demo sync-queue | clear-queue | validate-detections
 
 The demo commands work on the demo files under OACS_DEMO_REPO_ROOT (default: the repository
@@ -22,6 +23,7 @@ import asyncio
 import getpass
 import sys
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import date
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -42,6 +44,8 @@ from oacs.services.auth.users import create_user, get_by_username
 from oacs.services.demo import commands as demo_commands
 from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.store import DemoStore
+from oacs.services.opms.client import OpmsClient
+from oacs.services.opms.ingest import IngestResult, ingest
 from oacs.settings import get_settings
 
 DEFAULT_CATALOG = Path("../data/curated/catalog/events.jsonl")
@@ -130,6 +134,30 @@ async def _seed_alarms(args: argparse.Namespace) -> str:
     return await _in_transaction(work)
 
 
+async def _opms_ingest(args: argparse.Namespace) -> IngestResult:
+    settings = get_settings()
+    engine = create_async_engine(settings.database_url.get_secret_value(), poolclass=NullPool)
+    try:
+        return await ingest(
+            create_session_factory(engine),
+            OpmsClient(settings),
+            settings.media_root,
+            line_code=args.line,
+            first=args.first,
+            last=args.last,
+            limit=args.limit,
+        )
+    finally:
+        await engine.dispose()
+
+
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="oacs", description="OACS backend tools")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -184,6 +212,14 @@ def _parser() -> argparse.ArgumentParser:
     seed.add_argument(
         "--seed", type=int, default=42, help="seed for the made-up values (default 42)"
     )
+    opms = commands.add_parser(
+        "opms-ingest", help="fetch a line's alarms from OPMS, with their video and images"
+    )
+    opms.add_argument("--line", required=True, help="OACS line code, for example tml")
+    opms.add_argument("--from", dest="first", type=date.fromisoformat, required=True)
+    opms.add_argument("--to", dest="last", type=date.fromisoformat, required=True)
+    opms.add_argument("--limit", type=_positive, help="stop after this many alarms")
+
     demo = commands.add_parser("demo", help="work on the demo alarm queue files")
     demo_actions = demo.add_subparsers(dest="action", required=True)
     demo_actions.add_parser(
@@ -225,6 +261,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_set_lines(args)))
         elif args.command == "seed-alarms":
             print(asyncio.run(_seed_alarms(args)))
+        elif args.command == "opms-ingest":
+            result = asyncio.run(_opms_ingest(args))
+            print(result.summary())
+            return 1 if result.failed else 0
         elif args.command == "demo":
             return _run_demo(args.action)
     except AppError as exc:
