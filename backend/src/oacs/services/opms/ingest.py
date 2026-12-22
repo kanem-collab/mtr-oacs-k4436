@@ -28,13 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from oacs.core.db import session_scope
 from oacs.core.errors import NotFoundError
 from oacs.models.alarms import Alarm, Line, MediaFile, Train
-from oacs.services.alarms.chainage import chainage, load_midpoints
 from oacs.services.alarms.ingest import (
     AlarmRecord,
     MediaRecord,
     add_media,
     upsert_records,
 )
+from oacs.services.alarms.location import load_places, locate
 from oacs.services.alarms.operating_day import DEFAULT_CUTOFF, HONG_KONG, operating_day
 from oacs.services.opms.client import MAX_DAYS, TOO_MANY_DAYS, AlarmPage, OpmsClient, OpmsError
 
@@ -285,7 +285,7 @@ async def ingest(
     async with session_scope(sessions) as db:
         line = await db.get(Line, line_code)
         trains = list(await db.scalars(select(Train.opms_train_no).filter_by(line_code=line_code)))
-        midpoints = await load_midpoints(db, line_code)
+        places = await load_places(db, line_code)
     if line is None or not trains:
         raise NotFoundError(f"No line {line_code!r} with trains")
 
@@ -303,14 +303,14 @@ async def ingest(
                     result.expected += 1
                     if record.train_no not in trains:
                         raise OpmsError(f"train {record.train_no} is not set up on this line")
-                    place = chainage(
-                        midpoints,
+                    location = locate(
+                        places,
                         record.track,
                         record.station,
                         record.next_station,
                         record.distance_from_last_station,
                     )
-                    records.append(replace(record, chainage=place))
+                    records.append(replace(record, **vars(location)))
                 except OpmsError as error:
                     result.failed.append(f"alarm {raw.get('faultId')}: {error.message}")
             async with session_scope(sessions) as db:

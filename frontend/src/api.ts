@@ -1036,6 +1036,10 @@ export interface AlarmSummary {
   next_station: string | null;
   distance_from_last_station: number | null;
   chainage: number | null;
+  /** The nearest equipment on the same track and its distance in metres: not the cause. */
+  equipment_name: string | null;
+  equipment_kind: string | null;
+  equipment_distance: number | null;
   speed: number | null;
   fault_type: string | null;
   fault_value: number | null;

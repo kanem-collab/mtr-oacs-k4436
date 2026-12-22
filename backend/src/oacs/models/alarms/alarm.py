@@ -63,6 +63,11 @@ class Alarm(Base):
         Numeric
     )  # metres, worked out: see services/alarms/chainage
     speed: Mapped[Decimal | None] = mapped_column(Numeric)
+    # The nearest equipment on the same track, not what caused the alarm: see
+    # services/alarms/equipment. The distance is in metres along the track.
+    equipment_name: Mapped[str | None] = mapped_column(Text)
+    equipment_kind: Mapped[str | None] = mapped_column(Text)
+    equipment_distance: Mapped[Decimal | None] = mapped_column(Numeric)
 
     fault_item: Mapped[str | None] = mapped_column(Text)  # faulty equipment
     fault_type: Mapped[str | None] = mapped_column(Text)

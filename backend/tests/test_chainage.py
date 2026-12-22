@@ -14,12 +14,12 @@ from oacs import cli
 from oacs.core.errors import NotFoundError
 from oacs.models.alarms import Alarm
 from oacs.services.alarms.chainage import (
-    InvalidChainageFileError,
     chainage,
-    import_chainages,
     read_chainages,
     read_station_names,
 )
+from oacs.services.alarms.location import import_chainages
+from oacs.services.alarms.mapping_file import InvalidMappingFileError
 from oacs.services.opms.client import OpmsClient
 from oacs.services.opms.ingest import ingest
 from tests.opms_fake import RAW, FakeOpms
@@ -97,9 +97,9 @@ def test_chainage(
 
 def test_station_names_are_those_of_the_line(tmp_path: Path) -> None:
     assert read_station_names(station_list(tmp_path), "opmstest") == NAMES
-    with pytest.raises(InvalidChainageFileError, match="no stations"):
+    with pytest.raises(InvalidMappingFileError, match="no stations"):
         read_station_names(station_list(tmp_path), "tml")
-    with pytest.raises(InvalidChainageFileError, match="Cannot read"):
+    with pytest.raises(InvalidMappingFileError, match="Cannot read"):
         read_station_names(tmp_path / "nope.csv", "tml")
 
 
@@ -138,16 +138,16 @@ def test_doubtful_rows_are_reported(tmp_path: Path) -> None:
     ],
 )
 def test_bad_row_refuses_the_file(tmp_path: Path, row: tuple[object, ...], message: str) -> None:
-    with pytest.raises(InvalidChainageFileError, match=message):
+    with pytest.raises(InvalidMappingFileError, match=message):
         read_chainages(table(tmp_path, up=[UP[0], row]), "opmstest", NAMES)
 
 
 def test_wrong_file_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(InvalidChainageFileError, match="no sheet"):
+    with pytest.raises(InvalidMappingFileError, match="no sheet"):
         read_chainages(table(tmp_path, line="TCL"), "opmstest", NAMES)
-    with pytest.raises(InvalidChainageFileError, match="no column Station Midpoint"):
+    with pytest.raises(InvalidMappingFileError, match="no column Station Midpoint"):
         read_chainages(table(tmp_path, header=HEADER[:3]), "opmstest", NAMES)
-    with pytest.raises(InvalidChainageFileError, match="as an Excel file"):
+    with pytest.raises(InvalidMappingFileError, match="as an Excel file"):
         read_chainages(station_list(tmp_path), "opmstest", NAMES)
 
 
@@ -175,7 +175,7 @@ async def test_saved_alarms_and_new_ones_get_a_chainage(
 
     async with opms_sessions.begin() as db:
         result = await import_chainages(db, "opmstest", table(tmp_path), station_list(tmp_path))
-    assert (result.stations, result.alarms, result.with_chainage) == (4, 3, 2)
+    assert (result.saved, result.alarms, result.located) == (4, 3, 2)
     expected = {"552392": Decimal(13303), "2": Decimal(11747), "3": None}
     assert await saved() == expected
 
