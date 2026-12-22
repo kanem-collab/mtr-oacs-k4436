@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
 
-from oacs.api.deps import get_auth
+from oacs.api.deps import get_caller
 from oacs.main import create_app
 from oacs.services.auth.permissions import Permission
 from oacs.services.auth.sessions import AuthContext
@@ -207,7 +207,7 @@ def signed_in(app: FastAPI) -> FastAPI:
         session=MagicMock(),
         permissions=frozenset(Permission),
     )
-    app.dependency_overrides[get_auth] = lambda: context
+    app.dependency_overrides[get_caller] = lambda: context
     return app
 
 

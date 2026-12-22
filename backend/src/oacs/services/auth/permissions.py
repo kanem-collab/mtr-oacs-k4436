@@ -22,6 +22,7 @@ class Permission(StrEnum):
     ML_TRAIN = "ml.train"
     ROLES_MANAGE = "roles.manage"
     USERS_MANAGE = "users.manage"
+    SYSTEMS_MANAGE = "systems.manage"
     AUDIT_VIEW = "audit.view"  # no route uses it yet
     # Rebuild or wipe the demo data.
     DEMO_MAINTAIN = "demo.maintain"

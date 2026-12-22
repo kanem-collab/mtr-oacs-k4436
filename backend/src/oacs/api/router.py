@@ -1,7 +1,7 @@
 """Versioned API router. Each domain's router (``api/<domain>/__init__.py``) is mounted here.
 
-Every route needs a signed-in user unless it is mounted on ``public``. Mount new domains on
-``protected``, and give each route or router a ``require_permission`` (see ``api/deps.py``).
+Every route needs a signed-in user or a connected system's key, unless it is mounted on
+``public``. Mount new domains on ``protected``, and give each route or router a ``require_permission`` (see ``api/deps.py``).
 """
 
 from fastapi import APIRouter

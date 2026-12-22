@@ -16,6 +16,16 @@ class NotAuthenticatedError(AppError):
         super().__init__(message, code=code)
 
 
+class PeopleOnlyError(AppError):
+    """A connected system called a route about the signed-in person."""
+
+    status_code = HTTPStatus.FORBIDDEN
+    code = "people_only"
+
+    def __init__(self) -> None:
+        super().__init__("This is only for people who are signed in, not connected systems")
+
+
 class PermissionDeniedError(AppError):
     """Signed in, but none of the user's roles allow this."""
 

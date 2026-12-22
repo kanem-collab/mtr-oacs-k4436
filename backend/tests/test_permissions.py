@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
 
-from oacs.api.deps import PermissionCheck, get_auth
+from oacs.api.deps import PermissionCheck, get_caller
 from oacs.api.router import protected
 from oacs.core.errors import ConflictError, NotFoundError
 from oacs.models.auth import PermissionRecord, RolePermission, User
@@ -22,7 +22,8 @@ from oacs.services.auth.sessions import AuthContext
 from oacs.services.auth.users import create_user
 
 PASSWORD = "correct horse battery"
-# Any signed-in user may see their own account, sign out and change their password.
+# Any signed-in person (not a connected system) may see their own account,
+# sign out and change their password.
 NO_PERMISSION_NEEDED = {"/auth/me", "/auth/logout", "/auth/password"}
 
 
@@ -65,7 +66,7 @@ async def test_denied_without_the_permission(
         session=MagicMock(),
         permissions=frozenset(Permission) - {needed},
     )
-    app.dependency_overrides[get_auth] = lambda: context
+    app.dependency_overrides[get_caller] = lambda: context
     response = await client.request(method, f"/api/v1{path}")
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "permission_denied"

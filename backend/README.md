@@ -233,7 +233,13 @@ uv run oacs revoke-role --username jdoe --role superadmin
   their roles and lines, and resets passwords, with `users.manage`. You can only act on someone
   whose permissions you all hold yourself, so an `admin` cannot touch a `superadmin` or make one.
   New and reset passwords are temporary (`must_change_password`).
-- Not yet: the screens to manage users and roles. Operators cannot see the activity log until it can show them
+- **Connected systems** (ML service, OPMS connector, Data Studio) call the API with their own key,
+  `Authorization: Bearer oacs_...`, not a person's account. `/api/v1/systems` registers them and
+  makes and revokes keys, with `systems.manage`. Each system has only the permissions it is given,
+  which can never include managing users, roles or systems. Keys expire (a year by default), are
+  stored as a digest, and are shown once. To replace one, make the new key, change the system
+  over, then revoke the old one. Rate limits and approved views for them are not built yet.
+- Not yet: the screens to manage users, roles and connected systems. Operators cannot see the activity log until it can show them
   only their own entries.
 
 ## Alarms and media
