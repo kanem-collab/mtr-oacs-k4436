@@ -97,6 +97,7 @@ async def db_client(database_url: str) -> AsyncIterator[AsyncClient]:
 def opms(monkeypatch: pytest.MonkeyPatch) -> FakeOpms:
     fake = FakeOpms()
     monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("oacs.services.opms.client.RETRY_DELAYS", (0, 0))
     return fake
 
 

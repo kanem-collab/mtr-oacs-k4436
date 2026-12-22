@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from oacs.models.alarms import Alarm, Line, MediaFile, Train
 from oacs.services.alarms.ingest import ensure_line, ensure_train
 from oacs.services.opms.client import OpmsClient, OpmsError
-from oacs.services.opms.ingest import ingest, store_files, to_record, windows
+from oacs.services.opms.ingest import alarm_pages, ingest, store_files, to_record, windows
 from tests.opms_fake import RAW, FakeOpms, archive
 
 DAY = date(2026, 12, 15)
@@ -46,6 +46,16 @@ def test_windows() -> None:
         (date(2026, 12, 1), date(2026, 12, 7)),
         (date(2026, 12, 8), date(2026, 12, 9)),
     ]
+
+
+async def test_window_that_is_too_long_is_halved(opms: FakeOpms, opms_client: OpmsClient) -> None:
+    opms.max_days = 2
+    opms.records = [
+        RAW | {"faultId": day, "faultTime": f"2026-12-{day:02} 09:00:00"} for day in range(1, 9)
+    ]
+    pages = alarm_pages(opms_client, "tml2", "T27", date(2026, 12, 1), date(2026, 12, 8), 1)
+    found = [raw["faultId"] async for page in pages for raw in page.records]
+    assert found == list(range(1, 9))
 
 
 def test_only_the_alarms_own_files_are_stored(tmp_path: Path) -> None:

@@ -11,7 +11,7 @@ import re
 import shutil
 import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -26,7 +26,7 @@ from oacs.core.errors import AppError, NotFoundError
 from oacs.models.alarms import Alarm, Line, MediaFile, Train
 from oacs.services.alarms.ingest import AlarmRecord, MediaRecord, upsert_alarm
 from oacs.services.alarms.operating_day import DEFAULT_CUTOFF, HONG_KONG, operating_day
-from oacs.services.opms.client import MAX_DAYS, OpmsClient, OpmsError
+from oacs.services.opms.client import MAX_DAYS, TOO_MANY_DAYS, AlarmPage, OpmsClient, OpmsError
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,32 @@ def windows(first: date, last: date) -> Iterator[tuple[date, date]]:
         end = min(first + timedelta(days=MAX_DAYS - 1), last)
         yield first, end
         first = end + timedelta(days=1)
+
+
+async def alarm_pages(
+    client: OpmsClient, line_id: str, train_no: str, first: date, last: date, page_size: int
+) -> AsyncIterator[AlarmPage]:
+    """Every page of a train's alarms. If OPMS finds a window too long, it is halved."""
+    todo = list(windows(first, last))[::-1]
+    while todo:
+        start, end = todo.pop()
+        number, seen = 1, 0
+        while True:
+            try:
+                page = await asyncio.to_thread(
+                    client.query, line_id, train_no, start, end, number, page_size
+                )
+            except OpmsError as error:
+                if error.opms_code != TOO_MANY_DAYS or start == end:
+                    raise
+                middle = start + (end - start) // 2
+                todo += [(middle + timedelta(days=1), end), (start, middle)]
+                break
+            yield page
+            seen += len(page.records)
+            number += 1
+            if not page.records or seen >= page.total:
+                break
 
 
 def to_record(raw: dict[str, Any], line_code: str, cutoff: time = DEFAULT_CUTOFF) -> AlarmRecord:
@@ -177,24 +203,13 @@ async def ingest(
 
     handled = 0
     for train in trains:
-        for start, end in windows(first, last):
-            page, seen, total = 1, 0, 1
-            while seen < total and (limit is None or handled < limit):
-                answer = await asyncio.to_thread(
-                    client.query, line.opms_line_id, train, start, end, page, PAGE_SIZE
-                )
-                total = answer.total
-                if page == 1:
-                    result.found += total
-                if not answer.records:
-                    break
-                for raw in answer.records:
-                    if limit is not None and handled >= limit:
-                        break
-                    handled += 1
-                    await _ingest_one(sessions, client, media_root, line, raw, result)
-                seen += len(answer.records)
-                page += 1
+        async for page in alarm_pages(client, line.opms_line_id, train, first, last, PAGE_SIZE):
+            result.found += page.total if page.number == 1 else 0
+            for raw in page.records:
+                if limit is not None and handled >= limit:
+                    return result
+                handled += 1
+                await _ingest_one(sessions, client, media_root, line, raw, result)
     return result
 
 

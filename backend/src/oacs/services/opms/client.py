@@ -43,7 +43,8 @@ class OpmsError(AppError):
 
 @dataclass(frozen=True, slots=True)
 class AlarmPage:
-    total: int
+    number: int  # from 1
+    total: int  # in the whole window
     records: list[dict[str, Any]]
 
 
@@ -66,7 +67,7 @@ class OpmsClient:
         data = self._call(lambda: self._query(*path))
         if not isinstance(data, dict) or not isinstance(data.get("list"), list):
             raise OpmsError("OPMS query: unexpected answer")
-        return AlarmPage(total=int(data.get("total") or 0), records=data["list"])
+        return AlarmPage(number=page, total=int(data.get("total") or 0), records=data["list"])
 
     def download(self, line_id: str, train_no: str, fault_id: str, target: Path) -> None:
         """Save one alarm's zip file to ``target``."""
