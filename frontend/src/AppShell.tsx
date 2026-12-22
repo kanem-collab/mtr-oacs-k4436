@@ -25,6 +25,7 @@ import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
+import { RolesPage } from "./pages/Roles";
 import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
@@ -55,6 +56,7 @@ const PAGES: MenuPage[] = [
 const ADMIN_PAGES: MenuPage[] = [
   { path: "/admin/data", name: "Data & training", needs: "ml.view", element: <AdminPage /> },
   { path: "/admin/users", name: "Users", needs: "users.manage", element: <UsersPage /> },
+  { path: "/admin/roles", name: "Roles", needs: "roles.manage", element: <RolesPage /> },
 ];
 
 function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
