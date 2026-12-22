@@ -11,10 +11,11 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
-import { App, Button, Dropdown, Input, Modal, Space, Spin, Tooltip, Typography } from "antd";
+import { App, Button, Dropdown, Input, Modal, Result, Space, Spin, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
+import { PermissionsContext } from "./permissions";
 import { fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
 import { AdminPage } from "./pages/Admin";
@@ -26,15 +27,13 @@ import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
 
-const menuRoute = {
-  path: "/",
-  routes: [
-    { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined /> },
-    { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined /> },
-    { path: "/performance", name: "Model Performance", icon: <LineChartOutlined /> },
-    { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
-  ],
-};
+/** The side menu; each page needs a permission. */
+const MENU = [
+  { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view" },
+  { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view" },
+  { path: "/performance", name: "Model Performance", icon: <LineChartOutlined />, needs: "dashboard.view" },
+  { path: "/admin", name: "Admin", icon: <SettingOutlined />, needs: "ml.view" },
+];
 
 function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
   if (collapsed) {
@@ -247,7 +246,22 @@ export function AppShell() {
     setMe(null);
   };
 
+  const menu = MENU.filter((item) => me.permissions.includes(item.needs));
+  const roleNames = me.roles.map((role) => role.name).join(", ");
+
+  if (menu.length === 0) {
+    return (
+      <Result
+        status="403"
+        title="No access yet"
+        subTitle="Your account has no role that opens a page. Ask an administrator to give you one."
+        extra={<Button onClick={() => void signOut()}>Sign out</Button>}
+      />
+    );
+  }
+
   return (
+    <PermissionsContext.Provider value={me.permissions}>
     <ProConfigProvider dark={dark}>
       <ProLayout
         title="OACS"
@@ -323,7 +337,7 @@ export function AppShell() {
         siderWidth={kodiflyTokens.siderWidth}
         collapsedButtonRender={false}
         location={{ pathname: location.pathname }}
-        route={menuRoute}
+        route={{ path: "/", routes: menu }}
         token={{
           header: { heightLayoutHeader: kodiflyTokens.headerHeight },
           sider: {
@@ -425,7 +439,9 @@ export function AppShell() {
                     <Typography.Text ellipsis style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
                       {reviewer || "Reviewer"}
                     </Typography.Text>
-                    {/* TODO: show the reviewer role here once roles are available */}
+                    <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
+                      {roleNames}
+                    </Typography.Text>
                   </div>
                   <EllipsisOutlined rotate={90} style={{ color: "rgba(255,255,255,0.6)", fontSize: 18, flex: "none" }} />
                 </div>
@@ -443,7 +459,7 @@ export function AppShell() {
         )}
       >
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Navigate to={menu[0].path} replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/alarm-queue" element={<AlarmQueue />} />
           {/* Old address, kept so existing links and bookmarks still work. */}
@@ -453,7 +469,7 @@ export function AppShell() {
           <Route path="/verify/:id" element={<Verification />} />
           <Route path="/performance" element={<ModelPerformancePage />} />
           <Route path="/admin" element={<AdminPage />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Navigate to={menu[0].path} replace />} />
         </Routes>
       </ProLayout>
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
@@ -464,5 +480,6 @@ export function AppShell() {
         onSignOut={() => void signOut()}
       />
     </ProConfigProvider>
+    </PermissionsContext.Provider>
   );
 }

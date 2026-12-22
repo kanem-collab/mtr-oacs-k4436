@@ -59,7 +59,8 @@ async def login(
     result = await sign_in(db, body.username, body.password, settings, client=client)
     _set_session_cookie(response, result.token, settings)
     response.headers["Cache-Control"] = "no-store"
-    return MeResponse.build(AuthContext(user=result.user, session=result.session), settings)
+    context = await AuthContext.load(db, result.user, result.session)
+    return MeResponse.build(context, settings)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

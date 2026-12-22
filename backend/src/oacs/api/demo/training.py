@@ -17,6 +17,8 @@ from oacs.api.demo._http import (
     js_json,
     read_body,
 )
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.holding import Holding
 from oacs.services.demo.js import get
@@ -46,13 +48,13 @@ async def _body(request: Request) -> Any:
 # ---------------------------------------------------------------- retraining
 
 
-@router.get("/admin/retrain-status")
+@router.get("/admin/retrain-status", dependencies=[require_permission(Permission.ML_VIEW)])
 async def retrain_status(store: Store, retrain: Retrain) -> Response:
     """The schedule, the last training run, label readiness and per-class coverage."""
     return js_json(retrain.status(store.all_views()))
 
 
-@router.put("/admin/retrain-schedule")
+@router.put("/admin/retrain-schedule", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def retrain_schedule(request: Request, store: Store, retrain: Retrain) -> Response:
     """Change the schedule (``enabled``, ``interval_days``, ``min_verified_labels``,
     ``run_when_ready``); answers the new status."""
@@ -76,7 +78,7 @@ async def retrain_schedule(request: Request, store: Store, retrain: Retrain) -> 
     return js_json(retrain.status(store.all_views()))
 
 
-@router.post("/admin/retrain-now")
+@router.post("/admin/retrain-now", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def retrain_now(request: Request, retrain: Retrain) -> Response:
     """Start a training run now (``smoke: true`` for a quick check; ``classes`` to limit it)."""
     try:
@@ -98,13 +100,13 @@ async def retrain_now(request: Request, retrain: Retrain) -> Response:
 # ---------------------------------------------------------------- holding
 
 
-@router.get("/admin/holding")
+@router.get("/admin/holding", dependencies=[require_permission(Permission.ML_VIEW)])
 async def holding(held: Held) -> Response:
     """Held events by group, and the group size that makes a group ready to release."""
     return js_json(held.state())
 
 
-@router.put("/admin/holding/threshold")
+@router.put("/admin/holding/threshold", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def holding_threshold(request: Request, held: Held) -> Response:
     try:
         body = await _body(request)
@@ -116,7 +118,7 @@ async def holding_threshold(request: Request, held: Held) -> Response:
     return js_json(held.set_threshold(n))
 
 
-@router.post("/admin/holding/scan")
+@router.post("/admin/holding/scan", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def holding_scan(request: Request, store: Store, held: Held) -> Response:
     """Hold every unverified event whose spark-tier confidence is low."""
     try:
@@ -130,7 +132,7 @@ async def holding_scan(request: Request, store: Store, held: Held) -> Response:
     return js_json({"added": added, **held.state()})
 
 
-@router.post("/admin/holding")
+@router.post("/admin/holding", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def holding_add(request: Request, store: Store, held: Held) -> Response:
     """Hold these events (``event_ids``)."""
     try:
@@ -147,7 +149,7 @@ async def holding_add(request: Request, store: Store, held: Held) -> Response:
     return js_json({"added": added, **held.state()})
 
 
-@router.delete("/admin/holding/{event_id}")
+@router.delete("/admin/holding/{event_id}", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def holding_discard(event_id: str, store: Store, held: Held) -> Response:
     ok = held.remove(event_id)
     if ok:
@@ -157,7 +159,7 @@ async def holding_discard(event_id: str, store: Store, held: Held) -> Response:
     return js_json({"ok": ok, **held.state()})
 
 
-@router.post("/admin/holding/release")
+@router.post("/admin/holding/release", dependencies=[require_permission(Permission.ML_TRAIN)])
 async def holding_release(request: Request, store: Store, held: Held) -> Response:
     """Release a ready group (``group``) into the next retrain batch."""
     try:

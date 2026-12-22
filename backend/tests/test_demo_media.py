@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -9,6 +10,7 @@ from httpx2 import AsyncClient
 
 from oacs.api.demo import media as media_route
 from oacs.services.auth.errors import NotAuthenticatedError
+from oacs.services.auth.sessions import AuthContext
 from tests.demo_data import create_demo_app, open_client
 
 API = "/api/v1/media"
@@ -35,7 +37,9 @@ def fake_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
     async def authenticate(_db: object, token: str | None, *_: object, **__: object) -> object:
         if token != SESSION:
             raise NotAuthenticatedError()
-        return object()
+        return AuthContext(
+            user=MagicMock(), session=MagicMock(), permissions=frozenset({"alarms.view"})
+        )
 
     monkeypatch.setattr(media_route, "authenticate_token", authenticate)
 

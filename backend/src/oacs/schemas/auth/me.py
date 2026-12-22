@@ -7,6 +7,11 @@ from oacs.services.auth.sessions import AuthContext, ends_at
 from oacs.settings import Settings
 
 
+class RoleOut(BaseModel):
+    code: str
+    name: str
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     username: str
@@ -27,6 +32,9 @@ class SessionOut(BaseModel):
 class MeResponse(BaseModel):
     user: UserOut
     session: SessionOut
+    roles: list[RoleOut]
+    # What the MMI may show. The server checks each request itself, whatever is shown.
+    permissions: list[str]
 
     @classmethod
     def build(cls, context: AuthContext, settings: Settings) -> "MeResponse":
@@ -44,4 +52,6 @@ class MeResponse(BaseModel):
                 expires_at=session.expires_at,
                 idle_timeout_seconds=int(settings.session_idle_timeout.total_seconds()),
             ),
+            roles=[RoleOut(code=code, name=name) for code, name in context.roles.items()],
+            permissions=sorted(context.permissions),
         )

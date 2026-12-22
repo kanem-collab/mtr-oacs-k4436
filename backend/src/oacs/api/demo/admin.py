@@ -12,6 +12,8 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 
 from oacs.api.demo._http import DEFAULT_REVIEWER, Ai, BodyError, error, js_json, read_body
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.ai_jobs import error_message
 from oacs.services.demo.js import get, truthy
@@ -28,7 +30,7 @@ async def _body(request: Request) -> Any:
     return await read_body(request)
 
 
-@router.post("/admin/demo-alarm-queue")
+@router.post("/admin/demo-alarm-queue", dependencies=[require_permission(Permission.DEMO_MAINTAIN)])
 async def demo_alarm_queue(request: Request, ai: Ai) -> Response:
     """Reset the queue to the five demo v2.1 samples (rewrites events.jsonl)."""
     try:
@@ -50,7 +52,9 @@ async def demo_alarm_queue(request: Request, ai: Ai) -> Response:
     return js_json({"ok": True, **result, "event_ids": event_ids})
 
 
-@router.post("/admin/clear-alarm-queue")
+@router.post(
+    "/admin/clear-alarm-queue", dependencies=[require_permission(Permission.DEMO_MAINTAIN)]
+)
 async def clear_alarm_queue(request: Request, ai: Ai) -> Response:
     """Take every event out of the alarm queue."""
     try:
@@ -79,7 +83,7 @@ def _limit(raw: Any) -> float | None:
     return None
 
 
-@router.post("/admin/batch-ai-detection")
+@router.post("/admin/batch-ai-detection", dependencies=[require_permission(Permission.ML_RUN)])
 async def batch_ai_detection(request: Request, ai: Ai) -> Response:
     """Score catalog events into a staging batch in the background (spark and OHL by default,
     VLM with ``vlm: true``; ``limit``, ``reanalyze``). Live AI files stay as they are until
@@ -103,7 +107,9 @@ async def batch_ai_detection(request: Request, ai: Ai) -> Response:
     return js_json({"ok": True, "started": True, **started})
 
 
-@router.get("/admin/batch-ai-detection-status")
+@router.get(
+    "/admin/batch-ai-detection-status", dependencies=[require_permission(Permission.ML_VIEW)]
+)
 async def batch_ai_detection_status(ai: Ai) -> Response:
     """The batch run, and the newest staging batch on disk."""
     latest = ai.staging.latest()
@@ -111,14 +117,19 @@ async def batch_ai_detection_status(ai: Ai) -> Response:
     return js_json({**ai.batch_job, "latest_batch_id": latest_id})
 
 
-@router.get("/admin/alarm-queue-staging/{batch_id}")
+@router.get(
+    "/admin/alarm-queue-staging/{batch_id}", dependencies=[require_permission(Permission.ML_VIEW)]
+)
 async def staging_batch(batch_id: str, ai: Ai) -> Response:
     """A staging batch: its options, progress and one row per event."""
     batch = ai.staging.read(batch_id)
     return error(404, BATCH_NOT_FOUND) if batch is None else js_json(batch)
 
 
-@router.patch("/admin/alarm-queue-staging/{batch_id}")
+@router.patch(
+    "/admin/alarm-queue-staging/{batch_id}",
+    dependencies=[require_permission(Permission.DATA_IMPORT)],
+)
 async def update_staging_batch(batch_id: str, request: Request, ai: Ai) -> Response:
     """Choose which events to import: ``{selections: [{event_id, selected}]}``."""
     try:
@@ -142,7 +153,10 @@ async def update_staging_batch(batch_id: str, request: Request, ai: Ai) -> Respo
     return js_json(batch)
 
 
-@router.post("/admin/alarm-queue-staging/{batch_id}/import")
+@router.post(
+    "/admin/alarm-queue-staging/{batch_id}/import",
+    dependencies=[require_permission(Permission.DATA_IMPORT)],
+)
 async def import_staging_batch(batch_id: str, request: Request, ai: Ai) -> Response:
     """Put the batch's selected events in the alarm queue with their staged AI results
     (``mode: "replace"`` also takes every other event out of the queue)."""
@@ -158,7 +172,7 @@ async def import_staging_batch(batch_id: str, request: Request, ai: Ai) -> Respo
     return js_json({"ok": True, **result})
 
 
-@router.post("/admin/reload-ai-jsonl")
+@router.post("/admin/reload-ai-jsonl", dependencies=[require_permission(Permission.DEMO_MAINTAIN)])
 async def reload_ai_jsonl(request: Request, ai: Ai) -> Response:
     """Read spark_predictions.jsonl and equipment_detections.jsonl again from disk."""
     try:
@@ -169,7 +183,7 @@ async def reload_ai_jsonl(request: Request, ai: Ai) -> Response:
     return js_json({"ok": True})
 
 
-@router.post("/admin/rescan")
+@router.post("/admin/rescan", dependencies=[require_permission(Permission.DEMO_MAINTAIN)])
 async def rescan(request: Request, ai: Ai) -> Response:
     """Rebuild the event catalog from the media folders (ai/scripts/build_event_catalog.py),
     then read every file again."""

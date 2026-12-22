@@ -20,6 +20,8 @@ from oacs.api.demo._http import (
     js_json,
     read_body,
 )
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.ai_jobs import (
     EQUIPMENT_UNAVAILABLE,
@@ -76,7 +78,7 @@ async def _run_one(
     return js_json(updated)
 
 
-@router.post("/events/{event_id}/run-vlm")
+@router.post("/events/{event_id}/run-vlm", dependencies=[require_permission(Permission.ML_RUN)])
 async def run_vlm_event(event_id: str, request: Request, ai: Ai) -> Response:
     """Run the VLM arc check on one event and store its prediction."""
 
@@ -95,7 +97,10 @@ async def run_vlm_event(event_id: str, request: Request, ai: Ai) -> Response:
     )
 
 
-@router.post("/events/{event_id}/run-equipment-detection")
+@router.post(
+    "/events/{event_id}/run-equipment-detection",
+    dependencies=[require_permission(Permission.ML_RUN)],
+)
 async def run_equipment_event(event_id: str, request: Request, ai: Ai) -> Response:
     """Detect section insulators and neutral sections in one event (``confidenceThreshold``
     or ``conf`` optional, 0.01-0.99)."""
@@ -123,7 +128,9 @@ async def run_equipment_event(event_id: str, request: Request, ai: Ai) -> Respon
     )
 
 
-@router.post("/events/{event_id}/run-spark-detection")
+@router.post(
+    "/events/{event_id}/run-spark-detection", dependencies=[require_permission(Permission.ML_RUN)]
+)
 async def run_spark_event(event_id: str, request: Request, ai: Ai) -> Response:
     """Run the spark detector on one event and store its result."""
 
@@ -181,7 +188,7 @@ def _status(job: BulkJob, worker: ResidentWorker) -> Response:
     return js_json({**job.state, **worker.status()})
 
 
-@router.post("/admin/run-vlm")
+@router.post("/admin/run-vlm", dependencies=[require_permission(Permission.ML_RUN)])
 async def run_vlm_all(request: Request, ai: Ai) -> Response:
     """VLM on every unverified event without a prediction (all of them with
     ``reanalyze: true``), in the background. Poll GET /admin/vlm-status."""
@@ -197,13 +204,13 @@ async def run_vlm_all(request: Request, ai: Ai) -> Response:
     )
 
 
-@router.get("/admin/vlm-status")
+@router.get("/admin/vlm-status", dependencies=[require_permission(Permission.ML_VIEW)])
 async def vlm_status(ai: Ai) -> Response:
     """The background VLM run and the worker's state."""
     return _status(ai.vlm_job, ai.workers.vlm)
 
 
-@router.post("/admin/run-equipment-detection")
+@router.post("/admin/run-equipment-detection", dependencies=[require_permission(Permission.ML_RUN)])
 async def run_equipment_all(request: Request, ai: Ai) -> Response:
     """Equipment detection on every event not yet analysed, in the background."""
     return await _start_bulk(
@@ -220,12 +227,14 @@ async def run_equipment_all(request: Request, ai: Ai) -> Response:
     )
 
 
-@router.get("/admin/equipment-detection-status")
+@router.get(
+    "/admin/equipment-detection-status", dependencies=[require_permission(Permission.ML_VIEW)]
+)
 async def equipment_status(ai: Ai) -> Response:
     return _status(ai.equipment_job, ai.workers.equipment)
 
 
-@router.post("/admin/run-spark-detection")
+@router.post("/admin/run-spark-detection", dependencies=[require_permission(Permission.ML_RUN)])
 async def run_spark_all(request: Request, ai: Ai) -> Response:
     """Spark detection on every unverified event not yet analysed, in the background."""
     return await _start_bulk(
@@ -240,6 +249,6 @@ async def run_spark_all(request: Request, ai: Ai) -> Response:
     )
 
 
-@router.get("/admin/spark-detection-status")
+@router.get("/admin/spark-detection-status", dependencies=[require_permission(Permission.ML_VIEW)])
 async def spark_status(ai: Ai) -> Response:
     return _status(ai.spark_job, ai.workers.spark)

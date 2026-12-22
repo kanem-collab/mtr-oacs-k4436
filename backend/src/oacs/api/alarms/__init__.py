@@ -9,11 +9,13 @@ from enum import Enum
 from fastapi import APIRouter
 
 from oacs.api.alarms import detail, filters, queue
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 
 PREFIX = "/alarms"
 TAGS: list[str | Enum] = ["alarms"]
 
-router = APIRouter(tags=TAGS)
+router = APIRouter(tags=TAGS, dependencies=[require_permission(Permission.ALARMS_VIEW)])
 router.include_router(queue.router, prefix=PREFIX)
 # Before the detail route, so "filters" is not read as an alarm ID.
 router.include_router(filters.router, prefix=PREFIX)

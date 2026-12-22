@@ -54,7 +54,7 @@ python3 ../ai/scripts/build_event_catalog.py
 
 # backend: dependencies, migrations, a user
 cd ../backend && cp -n .env.example .env && uv sync && uv run alembic upgrade head
-uv run oacs create-user --username admin --display-name "OACS Admin"
+uv run oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 
 # client
 cd ../frontend && npm install
@@ -158,7 +158,7 @@ From the repo root:
 ```bash
 docker compose up --build -d                  # build + start in the background
 docker compose run --rm migrate               # once, and after new migrations
-docker compose exec api oacs create-user --username admin --display-name "OACS Admin"
+docker compose exec api oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 open http://localhost:8080                    # nginx: the UI, with /api/v1 forwarded to the backend
 docker compose logs -f api web                # follow logs
 docker compose down                           # stop (add -v to delete the database)

@@ -14,7 +14,7 @@ from oacs.services.auth.sessions import AuthContext
 def _signed_in(monkeypatch: pytest.MonkeyPatch, expires_in: timedelta = timedelta(hours=1)) -> None:
     """Stand in for a valid session cookie, so these tests need no database."""
     session = MagicMock(expires_at=datetime.now(UTC) + expires_in)
-    context = AuthContext(user=MagicMock(), session=session)
+    context = AuthContext(user=MagicMock(), session=session, permissions=frozenset({"alarms.view"}))
     monkeypatch.setattr("oacs.api.ws._authenticate", AsyncMock(return_value=context))
 
 
@@ -23,8 +23,11 @@ def test_websocket_receives_broadcast(app: FastAPI, monkeypatch: pytest.MonkeyPa
     with TestClient(app) as client, client.websocket_connect("/api/v1/ws") as ws:
         manager: ConnectionManager = app.state.ws_manager
         assert manager.count == 1
-        client.portal.call(manager.broadcast, '{"type": "test"}')  # type: ignore[union-attr]
-        assert ws.receive_json() == {"type": "test"}
+        # Not allowed (needs ml.view), then unlisted, then allowed: only the last one arrives.
+        for event_type in ("job.finished", "unlisted.event", "alarm.labelled"):
+            message = f'{{"type": "{event_type}"}}'
+            client.portal.call(manager.broadcast, message)  # type: ignore[union-attr]
+        assert ws.receive_json() == {"type": "alarm.labelled"}
 
 
 def test_websocket_rejects_unknown_origin(app: FastAPI) -> None:
@@ -62,12 +65,12 @@ async def test_broadcast_drops_broken_clients() -> None:
     manager = ConnectionManager()
     good, broken = AsyncMock(), AsyncMock()
     broken.send_text.side_effect = RuntimeError("gone")
-    manager.add(good)
-    manager.add(broken)
+    manager.add(good, lambda _: True)
+    manager.add(broken, lambda _: True)
 
-    await manager.broadcast("hi")
+    await manager.broadcast('{"type": "hi"}')
 
-    good.send_text.assert_awaited_once_with("hi")
+    good.send_text.assert_awaited_once_with('{"type": "hi"}')
     assert manager.count == 1
 
 

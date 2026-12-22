@@ -16,6 +16,16 @@ class NotAuthenticatedError(AppError):
         super().__init__(message, code=code)
 
 
+class PermissionDeniedError(AppError):
+    """Signed in, but none of the user's roles allow this."""
+
+    status_code = HTTPStatus.FORBIDDEN
+    code = "permission_denied"
+
+    def __init__(self) -> None:
+        super().__init__("Your role does not allow this. Contact an administrator.")
+
+
 class InvalidCredentialsError(AppError):
     """Wrong username or password. One message for both, so usernames cannot be probed."""
 

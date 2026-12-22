@@ -3,7 +3,7 @@
 #
 #   docker compose up --build -d                  # build and start; open http://localhost:8080
 #   docker compose run --rm migrate               # once, and after pulling new migrations
-#   docker compose exec api oacs create-user --username admin --display-name "OACS Admin"
+#   docker compose exec api oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 #   docker compose down                           # stop (add -v to delete the database)
 #
 # nginx serves the page and forwards /api/v1 to the API, so both share one origin and the

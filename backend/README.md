@@ -22,10 +22,11 @@ uv run celery -A oacs.jobs.app worker --loglevel=INFO       # second terminal
 uv run celery -A oacs.jobs.app beat --loglevel=INFO         # third, only for schedules
 ```
 
-Create the first account (there is no default one). The password is asked for twice:
+Create the first account (there is no default one). The password is asked for twice. Without
+`--role` the account can sign in but do nothing:
 
 ```bash
-uv run oacs create-user --username admin --display-name "OACS Admin"
+uv run oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 ```
 
 Load demo alarms, so the queue has data before OPMS access arrives (see Alarms and media):
@@ -158,8 +159,9 @@ await publish(session, Event(type="alarm.labelled", data={"alarm_id": 42}))
 - **Send IDs, not records** (the limit is about 8 KB). Clients fetch details through the API, which
   applies permissions.
 - The handshake checks `Origin` against `OACS_CORS_ORIGINS`.
-- Clients must be signed in (see Authentication). **Not yet done:** per-user filtering; every
-  signed-in client gets every event. Add it with roles (see the TODO in `src/oacs/api/ws.py`).
+- Clients must be signed in, and receive only the events their permissions allow. List each new
+  kind of event in `services/auth/permissions.py`; an unlisted one reaches nobody. Permissions are
+  read when the socket connects, so a role change applies at the next connection.
 
 ## Authentication
 
@@ -181,7 +183,32 @@ The browser never sees the token, and nothing goes in `localStorage`.
 - Every sign-in, failure, lockout, sign-out and expiry is written to `auth_events`.
 - A nightly job (`auth.purge_expired`, 03:15 Hong Kong time, run by beat) deletes sessions
   that ended over 30 days ago (`OACS_SESSION_RETENTION_DAYS`) and sign-in log rows past 180 days.
-- Not yet: roles and permissions, password change, rate limiting per user.
+- Not yet: password change, rate limiting per user.
+
+### Roles and permissions
+
+Routes check a **permission** (`alarms.review`, `ml.train` ...), never a role. A role is a set of
+permissions; a user can hold several, and they add up. The permissions are in
+`services/auth/permissions.py`. Changes apply from the user's next request; without the
+permission it answers 403 `permission_denied`.
+
+| Role | |
+| ---- | - |
+| `superadmin` | Every permission. For support and recovery: the database refuses to change or delete it, and the last active one cannot lose it. |
+| `admin` | Everything except `demo.maintain` (reset, clear, reload and rescan the demo data). |
+
+```bash
+uv run oacs grant-role --username jdoe --role superadmin
+uv run oacs revoke-role --username jdoe --role superadmin
+```
+
+- The migration gives `admin` to every account that already exists. Make the first superadmin
+  with `grant-role`.
+- **Every route on `protected` needs a permission**: `dependencies=[require_permission(...)]` on
+  the route or its router. A test fails if one is missing.
+- A new permission also needs a migration that adds it to `permissions` and to `superadmin`.
+- Not yet: the other default roles, and the API and screens to manage users and roles. When they
+  are built, only a superadmin may grant or remove `superadmin`.
 
 ## Alarms and media
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from oacs.core.db import session_scope
 from oacs.services.auth.client import ClientInfo
 from oacs.services.auth.errors import NotAuthenticatedError
+from oacs.services.auth.permissions import event_permission
 from oacs.services.auth.sessions import AuthContext, authenticate_token
 from oacs.settings import Settings
 
@@ -43,11 +44,14 @@ async def events(websocket: WebSocket) -> None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # TODO(roles): send each user only the events their permissions allow. Until then every
-    # signed-in client gets every event; events carry IDs only (see core/events.py).
+    # Permissions are read at the handshake, so a role change reaches an open connection when it
+    # reconnects (at the session's maximum age at the latest). Events carry IDs only.
+    def can_receive(event_type: str) -> bool:
+        return event_permission(event_type) in context.permissions
+
     manager = websocket.app.state.ws_manager
     await websocket.accept()
-    manager.add(websocket)
+    manager.add(websocket, can_receive)
     try:
         while True:
             # Close at the session's maximum age. The idle time-out is enforced on the HTTP

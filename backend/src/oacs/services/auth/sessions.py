@@ -10,9 +10,10 @@ first [PS §5.2.1, §5.3.4]:
 """
 
 import hashlib
+import logging
 import secrets
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
@@ -20,9 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.models.auth import Session, User
 from oacs.services.auth.client import ClientInfo
-from oacs.services.auth.errors import NotAuthenticatedError
+from oacs.services.auth.errors import NotAuthenticatedError, PermissionDeniedError
 from oacs.services.auth.events import record_event
+from oacs.services.auth.permissions import Permission
+from oacs.services.auth.roles import load_access
 from oacs.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 # 32 random bytes: far beyond guessing, and short enough for a cookie.
 TOKEN_BYTES = 32
@@ -30,10 +35,24 @@ TOKEN_BYTES = 32
 
 @dataclass(frozen=True, slots=True)
 class AuthContext:
-    """The signed-in user and their session, for the rest of the request."""
+    """The signed-in user, their session and what they may do, for the rest of the request."""
 
     user: User
     session: Session
+    # Role code to name. Without roles a user can do nothing but see their own account.
+    roles: dict[str, str] = field(default_factory=dict)
+    permissions: frozenset[str] = frozenset()
+
+    @classmethod
+    async def load(cls, db: AsyncSession, user: User, session: Session) -> "AuthContext":
+        access = await load_access(db, user.id)
+        return cls(user=user, session=session, roles=access.roles, permissions=access.permissions)
+
+    def require(self, permission: Permission) -> None:
+        """Raises PermissionDeniedError (403) unless one of the user's roles allows this."""
+        if permission not in self.permissions:
+            logger.warning("Denied %s to user %s", permission, self.user.id)
+            raise PermissionDeniedError()
 
 
 def hash_token(token: str) -> bytes:
@@ -127,7 +146,7 @@ async def authenticate_token(
     if now - session.last_seen_at >= settings.session_touch_interval:
         session.last_seen_at = now
         await db.flush()
-    return AuthContext(user=user, session=session)
+    return await AuthContext.load(db, user, session)
 
 
 async def revoke_session(

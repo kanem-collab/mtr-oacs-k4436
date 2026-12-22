@@ -4,10 +4,12 @@
 from fastapi import APIRouter, Response
 
 from oacs.api.demo._http import Paths, Store, js_json
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo.analytics import build_model_performance, build_stats
 from oacs.services.demo.files import held_out_metrics, live_metrics, media_issues
 
-router = APIRouter()
+router = APIRouter(dependencies=[require_permission(Permission.DASHBOARD_VIEW)])
 
 ACTIVITY_LIMIT = 500
 

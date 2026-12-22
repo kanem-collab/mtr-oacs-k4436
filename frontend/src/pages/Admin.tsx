@@ -75,6 +75,7 @@ import {
   type RetrainStatus,
 } from "../api";
 import { sparkTierColor } from "../constants";
+import { useCan } from "../permissions";
 
 const EXPORTS = [
   {
@@ -209,6 +210,7 @@ function stagingStatusTag(status: string) {
 
 export function AdminPage() {
   const { message } = App.useApp();
+  const canRescan = useCan("demo.maintain");
   const [stats, setStats] = useState<{ total_events?: number } | null>(null);
   const [issues, setIssues] = useState<Record<string, string>[]>([]);
   const [activity, setActivity] = useState<
@@ -665,9 +667,11 @@ export function AdminPage() {
                         ))}
                       </div>
                       <Space size={12} wrap>
-                        <Button type="primary" icon={<ReloadOutlined />} loading={rescanning} onClick={doRescan}>
-                          Rescan & rebuild catalog
-                        </Button>
+                        <Tooltip title={canRescan ? undefined : "Only a superadmin can rescan"}>
+                          <Button type="primary" icon={<ReloadOutlined />} loading={rescanning} disabled={!canRescan} onClick={doRescan}>
+                            Rescan & rebuild catalog
+                          </Button>
+                        </Tooltip>
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                           {lastRescan
                             ? `Last rescan ${new Date(lastRescan.ts).toLocaleString()} by ${lastRescan.actor}`

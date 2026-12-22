@@ -7,9 +7,13 @@ from enum import Enum
 
 from fastapi import APIRouter
 
+from oacs.api.deps import require_permission
 from oacs.api.media import content
+from oacs.services.auth.permissions import Permission
 
 TAGS: list[str | Enum] = ["media"]
 
-router = APIRouter(prefix="/media", tags=TAGS)
+router = APIRouter(
+    prefix="/media", tags=TAGS, dependencies=[require_permission(Permission.ALARMS_VIEW)]
+)
 router.include_router(content.router)

@@ -21,6 +21,7 @@ from oacs.services.alarms.ingest import (
     ensure_train,
     upsert_alarm,
 )
+from oacs.services.auth.roles import grant_role
 from oacs.services.auth.users import create_user
 
 PASSWORD = "correct horse battery"
@@ -91,9 +92,10 @@ async def sign_in(client: AsyncClient, database_url: str) -> None:
     engine = create_async_engine(database_url)
     try:
         async with AsyncSession(engine) as session, session.begin():
-            await create_user(
+            user = await create_user(
                 session, username=username, display_name="Alarm Tester", password=PASSWORD
             )
+            await grant_role(session, user, "admin")
     finally:
         await engine.dispose()
     response = await client.post(

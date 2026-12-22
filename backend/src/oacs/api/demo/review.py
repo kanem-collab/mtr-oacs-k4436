@@ -19,12 +19,14 @@ from oacs.api.demo._http import (
     js_json,
     read_body,
 )
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.js import coalesce, get, or_
 from oacs.services.demo.label_studio import list_projects
 from oacs.services.demo.retrain import handle_detection_verdict
 
-router = APIRouter()
+router = APIRouter(dependencies=[require_permission(Permission.ALARMS_REVIEW)])
 
 
 async def _body(request: Request) -> Any:

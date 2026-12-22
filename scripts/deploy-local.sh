@@ -46,7 +46,7 @@ if [[ "${HOT_RELOAD:-1}" != "1" ]]; then
   echo "[deploy] Docker: backend + web on http://localhost:${OACS_PORT:-8080}"
   docker compose up --build -d
   docker compose run --rm migrate
-  echo "[deploy] First time only: docker compose exec api oacs create-user --username admin --display-name 'OACS Admin'"
+  echo "[deploy] First time only: docker compose exec api oacs create-user --username admin --display-name 'OACS Admin' --role superadmin"
   exit 0
 fi
 

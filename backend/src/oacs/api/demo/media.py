@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from oacs.api.demo._http import Media, Paths
 from oacs.api.deps import AppSettings, Client
 from oacs.core.db import session_scope
+from oacs.services.auth.permissions import Permission
 from oacs.services.auth.sessions import authenticate_token
 from oacs.services.demo.media import content_type, resolve_safe
 
@@ -30,14 +31,16 @@ _HTML = "text/html; charset=utf-8"
 
 
 async def media_access(request: Request, settings: AppSettings, client: Client) -> None:
-    """A valid ``token`` query parameter, or else a signed-in session (401 otherwise)."""
+    """A valid ``token`` query parameter, or else a signed-in session (401 without one)
+    whose user may view alarms (403 otherwise)."""
     expected = settings.media_token.get_secret_value()
     given = request.query_params.get("token")
     if expected and given and secrets.compare_digest(given.encode(), expected.encode()):
         return
     token = request.cookies.get(settings.session_cookie_name)
     async with session_scope(request.app.state.session_factory) as db:
-        await authenticate_token(db, token, settings, client=client)
+        context = await authenticate_token(db, token, settings, client=client)
+    context.require(Permission.ALARMS_VIEW)
 
 
 def _file_size(path: str) -> int | None:

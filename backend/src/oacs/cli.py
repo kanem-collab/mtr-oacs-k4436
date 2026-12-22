@@ -1,6 +1,9 @@
 """Command-line tools for operators of the OACS backend.
 
     oacs create-user --username jdoe --display-name "Jane Doe" [--email ...]
+                     [--role admin]
+    oacs grant-role --username jdoe --role superadmin
+    oacs revoke-role --username jdoe --role superadmin
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
     oacs demo sync-queue | clear-queue | validate-detections
 
@@ -24,14 +27,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from oacs.core.db import create_session_factory, session_scope
-from oacs.core.errors import AppError
+from oacs.core.errors import AppError, NotFoundError
 from oacs.services.alarms.seed import (
     SeedResult,
     delete_demo_alarms,
     seed_dummy,
     seed_from_catalog,
 )
-from oacs.services.auth.users import create_user
+from oacs.services.auth.roles import grant_role, revoke_role
+from oacs.services.auth.users import create_user, get_by_username
 from oacs.services.demo import commands as demo_commands
 from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.store import DemoStore
@@ -69,7 +73,24 @@ async def _create_user(args: argparse.Namespace, password: str) -> str:
             password=password,
             must_change_password=args.must_change_password,
         )
-        return f"Created user {user.username} ({user.id})"
+        for role in args.role:
+            await grant_role(session, user, role)
+        held = f"roles: {', '.join(args.role)}" if args.role else "no role, so no access yet"
+        return f"Created user {user.username} ({user.id}), {held}"
+
+    return await _in_transaction(work)
+
+
+async def _change_role(args: argparse.Namespace) -> str:
+    async def work(session: AsyncSession) -> str:
+        user = await get_by_username(session, args.username)
+        if user is None or user.deleted_at is not None:
+            raise NotFoundError(f"No user {args.username!r}")
+        if args.command == "grant-role":
+            await grant_role(session, user, args.role)
+            return f"{user.username} now has the role {args.role}"
+        await revoke_role(session, user, args.role)
+        return f"{user.username} no longer has the role {args.role}"
 
     return await _in_transaction(work)
 
@@ -106,6 +127,17 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--password-stdin", action="store_true", help="read the password from standard input"
     )
+    create.add_argument(
+        "--role",
+        action="append",
+        default=[],
+        help="role to give the user, for example admin; repeat for several",
+    )
+
+    for name, text in (("grant-role", "give a user a role"), ("revoke-role", "take a role away")):
+        change = commands.add_parser(name, help=text)
+        change.add_argument("--username", required=True)
+        change.add_argument("--role", required=True, help="for example superadmin or admin")
 
     seed = commands.add_parser(
         "seed-alarms",
@@ -160,6 +192,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "create-user":
             password = _read_password(args.password_stdin)
             print(asyncio.run(_create_user(args, password)))
+        elif args.command in ("grant-role", "revoke-role"):
+            print(asyncio.run(_change_role(args)))
         elif args.command == "seed-alarms":
             print(asyncio.run(_seed_alarms(args)))
         elif args.command == "demo":

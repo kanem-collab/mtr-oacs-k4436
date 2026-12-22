@@ -4,11 +4,13 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends, Request
+from fastapi.params import Depends as DependsParam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.core.db import session_scope
 from oacs.core.storage import Storage
 from oacs.services.auth.client import ClientInfo
+from oacs.services.auth.permissions import Permission
 from oacs.services.auth.sessions import AuthContext, authenticate_token
 from oacs.settings import Settings
 
@@ -63,3 +65,22 @@ CurrentAuth = Annotated[AuthContext, Depends(get_auth)]
 
 # Router-level guard: ``APIRouter(dependencies=[require_auth])``.
 require_auth = Depends(get_auth)
+
+
+class PermissionCheck:
+    """A dependency that rejects users without ``permission`` (403)."""
+
+    def __init__(self, permission: Permission) -> None:
+        self.permission = permission
+
+    async def __call__(self, auth: CurrentAuth) -> None:
+        auth.require(self.permission)
+
+
+def require_permission(permission: Permission) -> DependsParam:
+    """Guard a route or a router: ``dependencies=[require_permission(Permission.ML_RUN)]``.
+
+    Every route on ``protected`` needs one; ``tests/test_permissions.py`` fails without it.
+    """
+    check: DependsParam = Depends(PermissionCheck(permission))
+    return check

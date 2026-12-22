@@ -3,10 +3,12 @@
 from fastapi import APIRouter, Response
 
 from oacs.api.demo._http import DEFAULT_REVIEWER, NOT_FOUND, Paths, Query, Store, error
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.exports import EXPORT_NAMES, generate_export, persist_export
 
-router = APIRouter()
+router = APIRouter(dependencies=[require_permission(Permission.DATA_EXPORT)])
 
 
 def _download(body: str, content_type: str, filename: str) -> Response:
