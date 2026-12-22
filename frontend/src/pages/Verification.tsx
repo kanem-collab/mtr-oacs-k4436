@@ -7,11 +7,13 @@ import {
   QuestionCircleOutlined,
   RightOutlined,
   ThunderboltOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import { Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
 import dayjs from "dayjs";
 import type { EventView } from "../api";
+import { AddAlarmFilesModal } from "../components/AddAlarmFilesModal";
 import { useCan } from "../me";
 import { contextSectionTitle, formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import { VerificationControlTimeline } from "./verification/VerificationControlTimeline";
@@ -33,12 +35,17 @@ const TIER_COLORS_DARK: Record<string, string> = { red: "#ff4d4f", orange: "#ff7
 
 export function Verification() {
   const v = useVerificationPage();
-  const canReview = useCan("alarms.review");
-  const canRunAi = useCan("ml.run");
+  // AI results, labels and notes are kept by demo event, so other alarms are for viewing only.
+  const viewOnly = Boolean(v.dbAlarm);
+  const canReview = useCan("alarms.review") && !viewOnly;
+  const canRunAi = useCan("ml.run") && !viewOnly;
+  const canImport = useCan("data.import");
+  const [adding, setAdding] = useState(false);
   const { token } = theme.useToken();
   const nav = useReviewNav(v.event?.event_id, v.guardStaged, v.tryNext);
-  const alarm = nav.alarm;
+  const alarm = v.dbAlarm ?? nav.alarm;
   const [tab, setTab] = useState("review");
+  const [speed, setSpeed] = useState(1);
 
   const vars = {
     "--vf-primary": token.colorPrimary,
@@ -96,13 +103,20 @@ export function Verification() {
   const sideTab = (
     <Tabs
       className="vf-tabs"
-      activeKey={tab}
+      activeKey={viewOnly && tab === "notes" ? "details" : tab}
       onChange={setTab}
       items={[
         {
           key: "review",
           label: "Review",
-          children: (
+          children: viewOnly ? (
+            <div className="vf-tab-body">
+              <div className="vf-pick-hint">
+                AI detection, labels and notes do not work on OPMS alarms yet. You can watch the footage and see
+                the details.
+              </div>
+            </div>
+          ) : (
             <div className="vf-tab-body">
               {/* Progress through the AI's detections. */}
               <div className="vf-review-row">
@@ -187,7 +201,7 @@ export function Verification() {
                 <dt>Footage</dt>
                 <dd>{cameraSummary(event)}</dd>
                 <dt>Spark model</dt>
-                <dd>{v.sparkResult?.model_version ?? "Not run"}</dd>
+                <dd>{v.sparkResult?.model_version || "Not run"}</dd>
                 <dt>Verdict</dt>
                 <dd>
                   {event.detection_verdict === "correct"
@@ -207,6 +221,7 @@ export function Verification() {
               Notes{event.comments.length ? <span className="vf-count" style={{ marginLeft: 6 }}>{event.comments.length}</span> : null}
             </span>
           ),
+          disabled: viewOnly,
           children: (
             <div className="vf-tab-body">
               <NotesPanel
@@ -271,6 +286,11 @@ export function Verification() {
                 Run spark detection
               </Button>
             )}
+            {v.dbAlarm && canImport && !v.dbAlarm.media_complete && (
+              <Button icon={<UploadOutlined />} onClick={() => setAdding(true)}>
+                Add files
+              </Button>
+            )}
             <div className="vf-nav">
               {nav.inList && (
                 <>
@@ -282,16 +302,18 @@ export function Verification() {
                   </span>
                 </>
               )}
-              <Tooltip title={nav.inList ? (nav.hasNext ? "Next alarm in the queue" : "This is the last alarm") : "Next unverified alarm"}>
-                <Button
-                  type="primary"
-                  loading={v.advancing || nav.loadingMore}
-                  disabled={nav.inList && !nav.hasNext}
-                  onClick={() => void nav.goNext()}
-                >
-                  Next alarm <RightOutlined />
-                </Button>
-              </Tooltip>
+              {(nav.inList || !viewOnly) && (
+                <Tooltip title={nav.inList ? (nav.hasNext ? "Next alarm in the queue" : "This is the last alarm") : "Next unverified alarm"}>
+                  <Button
+                    type="primary"
+                    loading={v.advancing || nav.loadingMore}
+                    disabled={nav.inList && !nav.hasNext}
+                    onClick={() => void nav.goNext()}
+                  >
+                    Next alarm <RightOutlined />
+                  </Button>
+                </Tooltip>
+              )}
             </div>
           </div>
         </div>
@@ -323,6 +345,7 @@ export function Verification() {
                 onVideoPlay={v.onVideoPlay}
                 onVideoPause={v.onVideoPause}
                 togglePlaySide={v.togglePlaySide}
+                speed={speed}
               />
               <VerificationTransportBar
                 anyPlaying={v.anyPlaying}
@@ -336,6 +359,8 @@ export function Verification() {
                 view={v.view}
                 setView={v.setView}
                 setActiveSide={v.setActiveSide}
+                speed={speed}
+                setSpeed={setSpeed}
               />
             </div>
 
@@ -349,7 +374,7 @@ export function Verification() {
                   </Tooltip>
                 </>
               }
-              extra={
+              extra={viewOnly ? undefined : (
                 <div className="vf-add">
                   {selection && (
                     <span className="vf-section-hint" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -378,7 +403,7 @@ export function Verification() {
                     </Button>
                   </Tooltip>
                 </div>
-              }
+              )}
             >
               <VerificationControlTimeline
                 visibleSides={v.visibleSides}
@@ -423,6 +448,7 @@ export function Verification() {
           </aside>
         </div>
       </div>
+      <AddAlarmFilesModal alarm={adding ? v.dbAlarm : null} onClose={() => setAdding(false)} onAdded={v.reload} />
     </PageContainer>
   );
 }

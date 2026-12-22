@@ -22,6 +22,8 @@ export interface VerificationTransportBarProps {
   view: LaneFilter;
   setView: (v: LaneFilter) => void;
   setActiveSide: (s: Side) => void;
+  speed: number;
+  setSpeed: (speed: number) => void;
 }
 
 const VIEWS: { value: LaneFilter; label: string }[] = [
@@ -30,7 +32,9 @@ const VIEWS: { value: LaneFilter; label: string }[] = [
   { value: "R", label: "Right" },
 ];
 
-/** Play, frame steps, loop, the time and the camera view: the bottom of the video stage. */
+const SPEEDS = [1, 0.5, 0.25, 0.1];
+
+/** Play, frame steps, loop, speed, the time and the camera view: the bottom of the video stage. */
 export function VerificationTransportBar(props: VerificationTransportBarProps) {
   const {
     anyPlaying,
@@ -44,6 +48,8 @@ export function VerificationTransportBar(props: VerificationTransportBarProps) {
     view,
     setView,
     setActiveSide,
+    speed,
+    setSpeed,
   } = props;
 
   return (
@@ -82,6 +88,13 @@ export function VerificationTransportBar(props: VerificationTransportBarProps) {
       <span className="vf-time">
         {fmtTimelineMs(sideTime[activeSide])} <span>/ {fmtTimelineMs(timelineDurationMs(activeSide))}</span>
       </span>
+      <div className="vf-seg vf-seg-speed" role="group" aria-label="Playback speed">
+        {SPEEDS.map((s) => (
+          <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)}>
+            {s}×
+          </button>
+        ))}
+      </div>
       <div className="vf-seg" role="group" aria-label="Cameras shown">
         {VIEWS.map((o) => (
           <button

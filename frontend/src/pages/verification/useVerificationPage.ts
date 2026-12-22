@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { App } from "antd";
 import {
   addComment,
+  fetchAlarm,
   fetchEvent,
   fetchEvents,
   fetchNextUnverified,
@@ -10,6 +11,7 @@ import {
   runEventVlm,
   submitVerdict,
   verdictSuccessMessage,
+  type AlarmDetail,
   type EventView,
 } from "../../api";
 import { formatQueueAiLabel, modelArcText, sparkDetectionFor } from "../../constants";
@@ -26,6 +28,7 @@ import {
   type Det,
   type UiSide as Side,
 } from "./mapEventToDetections";
+import { eventFromAlarm, isAlarmId } from "./opmsEvent";
 import { buildInspFrameEntries } from "./inspFrameEntries";
 import { useInspectorVideoPreview } from "./useInspectorVideoPreview";
 import { demoPrimaryView, playbackMp4ForSide } from "./playbackVideo";
@@ -59,6 +62,8 @@ export function useVerificationPage() {
   const labelStudio = useLabelStudioProjects();
 
   const [event, setEvent] = useState<EventView | null>(null);
+  /** The alarm, when it comes from the database and not from the demo store. */
+  const [dbAlarm, setDbAlarm] = useState<AlarmDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [advancing, setAdvancing] = useState(false);
@@ -199,8 +204,10 @@ export function useVerificationPage() {
   const loadEvent = useCallback(
     (eventId: string) => {
       setLoading(true);
-      fetchEvent(eventId)
-        .then((ev) => {
+      const found = isAlarmId(eventId) ? fetchAlarm(eventId) : null;
+      (found ? found.then(eventFromAlarm) : fetchEvent(eventId))
+        .then(async (ev) => {
+          setDbAlarm(await found);
           setEvent(ev);
           const primary = demoPrimaryView(ev);
           const primaryUi: Side = primary === "right" ? "R" : "L";
@@ -749,6 +756,8 @@ export function useVerificationPage() {
     dark,
     labelStudio,
     event,
+    dbAlarm,
+    reload: () => id && loadEvent(id),
     loading,
     saving,
     advancing,
