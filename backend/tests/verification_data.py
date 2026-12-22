@@ -15,21 +15,34 @@ async def cleanup_reviews(database_url: str) -> None:
     engine = create_async_engine(database_url)
     try:
         async with engine.begin() as conn:
+            # Decisions about training data point at alarms and labels.
+            await conn.execute(text("DELETE FROM training_picks"))
             for table in PROTECTED:
                 await conn.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
                 await conn.execute(text(f"DELETE FROM {table}"))  # noqa: S608
                 await conn.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
-            # Back to the migration's class list.
+            # Back to the class list the migrations made: theirs have no creator.
             await conn.execute(text("DELETE FROM suggestions"))
-            await conn.execute(text("DELETE FROM class_remaps"))
+            await conn.execute(
+                text(
+                    "DELETE FROM class_remaps WHERE to_class_id IN "
+                    "(SELECT c.id FROM alarm_classes c JOIN class_lists l "
+                    "ON l.id = c.class_list_id WHERE l.created_by IS NOT NULL)"
+                )
+            )
             await conn.execute(
                 text(
                     "DELETE FROM alarm_classes WHERE class_list_id IN "
-                    "(SELECT id FROM class_lists WHERE version > 1)"
+                    "(SELECT id FROM class_lists WHERE created_by IS NOT NULL)"
                 )
             )
-            await conn.execute(text("DELETE FROM class_lists WHERE version > 1"))
-            await conn.execute(text("UPDATE class_lists SET is_active = true"))
+            await conn.execute(text("DELETE FROM class_lists WHERE created_by IS NOT NULL"))
+            await conn.execute(
+                text(
+                    "UPDATE class_lists SET is_active = "
+                    "(version = (SELECT max(version) FROM class_lists))"
+                )
+            )
     finally:
         await engine.dispose()
     await cleanup(database_url)

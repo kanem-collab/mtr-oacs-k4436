@@ -366,8 +366,10 @@ and tags, `detection_reviews`, and `audit_records` (the activity log).
 - **Status:** a true or false verdict makes an alarm `verified`; `uncertain` leaves it
   `in_review`. A true alarm in follow-up or closed stays there when it is confirmed again.
 - **Thresholds:** each class has its own. Results below it are stored, with `counts: false`.
-- **The first class list** has the 20 classes of `ai/oacs_taxonomy.py`, all for both overhead-line
-  systems and with a threshold of 0.5, until MTR approves the final list.
+- **The class list** is the ten classes of the classification table (version 2): four spark
+  severities, three kinds of equipment and three kinds of arc. Version 1 had the 20 classes of
+  `ai/oacs_taxonomy.py`; the ten keep their codes, and its ten causes of false alarms are retired.
+  All are for both overhead-line systems, with a threshold of 0.5.
 - `audit_records` are protected for 180 days; the job that deletes older ones is not built yet.
 
 ## Demo routes (from the old Node demo server)
@@ -397,6 +399,20 @@ fixed token that opened every file; tasks made with it need sending again.
 Settings are in `.env.example` under the demo section. In Docker, the repo root's
 `docker-compose.yml` mounts the repository's `data/`, `models/`, `ai/` and `datasets/` into the
 API container (`docker-compose.demo-data.yml`).
+
+### Label Studio in Docker
+
+`docker-compose.label-studio.yml` runs Label Studio with its own PostgreSQL on
+http://localhost:8082, apart from the OACS stack. Set the `LABEL_STUDIO_*` values in `.env` (see
+`.env.example`), then:
+
+```bash
+docker compose -f docker-compose.label-studio.yml up -d --wait
+python3 ../ai/scripts/setup_labelstudio_docker_project.py   # once: the MTR_demo project
+```
+
+The backend cannot send detections to it yet: `services/demo/label_studio.py` still writes to a
+Label Studio installed in `.venv-labelstudio`. It has to use Label Studio's API first.
 
 ## Conventions
 

@@ -4,6 +4,7 @@ import base64
 import binascii
 import json
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -205,6 +206,19 @@ async def get_alarm(session: AsyncSession, alarm_id: uuid.UUID) -> Alarm:
     if alarm is None:
         raise AlarmNotFoundError("Alarm not found")
     return alarm
+
+
+async def get_alarms(session: AsyncSession, alarm_ids: Collection[uuid.UUID]) -> list[Alarm]:
+    """These alarms with their files, newest first. Missing ones are left out."""
+    if not alarm_ids:
+        return []
+    query = (
+        select(Alarm)
+        .where(Alarm.id.in_(alarm_ids))
+        .order_by(Alarm.occurred_at.desc(), Alarm.id.desc())
+        .options(selectinload(Alarm.media))
+    )
+    return list(await session.scalars(query))
 
 
 class MediaFileNotFoundError(NotFoundError):

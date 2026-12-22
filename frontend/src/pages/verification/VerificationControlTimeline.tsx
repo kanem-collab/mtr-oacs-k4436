@@ -13,6 +13,8 @@ export interface VerificationControlTimelineProps {
   timelineDurationMs: (side: Side) => number;
   seekSide: (side: Side, ms: number) => void;
   playSide: (side: Side, fromMs?: number) => Promise<void>;
+  /** Arcs the reviewer added. */
+  marks?: { side: Side; start: number; end: number }[];
   setSelection: React.Dispatch<
     React.SetStateAction<{ start: number; end: number; side: Side } | null>
   >;
@@ -23,7 +25,7 @@ export interface VerificationControlTimelineProps {
  * drag across the track to select a range, double-click to play from a point.
  */
 export function VerificationControlTimeline(props: VerificationControlTimelineProps) {
-  const { visibleSides, sidePlaying, sideTime, selection, timelineDurationMs, seekSide, playSide, setSelection } = props;
+  const { visibleSides, sidePlaying, sideTime, selection, timelineDurationMs, seekSide, playSide, setSelection, marks = [] } = props;
 
   const railRefs = useRef<Record<Side, HTMLDivElement | null>>({ L: null, R: null });
   const pctSide = (side: Side, ms: number) => pctOfDuration(ms, timelineDurationMs(side));
@@ -104,6 +106,15 @@ export function VerificationControlTimeline(props: VerificationControlTimelinePr
             {sideTickMarks(side).map((ms) => (
               <div key={ms} className="vf-tick" style={{ left: pctSide(side, ms) }} />
             ))}
+            {marks
+              .filter((m) => m.side === side)
+              .map((m) => (
+                <div
+                  key={`${m.start}-${m.end}`}
+                  className="vf-mark"
+                  style={{ left: pctSide(side, m.start), width: pctSide(side, m.end - m.start) }}
+                />
+              ))}
             {selection?.side === side && (
               <div
                 className="vf-selection"

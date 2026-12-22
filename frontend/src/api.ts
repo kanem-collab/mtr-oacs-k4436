@@ -1143,3 +1143,145 @@ export async function uploadAlarmMedia(
   const res = await apiFetch(`${ALARMS}/${encodeURIComponent(id)}/media`, { method: "POST", body: form });
   return res.json() as Promise<AlarmDetail>;
 }
+
+// ---- Reviewing an alarm: what people decided about it ---------------------------------------
+
+export type AlarmVerdict = "true_alarm" | "false_alarm" | "uncertain";
+
+export interface AlarmClass {
+  code: string;
+  name: string;
+  /** spark, equipment or false_alarm. */
+  group: string;
+  colour: string;
+}
+
+/** One arc, in the clip's own time. */
+export interface ArcTime {
+  camera: "left" | "right";
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface AlarmLabel {
+  id: number;
+  verdict: AlarmVerdict;
+  note: string | null;
+  /** As they were when the label was made; `current_codes` are theirs in the class list now. */
+  classes: Array<AlarmClass & { current_codes: string[] }>;
+  segments: ArcTime[];
+  by: string;
+  at: string;
+}
+
+export interface AlarmReview {
+  alarm_id: string;
+  verification_status: string;
+  /** Newest first: the first is the current one. */
+  labels: AlarmLabel[];
+}
+
+export interface NewAlarmReview {
+  /** The current label when the page loaded; the server answers 409 if there is a newer one. */
+  previous_label_id: number | null;
+  verdict: AlarmVerdict;
+  classes: string[];
+  segments: ArcTime[];
+  note: string | null;
+}
+
+export const fetchAlarmClasses = () =>
+  jsonFetch<{ classes: AlarmClass[] }>(`${BACKEND}classes`).then((list) => list.classes);
+
+export const fetchAlarmReview = (id: string) =>
+  jsonFetch<AlarmReview>(`${ALARMS}/${encodeURIComponent(id)}/review`);
+
+export const saveAlarmReview = (id: string, review: NewAlarmReview) =>
+  jsonFetch<AlarmReview>(`${ALARMS}/${encodeURIComponent(id)}/review`, {
+    method: "POST",
+    body: JSON.stringify(review),
+  });
+
+// ---- Training data: which verified alarms the AI learns from ---------------------------------
+
+const TRAINING = `${BACKEND}training`;
+
+/** A class code, or "false_alarm" for verified false alarms with no class. */
+export interface CoverageRow {
+  group: string;
+  name: string;
+  colour: string | null;
+  verified: number;
+  training: number;
+  test: number;
+  hold: number;
+  skip: number;
+  /** Sent for training, with boxes submitted for every camera. */
+  boxed: number;
+}
+
+export interface TrainingCoverage {
+  targets: { training: number; test: number };
+  rows: CoverageRow[];
+  /** Where people open Label Studio to draw the boxes. */
+  label_studio_url: string;
+}
+
+export interface TrainingTask {
+  camera: "left" | "right";
+  task_id: number;
+  /** Opens the task in Label Studio. */
+  url: string;
+  /** Null until someone submits; 0 is a frame submitted with no box. */
+  boxes: number | null;
+  box_classes: string[];
+  annotated_by: string | null;
+  annotated_at: string | null;
+}
+
+export type TrainingPurpose = "training" | "test" | "hold" | "skip";
+
+export interface TrainingCandidate {
+  alarm_id: string;
+  source_alarm_id: string;
+  occurred_at: string;
+  fault_section: string | null;
+  track: string | null;
+  speed: number | string | null;
+  verdict: AlarmVerdict;
+  classes: string[];
+  segments: ArcTime[];
+  images: { left: string | null; right: string | null };
+  /** The cameras with a video, which can be sent. */
+  videos: Array<"left" | "right">;
+  pick: {
+    purpose: TrainingPurpose;
+    decided_by: string;
+    decided_at: string;
+    tasks: TrainingTask[];
+  } | null;
+}
+
+export interface TrainingDecisions {
+  done: string[];
+  failed: Array<{ alarm_id: string; message: string }>;
+}
+
+export const fetchTrainingCoverage = () => jsonFetch<TrainingCoverage>(`${TRAINING}/coverage`);
+
+export const fetchTrainingCandidates = (group: string) =>
+  jsonFetch<TrainingCandidate[]>(`${TRAINING}/candidates?group=${encodeURIComponent(group)}`);
+
+/** "clear" undoes a hold or skip. Cameras are only for training, which needs at least one. */
+export const decideTraining = (
+  alarmIds: string[],
+  purpose: TrainingPurpose | "clear",
+  cameras: Array<"left" | "right"> = [],
+) =>
+  jsonFetch<TrainingDecisions>(`${TRAINING}/decisions`, {
+    method: "POST",
+    body: JSON.stringify({ alarm_ids: alarmIds, purpose, cameras }),
+  });
+
+export const refreshTraining = () =>
+  jsonFetch<{ changed: number }>(`${TRAINING}/refresh`, { method: "POST" });

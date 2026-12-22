@@ -758,3 +758,127 @@ body,
 .ant-pro-sider .ant-menu-submenu-selected > .ant-menu-submenu-title .anticon {
   color: #fff !important;
 }
+
+/* Collapsed sidebar. A group (Admin) opens its pages in a pop-up beside its icon. The pop-up is
+   drawn outside the sidebar, on antd's white panel, while the menu's own colours make its text
+   white: give it the sidebar's navy. The sidebar is the only menu with pop-ups. */
+.ant-menu-submenu-popup > .ant-menu {
+  padding: 4px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px !important;
+  background: #0b1b3a !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
+}
+.ant-menu-submenu-popup .ant-menu-item {
+  width: 100% !important;
+  margin: 2px 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+.ant-menu-submenu-popup .ant-menu-item:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #fff !important;
+}
+.ant-menu-submenu-popup .ant-menu-item-selected {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #fff !important;
+  font-weight: 600;
+}
+/* Collapsed, the group's icon shows it holds the open page, as a selected page's icon does. */
+.ant-pro-sider .ant-menu-inline-collapsed > .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  position: relative;
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+.ant-pro-sider .ant-menu-inline-collapsed > .ant-menu-submenu-selected > .ant-menu-submenu-title::before {
+  content: "";
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #69b1ff;
+}
+
+/* The sidebar's collapse and expand controls, as in SpatialSense. Expanded: a quiet panel icon
+   beside the theme toggle. Collapsed: the logo, which gives way to a framed expand button on hover
+   or keyboard focus. */
+.oacs-collapse {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.oacs-collapse:hover {
+  color: #fff;
+}
+.oacs-brand {
+  position: relative;
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+}
+.oacs-brand-mark,
+.oacs-brand-toggle {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.14s ease;
+}
+.oacs-brand-mark {
+  opacity: 1;
+  pointer-events: none;
+}
+.oacs-brand-toggle {
+  opacity: 0;
+}
+.oacs-brand:hover .oacs-brand-mark,
+.oacs-brand:focus-within .oacs-brand-mark {
+  opacity: 0;
+}
+.oacs-brand:hover .oacs-brand-toggle,
+.oacs-brand:focus-within .oacs-brand-toggle {
+  opacity: 1;
+}
+.oacs-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.oacs-brand-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
+}
+.oacs-collapse:focus-visible,
+.oacs-brand-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .oacs-collapse,
+  .oacs-brand-mark,
+  .oacs-brand-toggle,
+  .oacs-brand-btn {
+    transition: none;
+  }
+}

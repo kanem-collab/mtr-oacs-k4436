@@ -7,7 +7,7 @@ Every route needs a signed-in user or a connected system's key, unless it is mou
 
 from fastapi import APIRouter
 
-from oacs.api import alarms, auth, demo, media, verification, ws
+from oacs.api import alarms, auth, demo, media, training, verification, ws
 from oacs.api.deps import require_auth
 
 # Open to anyone: sign-in. The WebSocket checks the session itself, because router-level
@@ -25,6 +25,7 @@ protected.include_router(auth.admin_router)
 protected.include_router(verification.router)
 protected.include_router(alarms.router)
 protected.include_router(demo.router)
+protected.include_router(training.router)
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(public)

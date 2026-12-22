@@ -402,7 +402,7 @@ export function SystemsPage() {
   return (
     <>
       <ListPage
-        title="Connected systems"
+        title="Connected Systems"
         section="Admin"
         lede="Other software that uses OACS through its API. Each has its own keys and permissions."
         extra={

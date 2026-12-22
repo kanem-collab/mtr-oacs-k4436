@@ -177,3 +177,12 @@ export function fmtMs(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "—";
   return `${(ms / 1000).toFixed(2)}s`;
 }
+
+/** How each verification status of an alarm is shown. */
+export const ALARM_STATUS: Record<string, { text: string; color: string }> = {
+  unverified: { text: "Unverified", color: "#722ed1" },
+  in_review: { text: "In review", color: "#1677ff" },
+  verified: { text: "Verified", color: "#52c41a" },
+  follow_up: { text: "Follow-up", color: "#fa8c16" },
+  closed: { text: "Closed", color: "#8c8c8c" },
+};

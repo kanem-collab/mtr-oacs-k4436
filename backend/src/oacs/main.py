@@ -30,6 +30,7 @@ from oacs.services.demo.paths import DemoPaths
 from oacs.services.demo.retrain_jobs import Retraining
 from oacs.services.demo.store import DemoStore
 from oacs.services.demo.uploads import Uploads
+from oacs.services.training.label_studio import LabelStudio
 from oacs.settings import Settings, get_settings
 
 
@@ -84,6 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.link_signer = LinkSigner(settings.media_signing_key.get_secret_value())
     app.state.sso = SsoClient(settings)
+    app.state.label_studio = LabelStudio(
+        settings.label_studio_url, settings.label_studio_api_token.get_secret_value()
+    )
     # The demo files under data/: read on first use, and empty if they are not there.
     demo_paths = DemoPaths.from_settings(settings)
     app.state.demo_store = DemoStore(demo_paths)
