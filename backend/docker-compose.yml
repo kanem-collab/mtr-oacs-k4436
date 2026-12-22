@@ -19,6 +19,11 @@ x-app-env: &app-env
   OACS_LOG_JSON: "false"
   OACS_DATABASE_URL: postgresql+asyncpg://oacs@db:5432/oacs
   OACS_REDIS_URL: redis://redis:6379/0
+  # Daily collection from OPMS, off unless lines are named, for example ["tml"].
+  OACS_OPMS_BASE_URL: ${OACS_OPMS_BASE_URL:-}
+  OACS_OPMS_USERNAME: ${OACS_OPMS_USERNAME:-}
+  OACS_OPMS_PASSWORD: ${OACS_OPMS_PASSWORD:-}
+  OACS_OPMS_COLLECT_LINES: ${OACS_OPMS_COLLECT_LINES:-[]}
 
 x-app-deps: &app-deps
   db:

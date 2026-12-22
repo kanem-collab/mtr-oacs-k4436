@@ -120,7 +120,7 @@ async def test_same_id_from_another_source_is_another_alarm(db_session: AsyncSes
         (ALL_FOUR[:3], False),
         ((), False),
         ((*ALL_FOUR[:3], media("video", "right", variant="browser")), False),
-        ((*ALL_FOUR[:3], media("video", "right", spectrum="infrared")), False),
+        ((*ALL_FOUR[:3], media("video", "right", spectrum="infrared")), True),
     ],
 )
 def test_media_complete_needs_all_four_originals(

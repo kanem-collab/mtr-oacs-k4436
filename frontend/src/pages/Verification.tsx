@@ -9,10 +9,9 @@ import {
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { App, Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
+import { Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
 import dayjs from "dayjs";
-import { useLocation, useNavigate } from "react-router-dom";
-import type { AlarmSummary, EventView } from "../api";
+import type { EventView } from "../api";
 import { useCan } from "../me";
 import { contextSectionTitle, formatQueueAiLabel, sparkDetectionFor, sparkTierColor } from "../constants";
 import { VerificationControlTimeline } from "./verification/VerificationControlTimeline";
@@ -25,89 +24,12 @@ import { Pill, Section } from "./verification/VerificationSection";
 import { useVerificationPage } from "./verification/useVerificationPage";
 import { CLASSES } from "./verification/mapEventToDetections";
 import { fmtTimelineMs } from "./verification/fmt";
-import { extendReviewList, loadReviewList, type ReviewItem, type ReviewList } from "./verification/reviewList";
+import { LINES, OpmsDetails } from "./verification/OpmsDetails";
+import { useReviewNav } from "./verification/useReviewNav";
 import "./verification/verification.css";
 
-/** MTR line names and colours, for the alarm's line. */
-const LINES: Record<string, { name: string; color: string }> = {
-  ael: { name: "Airport Express", color: "#00888A" },
-  drl: { name: "Disneyland Resort Line", color: "#F173AC" },
-  eal: { name: "East Rail Line", color: "#5EB6E4" },
-  isl: { name: "Island Line", color: "#0075C2" },
-  ktl: { name: "Kwun Tong Line", color: "#00AB4E" },
-  sil: { name: "South Island Line", color: "#B5BD00" },
-  tcl: { name: "Tung Chung Line", color: "#F7943E" },
-  tkl: { name: "Tseung Kwan O Line", color: "#7D499D" },
-  tml: { name: "Tuen Ma Line", color: "#9A3B26" },
-  twl: { name: "Tsuen Wan Line", color: "#E2231A" },
-};
-const TRACKS: Record<string, string> = { UP: "Up track", DN: "Down track" };
 const TIER_COLORS: Record<string, string> = { red: "#cf1322", orange: "#d4380d", gold: "#ad8b00" };
 const TIER_COLORS_DARK: Record<string, string> = { red: "#ff4d4f", orange: "#ff7a45", gold: "#fadb14" };
-
-/**
- * Previous and Next through the alarms opened from the Alarm Queue (see reviewList.ts), and this
- * alarm's OPMS details: from the queue's row it was opened with, else from that list.
- * `guard` asks before discarding unsaved labels; `fallbackNext` is used when the alarm was not
- * opened from the queue (a pasted link), and goes to the next unverified event.
- */
-function useReviewNav(eventId: string | undefined, guard: (go: () => void) => void, fallbackNext: () => void) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { message } = App.useApp();
-  const [list, setList] = useState<ReviewList | null>(loadReviewList);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  const items = list?.items ?? [];
-  const idx = eventId ? items.findIndex((i) => i.alarm.source_alarm_id === eventId) : -1;
-  const stateAlarm = (location.state as { alarm?: AlarmSummary } | null)?.alarm;
-  const alarm =
-    (stateAlarm && stateAlarm.source_alarm_id === eventId ? stateAlarm : null) ?? (idx >= 0 ? items[idx].alarm : null);
-  // The nearest alarms with footage before and after this one; those without are skipped.
-  const findFrom = (from: ReviewItem[], start: number, step: 1 | -1) => {
-    for (let i = start; i >= 0 && i < from.length; i += step) if (from[i].reviewable) return from[i].alarm;
-    return null;
-  };
-  const prev = idx > 0 ? findFrom(items, idx - 1, -1) : null;
-  const next = idx >= 0 ? findFrom(items, idx + 1, 1) : null;
-
-  const open = (a: AlarmSummary) => guard(() => navigate(`/verify/${a.source_alarm_id}`, { state: { alarm: a } }));
-  const lastOne = () => message.info("This is the last alarm in the queue.");
-
-  const goNext = async () => {
-    if (idx < 0) return fallbackNext();
-    if (next) return open(next);
-    setLoadingMore(true);
-    try {
-      // Load the queue's next pages until one has an alarm to review, or there are none.
-      let longer = list!;
-      let found: AlarmSummary | null = null;
-      for (let page = 0; page < 5 && !found && longer.cursor; page++) {
-        longer = await extendReviewList(longer);
-        found = findFrom(longer.items, idx + 1, 1);
-      }
-      setList(longer);
-      if (found) open(found);
-      else lastOne();
-    } catch {
-      message.error("Could not load more alarms from the queue");
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
-  return {
-    alarm,
-    inList: idx >= 0,
-    position: (list?.offset ?? 0) + idx + 1,
-    total: list?.total ?? 0,
-    prev,
-    hasNext: Boolean(next || list?.cursor),
-    goPrev: () => prev && open(prev),
-    goNext,
-    loadingMore,
-  };
-}
 
 export function Verification() {
   const v = useVerificationPage();
@@ -253,35 +175,7 @@ export function Verification() {
           label: "Details",
           children: (
             <div className="vf-tab-body">
-              {alarm && (
-                <>
-                  <div className="vf-kv-title">OPMS alarm</div>
-                  <dl className="vf-kv">
-                    <dt>Fault</dt>
-                    <dd>
-                      {alarm.fault_type ?? "—"}
-                      {alarm.fault_value !== null ? ` · ${alarm.fault_value}${alarm.fault_unit ? ` ${alarm.fault_unit}` : ""}` : ""}
-                      {alarm.grade ? ` · grade ${alarm.grade}` : ""}
-                    </dd>
-                    <dt>Train</dt>
-                    <dd>
-                      {line?.name ?? alarm.line_code} · {alarm.train_no}
-                      {alarm.track ? ` · ${TRACKS[alarm.track] ?? alarm.track}` : ""}
-                    </dd>
-                    <dt>Section</dt>
-                    <dd>{alarm.fault_section ?? "—"}</dd>
-                    <dt>Position</dt>
-                    <dd>
-                      {alarm.distance_from_last_station !== null
-                        ? `${Math.round(alarm.distance_from_last_station).toLocaleString()} m from the last station`
-                        : "—"}
-                      {alarm.speed !== null ? ` · ${alarm.speed} km/h` : ""}
-                    </dd>
-                    <dt>Occurred</dt>
-                    <dd>{dayjs(alarm.occurred_at).format("D MMM YYYY, HH:mm:ss")}</dd>
-                  </dl>
-                </>
-              )}
+              {alarm && <OpmsDetails alarm={alarm} />}
               <div className="vf-kv-title">Clip</div>
               <dl className="vf-kv">
                 <dt>Event ID</dt>

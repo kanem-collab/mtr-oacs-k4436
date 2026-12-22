@@ -1032,7 +1032,10 @@ export interface AlarmSummary {
   operating_day: string;
   track: string | null;
   fault_section: string | null;
+  station: string | null;
+  next_station: string | null;
   distance_from_last_station: number | null;
+  chainage: number | null;
   speed: number | null;
   fault_type: string | null;
   fault_value: number | null;
@@ -1120,3 +1123,16 @@ export const fetchAlarmFilters = () => jsonFetch<AlarmFilterOptions>(`${ALARMS}/
 
 export const fetchAlarm = (id: string) =>
   jsonFetch<AlarmDetail>(`${ALARMS}/${encodeURIComponent(id)}`);
+
+/** Adds a JPEG or MP4 the alarm lacks; the server tells from the file which it is. */
+export async function uploadAlarmMedia(
+  id: string,
+  camera: "left" | "right",
+  file: File,
+): Promise<AlarmDetail> {
+  const form = new FormData();
+  form.append("camera", camera);
+  form.append("file", file);
+  const res = await apiFetch(`${ALARMS}/${encodeURIComponent(id)}/media`, { method: "POST", body: form });
+  return res.json() as Promise<AlarmDetail>;
+}

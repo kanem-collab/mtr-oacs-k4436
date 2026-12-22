@@ -5,11 +5,14 @@ under the media root; on S3 it will be the object key. Swapping the backend is a
 change [PS §5.8].
 """
 
+import hashlib
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 import anyio
+import anyio.to_thread
 
 from oacs.core.errors import NotFoundError
 
@@ -29,6 +32,10 @@ class Storage(Protocol):
 
     def read_range(self, key: str, start: int, end: int) -> AsyncIterator[bytes]:
         """Bytes ``start`` to ``end`` inclusive, in chunks."""
+        ...
+
+    async def save(self, key: str, file: BinaryIO) -> bytes:
+        """Store all of ``file``, whole or not at all. Returns its SHA-256."""
         ...
 
 
@@ -72,6 +79,23 @@ class LocalStorage:
                     break
                 remaining -= len(chunk)
                 yield chunk
+
+    async def save(self, key: str, file: BinaryIO) -> bytes:
+        return await anyio.to_thread.run_sync(self._save, self._path(key), file)
+
+    def _save(self, path: Path, file: BinaryIO) -> bytes:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(path.name + ".part")
+        try:
+            file.seek(0)
+            with part.open("wb") as target:
+                shutil.copyfileobj(file, target)
+            with part.open("rb") as stored:
+                digest = hashlib.file_digest(stored, "sha256").digest()
+            part.replace(path)
+        finally:
+            part.unlink(missing_ok=True)
+        return digest
 
 
 def create_storage(media_root: Path) -> Storage:

@@ -90,6 +90,20 @@ class Settings(BaseSettings):
     # working directory: the default suits running from backend/ with the repo's data/ folder.
     media_root: Path = Path("../data")
 
+    # OPMS, through NANNAR's openAPI. Its URLs hold the password, so they are never logged.
+    # No default: this repository is public, so the address is only ever set in the environment.
+    opms_base_url: str = ""
+    # NANNAR offers only plain HTTP so far, which shows the password and the data to anyone on
+    # the way [PS §5.6.2; architecture, risk R1]. Staging and production refuse it unless this
+    # says the risk is accepted, for a connector on an isolated host.
+    opms_allow_http: bool = False
+    opms_username: str = ""
+    opms_password: SecretStr | None = None
+    # Lines the scheduled jobs collect every day, for example ["tml"]. None by default.
+    opms_collect_lines: list[str] = []
+    # Clips to collect per day at least [PS §4.5.9.1]. Fewer is reported, not an error.
+    opms_daily_clip_minimum: int = Field(default=800, ge=0)
+
     # Signs the links to media files, which open one file without a session. At least 32
     # characters, and the same on every copy of the API. Empty in development: a random key,
     # so links stop working at a restart.
@@ -165,6 +179,16 @@ class Settings(BaseSettings):
         length = len(self.media_signing_key.get_secret_value())
         if (length or self.is_deployed) and length < 32:
             raise ValueError("OACS_MEDIA_SIGNING_KEY needs at least 32 characters")
+        return self
+
+    @model_validator(mode="after")
+    def _opms_encrypted(self) -> Self:
+        plain = self.opms_base_url.lower().startswith("http://")
+        if self.is_deployed and self.opms_username and plain and not self.opms_allow_http:
+            raise ValueError(
+                "OPMS would be called over plain HTTP. Set an https:// OACS_OPMS_BASE_URL, or "
+                "OACS_OPMS_ALLOW_HTTP=true to accept the risk"
+            )
         return self
 
     @property

@@ -119,7 +119,7 @@ Jobs run on [Celery](https://docs.celeryq.dev/) with Redis as the broker. The AP
 jobs; **workers** run them, and **beat** (one copy only) queues the recurring ones.
 
 ```python
-# tasks/opms.py
+# tasks/reports.py
 import asyncio
 
 from oacs.jobs.app import celery_app
@@ -127,18 +127,18 @@ from oacs.jobs.db import job_session
 
 
 @celery_app.task(
-    name="opms.collect_day", autoretry_for=(OSError,), retry_backoff=True, max_retries=3
+    name="reports.build_day", autoretry_for=(OSError,), retry_backoff=True, max_retries=3
 )
-def collect_day(line: str, operating_day: str) -> None:
-    asyncio.run(_collect_day(line, operating_day))
+def build_day(line: str, operating_day: str) -> None:
+    asyncio.run(_build_day(line, operating_day))
 
 
-async def _collect_day(line: str, operating_day: str) -> None:
+async def _build_day(line: str, operating_day: str) -> None:
     async with job_session() as session:
         ...
 ```
 
-- **Queue a job** from async code with `await enqueue(collect_day, line="tml2", operating_day="2026-12-16")`
+- **Queue a job** from async code with `await enqueue(build_day, line="tml", operating_day="2026-12-16")`
   (`from oacs.jobs.app import enqueue`). It returns the job ID and does not block the event loop.
 - **Recurring jobs** go in `beat_schedule` in `src/oacs/jobs/app.py` (Hong Kong time).
 - **Tasks are synchronous.** Run async code with `asyncio.run(...)` and use `job_session()`,
@@ -273,11 +273,13 @@ stored). The migration creates them empty.
 | `GET /api/v1/alarms` | The queue, newest first. Filters: `line`, `train`, `from`/`to` (operating days, inclusive), `track`, `fault_type`, `fault_section`, `grade`, `context_label`, `status`, `media_complete`; repeat one to match any of several values. `limit` (default 50, at most 200) and `cursor` (the previous page's `next_cursor`). |
 | `GET /api/v1/alarms/filters` | The values each filter can take, for dropdowns. |
 | `GET /api/v1/alarms/{alarm_id}` | One alarm with all its fields and files. |
+| `POST /api/v1/alarms/{alarm_id}/media` | Adds a JPEG or MP4 (`file`, `camera`) that the alarm lacks; 409 if it has one. Needs `data.import`. |
 | `GET /api/v1/media/{media_id}/content` | Streams a file. Supports `Range` (206/416), so `<video>` can seek. |
 
-- **Writing alarms:** every source goes through `upsert_alarm()` in
+- **Writing alarms:** the demo data goes through `upsert_alarm()` in
   `services/alarms/ingest.py`. Importing the same (source, line, alarm ID) again updates the row,
-  replaces its files, and never changes `verification_status`. The OPMS connector will use it too.
+  replaces its files, and never changes `verification_status`. The OPMS connector uses
+  `upsert_records()`, which saves many at once and leaves the files alone.
 - **Demo data:** `oacs seed-alarms` writes `source = 'demo'` rows. From the catalog it keeps the
   real event IDs, dates, location types and files, and makes up the OPMS fields (the catalog has
   none) from a generator seeded with the event ID, so every machine gets the same data. Undated
@@ -292,7 +294,34 @@ stored). The migration creates them empty.
   the route checks the session as usual. A link keeps working until it expires, even if its user
   signs out.
 - **Not yet:** station and chainage (waiting on NANNAR's section format and MTR's mapping table),
-  labels and verdicts, the OPMS connector.
+  labels and verdicts.
+
+### Collecting from OPMS
+
+`services/opms/` reads NANNAR's openAPI. Set `OACS_OPMS_BASE_URL` (ask the team for the
+address), `OACS_OPMS_USERNAME` and `OACS_OPMS_PASSWORD`, and set the line up once. Every command can
+be run again: records are updated, and files we have are not fetched twice.
+
+```bash
+uv run oacs set-line --code tml --name "Tuen Ma Line" --opms-line tml2 --trains T27 --cutoff 01:00
+uv run oacs opms-ingest --line tml --from 2026-12-01 --to 2026-12-15 --no-media  # history, records only
+uv run oacs opms-media --line tml --from 2026-12-01 --to 2026-12-15 --limit 50   # then some files
+uv run oacs opms-collect --line tml --day 2026-12-15   # one operating day, compared with OPMS
+```
+
+- **Records are quick, files are slow:** about 1,000 records in 9 seconds, but over 2 minutes for
+  the four files of one alarm. So they are separate steps, and files come most serious alarm first.
+- **Every day:** name the lines in `OACS_OPMS_COLLECT_LINES`, for example `["tml"]`, and run a worker
+  and beat. Each hour the worker collects the finished operating days of the last week that are not
+  complete; twice an hour it fetches files for 20 minutes. The worker needs the same
+  `OACS_MEDIA_ROOT` as the API. Off by default.
+- **`collection_runs`** has a row per attempt: alarms at OPMS and here, what went wrong, and the
+  video clips against `OACS_OPMS_DAILY_CLIP_MINIMUM` (800).
+- **Files that are not what they should be** go to `opms/quarantine/` under the media root.
+- **Infrared:** OPMS does not say which camera is infrared. Once NANNAR does, record it with
+  `set-line --code tml --right-camera infrared`; it also corrects the files already here.
+- **Plain HTTP:** the API has no HTTPS yet. Staging and production refuse to start with it unless
+  `OACS_OPMS_ALLOW_HTTP=true` accepts the risk.
 
 ## Demo routes (from the old Node demo server)
 

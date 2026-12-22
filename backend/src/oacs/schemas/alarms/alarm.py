@@ -8,17 +8,14 @@ from pydantic import BaseModel
 from oacs.models.alarms import Alarm, MediaFile
 from oacs.schemas.alarms.media import MediaLinks, MediaOut
 
-# The image shown in lists: the left camera's, else the right's.
+# The image shown in lists: the left camera's, else the right's; visible light before infrared.
 THUMBNAIL_ORDER = ("left", "right")
 
 
 def thumbnail(media: list[MediaFile]) -> MediaFile | None:
-    images = {
-        m.camera: m
-        for m in media
-        if m.kind == "image" and m.variant == "original" and m.spectrum == "visible"
-    }
-    return next((images[c] for c in THUMBNAIL_ORDER if c in images), None)
+    images = {m.camera: m for m in media if m.kind == "image" and m.variant == "original"}
+    found = [images[c] for c in THUMBNAIL_ORDER if c in images]
+    return next((m for m in found if m.spectrum == "visible"), found[0] if found else None)
 
 
 class AlarmSummary(BaseModel):
@@ -31,8 +28,11 @@ class AlarmSummary(BaseModel):
     operating_day: date
     track: str | None
     fault_section: str | None
+    station: str | None
+    next_station: str | None
     # Numbers as JSON numbers. Units are not yet confirmed by NANNAR.
     distance_from_last_station: float | None
+    chainage: float | None
     speed: float | None
     fault_type: str | None
     fault_value: float | None
@@ -87,7 +87,10 @@ def _summary_fields(alarm: Alarm, links: MediaLinks) -> dict[str, object]:
         "operating_day": alarm.operating_day,
         "track": alarm.track,
         "fault_section": alarm.fault_section,
+        "station": alarm.station,
+        "next_station": alarm.next_station,
         "distance_from_last_station": _number(alarm.distance_from_last_station),
+        "chainage": _number(alarm.chainage),
         "speed": _number(alarm.speed),
         "fault_type": alarm.fault_type,
         "fault_value": _number(alarm.fault_value),

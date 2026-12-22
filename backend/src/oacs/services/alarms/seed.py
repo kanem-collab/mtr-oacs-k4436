@@ -19,7 +19,6 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,12 +32,9 @@ from oacs.services.alarms.ingest import (
     ensure_train,
     upsert_alarm,
 )
+from oacs.services.alarms.operating_day import HONG_KONG, operating_day
 
 SOURCE = "demo"
-HONG_KONG = ZoneInfo("Asia/Hong_Kong")
-# Assumed until MTR gives each line's cut-off [architecture Input 2]: an alarm before 01:00
-# belongs to the previous operating day.
-OPERATING_DAY_CUTOFF = time(1, 0)
 
 # (code, name, NANNAR line ID, NANNAR train number), from the NANNAR openAPI v1.5.
 LINES = (
@@ -110,12 +106,6 @@ async def delete_demo_alarms(session: AsyncSession) -> int:
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
-def operating_day(occurred_at: datetime) -> date:
-    local = occurred_at.astimezone(HONG_KONG)
-    day = local.date()
-    return day - timedelta(days=1) if local.time() < OPERATING_DAY_CUTOFF else day
-
-
 def made_up_record(
     event_id: str, day: date, seed: int, *, context_label: str | None = None
 ) -> AlarmRecord:
@@ -129,6 +119,8 @@ def made_up_record(
     )
     occurred_at = local.astimezone(UTC)
     fault_type = rng.choice(FAULT_TYPES)
+    station = stations[first]
+    next_station = stations[first + 1]
     return AlarmRecord(
         source_alarm_id=event_id,
         line_code=line_code,
@@ -136,8 +128,11 @@ def made_up_record(
         occurred_at=occurred_at,
         operating_day=operating_day(occurred_at),
         track=rng.choice(TRACKS),
-        fault_section=f"{stations[first]} - {stations[first + 1]}",
+        station=station,
+        next_station=next_station,
+        fault_section=f"{station} - {next_station}",
         distance_from_last_station=Decimal(rng.randrange(0, 3000)),
+        chainage=Decimal(rng.randrange(0, 50000)) / 100,  # Random chainage in meters
         speed=Decimal(rng.randrange(0, 1300)) / 10,
         # The catalog's location type is the closest thing it has to OPMS's faulty equipment.
         fault_item=context_label or rng.choice(FAULT_ITEMS),
