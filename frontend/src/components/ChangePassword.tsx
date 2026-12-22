@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, Modal, Typography } from "antd";
+import { Button, Card, Form, Input, Typography } from "antd";
 import { useState } from "react";
 import { ApiError, changePassword, type Me } from "../api";
 
@@ -11,7 +11,14 @@ interface Values {
   repeat: string;
 }
 
-function ChangePasswordForm({ onChanged }: { onChanged: (me: Me) => void }) {
+export function ChangePasswordForm({
+  autoFocus,
+  onChanged,
+}: {
+  autoFocus?: boolean;
+  onChanged: (me: Me) => void;
+}) {
+  const [form] = Form.useForm<Values>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -19,7 +26,9 @@ function ChangePasswordForm({ onChanged }: { onChanged: (me: Me) => void }) {
     setSaving(true);
     setError(null);
     try {
-      onChanged(await changePassword(current, next));
+      const me = await changePassword(current, next);
+      form.resetFields();
+      onChanged(me);
     } catch (err) {
       setError(
         err instanceof ApiError && err.code
@@ -32,13 +41,13 @@ function ChangePasswordForm({ onChanged }: { onChanged: (me: Me) => void }) {
   };
 
   return (
-    <Form<Values> layout="vertical" requiredMark={false} onFinish={submit}>
+    <Form<Values> form={form} layout="vertical" requiredMark={false} onFinish={submit}>
       <Form.Item
         name="current"
         label="Current password"
         rules={[{ required: true, message: "Enter your current password" }]}
       >
-        <Input.Password autoFocus autoComplete="current-password" />
+        <Input.Password autoFocus={autoFocus} autoComplete="current-password" />
       </Form.Item>
       <Form.Item
         name="next"
@@ -93,27 +102,11 @@ export function ChangePasswordPage({
         <Typography.Paragraph type="secondary">
           You signed in with a temporary password. Change it to continue.
         </Typography.Paragraph>
-        <ChangePasswordForm onChanged={onChanged} />
+        <ChangePasswordForm autoFocus onChanged={onChanged} />
         <Button type="link" block onClick={onSignOut} style={{ marginTop: 8 }}>
           Sign out
         </Button>
       </Card>
     </div>
-  );
-}
-
-export function ChangePasswordModal({
-  open,
-  onClose,
-  onChanged,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onChanged: (me: Me) => void;
-}) {
-  return (
-    <Modal title="Change password" open={open} onCancel={onClose} footer={null} width={420} destroyOnClose>
-      <ChangePasswordForm onChanged={onChanged} />
-    </Modal>
   );
 }

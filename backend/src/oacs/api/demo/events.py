@@ -7,8 +7,8 @@ GET /events/{id}/corrections, GET /label-studio/projects.
 from fastapi import APIRouter, Request, Response
 
 from oacs.api.demo._http import (
-    DEFAULT_REVIEWER,
     NOT_FOUND,
+    Actor,
     BodyError,
     Paths,
     Query,
@@ -47,9 +47,9 @@ async def event(event_id: str, store: Store) -> Response:
 
 
 @router.delete("/events/{event_id}", dependencies=[require_permission(Permission.ALARMS_DELETE)])
-async def delete_event(event_id: str, store: Store) -> Response:
+async def delete_event(event_id: str, store: Store, actor: Actor) -> Response:
     """Remove an event and its labels, segments, comments and AI results from the files."""
-    if not await store.delete_event(event_id, DEFAULT_REVIEWER):
+    if not await store.delete_event(event_id, actor):
         return error(404, NOT_FOUND)
     return js_json({"ok": True, "event_id": event_id})
 

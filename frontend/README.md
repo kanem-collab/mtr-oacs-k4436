@@ -15,8 +15,10 @@ frontend/            Vite + React + TypeScript + Ant Design (Pro) + Recharts
     AppShell.tsx     ProLayout side-nav shell + routing
     theme.ts         Mirrored @kodifly/design-tokens theme config
     api.ts           Typed API client (every call goes to the backend, /api/v1)
-    pages/           Dashboard, AlarmQueue, Verification, ModelPerformance, Admin
-    components/      ArcTimeline (editor), StatCard
+    access.ts        Typed API client for users, roles and connected systems
+    pages/           Dashboard, AlarmQueue, Verification, ModelPerformance, Account;
+                     under Admin: Admin (Data & training), Users, Roles, Systems
+    components/      ArcTimeline (editor), StatCard, ListPage (a page that is one list)
   nginx/             nginx config for the Docker image (serves the build, forwards /api/v1)
   Dockerfile         the built client served by nginx (built by the root docker-compose.yml)
 scripts/             (repo root) deploy-local.sh, reset-demo-v21-pipeline.sh, wait-batch-import.sh

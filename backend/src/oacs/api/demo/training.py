@@ -10,7 +10,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request, Response
 
 from oacs.api.demo._http import (
-    DEFAULT_REVIEWER,
+    Actor,
     BodyError,
     Store,
     error,
@@ -79,7 +79,7 @@ async def retrain_schedule(request: Request, store: Store, retrain: Retrain) -> 
 
 
 @router.post("/admin/retrain-now", dependencies=[require_permission(Permission.ML_TRAIN)])
-async def retrain_now(request: Request, retrain: Retrain) -> Response:
+async def retrain_now(request: Request, retrain: Retrain, actor: Actor) -> Response:
     """Start a training run now (``smoke: true`` for a quick check; ``classes`` to limit it)."""
     try:
         body = await _body(request)
@@ -91,6 +91,7 @@ async def retrain_now(request: Request, retrain: Retrain) -> Response:
             smoke=get(body, "smoke") is True,
             classes=[js.to_string(c) for c in classes] if isinstance(classes, list) else None,
             triggered_by="manual",
+            actor=actor,
         )
     except RuntimeError as exc:
         return js_json({"ok": False, "error": str(exc)}, 409)
@@ -119,21 +120,19 @@ async def holding_threshold(request: Request, held: Held) -> Response:
 
 
 @router.post("/admin/holding/scan", dependencies=[require_permission(Permission.ML_TRAIN)])
-async def holding_scan(request: Request, store: Store, held: Held) -> Response:
+async def holding_scan(request: Request, store: Store, held: Held, actor: Actor) -> Response:
     """Hold every unverified event whose spark-tier confidence is low."""
     try:
         await _body(request)
     except BodyError as exc:
         return error(exc.status_code, exc.message)
-    added = held.scan_atypical(store.all_views(), DEFAULT_REVIEWER)
-    await store.log(
-        {"actor": DEFAULT_REVIEWER, "action": "holding_scan", "detail": f"{added} atypical held"}
-    )
+    added = held.scan_atypical(store.all_views(), actor)
+    await store.log({"actor": actor, "action": "holding_scan", "detail": f"{added} atypical held"})
     return js_json({"added": added, **held.state()})
 
 
 @router.post("/admin/holding", dependencies=[require_permission(Permission.ML_TRAIN)])
-async def holding_add(request: Request, store: Store, held: Held) -> Response:
+async def holding_add(request: Request, store: Store, held: Held, actor: Actor) -> Response:
     """Hold these events (``event_ids``)."""
     try:
         body = await _body(request)
@@ -141,38 +140,34 @@ async def holding_add(request: Request, store: Store, held: Held) -> Response:
         return error(exc.status_code, exc.message)
     raw = get(body, "event_ids")
     ids = [js.to_string(i) for i in raw] if isinstance(raw, list) else []
-    added = held.add(store.all_views(), ids, DEFAULT_REVIEWER, "manual")
+    added = held.add(store.all_views(), ids, actor, "manual")
     if added:
-        await store.log(
-            {"actor": DEFAULT_REVIEWER, "action": "holding_add", "detail": f"{added} held"}
-        )
+        await store.log({"actor": actor, "action": "holding_add", "detail": f"{added} held"})
     return js_json({"added": added, **held.state()})
 
 
 @router.delete("/admin/holding/{event_id}", dependencies=[require_permission(Permission.ML_TRAIN)])
-async def holding_discard(event_id: str, store: Store, held: Held) -> Response:
+async def holding_discard(event_id: str, store: Store, held: Held, actor: Actor) -> Response:
     ok = held.remove(event_id)
     if ok:
-        await store.log(
-            {"actor": DEFAULT_REVIEWER, "action": "holding_discard", "event_id": event_id}
-        )
+        await store.log({"actor": actor, "action": "holding_discard", "event_id": event_id})
     return js_json({"ok": ok, **held.state()})
 
 
 @router.post("/admin/holding/release", dependencies=[require_permission(Permission.ML_TRAIN)])
-async def holding_release(request: Request, store: Store, held: Held) -> Response:
+async def holding_release(request: Request, store: Store, held: Held, actor: Actor) -> Response:
     """Release a ready group (``group``) into the next retrain batch."""
     try:
         body = await _body(request)
     except BodyError as exc:
         return error(exc.status_code, exc.message)
     group = js.to_string(js.coalesce(get(body, "group"), ""))
-    released = held.release(store.all_views(), group, DEFAULT_REVIEWER)
+    released = held.release(store.all_views(), group, actor)
     if released is None:
         return error(409, "Group does not have enough similar samples yet")
     await store.log(
         {
-            "actor": DEFAULT_REVIEWER,
+            "actor": actor,
             "action": "holding_release",
             "detail": f"{group}: {released} to next retrain batch",
         }

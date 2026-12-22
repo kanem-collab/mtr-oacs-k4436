@@ -58,6 +58,25 @@ async def test_a_key_opens_only_what_the_system_may_do(
     assert key.startswith(listed.json()["keys"][0]["prefix"])
 
 
+async def test_managing_systems_needs_the_permission_list(
+    db_client: AsyncClient, database_url: str
+) -> None:
+    """Someone who manages systems and nothing else can still see what to choose from."""
+    await sign_in_as(db_client, database_url, ["admin"])
+    code = f"r_{uuid.uuid4().hex[:8]}"
+    role = {"code": code, "name": code, "permissions": ["systems.manage"]}
+    assert (await db_client.post("/api/v1/roles", json=role)).status_code == 201
+    holder = await sign_in_as(db_client, database_url, [code])
+    assert (await db_client.get("/api/v1/permissions")).status_code == 200
+    assert (await db_client.get("/api/v1/roles")).status_code == 403
+
+    # Other tests compare the roles with the migrations'.
+    await sign_in_as(db_client, database_url, ["admin"])
+    emptied = await db_client.put(f"/api/v1/users/{holder}/roles", json={"roles": []})
+    assert emptied.status_code == 200
+    assert (await db_client.delete(f"/api/v1/roles/{code}")).status_code == 204
+
+
 async def test_replacing_a_key(db_client: AsyncClient, database_url: str) -> None:
     await sign_in_as(db_client, database_url, ["admin"])
     path, old = await register(db_client, "alarms.view")

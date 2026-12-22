@@ -544,8 +544,8 @@ export function AdminPage() {
   return (
     <PageContainer
       header={{
-        title: "Admin",
-        breadcrumb: { items: [{ title: "OACS" }, { title: "Admin" }] },
+        title: "Data & training",
+        breadcrumb: { items: [{ title: "Admin" }, { title: "Data & training" }] },
       }}
       content="Import and rescan, exports, retraining, and the activity log."
     >

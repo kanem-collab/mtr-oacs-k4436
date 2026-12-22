@@ -22,7 +22,6 @@ from oacs.services.demo.workers import DemoWorkers, WorkerError
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_REVIEWER = "demo-user"
 SPARK_CONF_MIN = 0.45  # OACS_SPARK_CONF_MIN
 EQUIPMENT_CONF_MIN = 0.5  # OACS_EQUIPMENT_CONF_MIN
 
@@ -191,6 +190,7 @@ class BulkJob:
         self,
         store: DemoStore,
         targets: list[dict[str, Any]],
+        actor: str,
         analyze: Callable[[dict[str, Any]], Awaitable[Any]],
     ) -> None:
         self.state.update(
@@ -202,12 +202,13 @@ class BulkJob:
             finishedAt=None,
             error=None,
         )
-        self.task = asyncio.create_task(self._run(store, targets, analyze))
+        self.task = asyncio.create_task(self._run(store, targets, actor, analyze))
 
     async def _run(
         self,
         store: DemoStore,
         targets: list[dict[str, Any]],
+        actor: str,
         analyze: Callable[[dict[str, Any]], Awaitable[Any]],
     ) -> None:
         last_error: str | None = None
@@ -225,7 +226,7 @@ class BulkJob:
         self.state["error"] = last_error
         await store.log(
             {
-                "actor": DEFAULT_REVIEWER,
+                "actor": actor,
                 "action": self.log_action,
                 "detail": f"analyzed {self.state['processed']}/{self.state['total']} events",
             }
@@ -491,6 +492,7 @@ class DemoAi:
         run_vlm: bool,
         reanalyze: bool,
         limit: float | None,
+        actor: str,
     ) -> dict[str, Any]:
         """Score catalog events into a staging batch; live AI files stay as they are."""
         if self.batch_job["running"]:
@@ -540,11 +542,15 @@ class DemoAi:
             options=opts,
         )
         self.staging.write_manifest(batch)
-        self._batch_task = asyncio.create_task(self._run_batch(batch, targets, opts))
+        self._batch_task = asyncio.create_task(self._run_batch(batch, targets, opts, actor))
         return {"batch_id": batch_id, "total": len(targets)}
 
     async def _run_batch(
-        self, batch: dict[str, Any], targets: list[dict[str, Any]], opts: dict[str, Any]
+        self,
+        batch: dict[str, Any],
+        targets: list[dict[str, Any]],
+        opts: dict[str, Any],
+        actor: str,
     ) -> None:
         batch_id = batch["batch_id"]
         last_error: str | None = None
@@ -611,13 +617,13 @@ class DemoAi:
         self.staging.write_manifest(batch)
         await self.store.log(
             {
-                "actor": "admin",
+                "actor": actor,
                 "action": "batch_ai_detection",
                 "detail": f"{batch['processed']}/{batch['total']} events in {batch_id}",
             }
         )
 
-    async def import_staging(self, batch_id: str, mode: str) -> dict[str, Any]:
+    async def import_staging(self, batch_id: str, mode: str, actor: str) -> dict[str, Any]:
         batch = self.staging.read(batch_id)
         if batch is None:
             raise ValueError("staging batch not found")
@@ -629,7 +635,7 @@ class DemoAi:
         self.staging.write_manifest(batch)
         await self.store.log(
             {
-                "actor": "admin",
+                "actor": actor,
                 "action": "import_alarm_queue_staging",
                 "detail": f"{result['imported_count']} event(s) from {batch_id} ({mode})",
             }

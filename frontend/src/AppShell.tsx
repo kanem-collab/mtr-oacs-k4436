@@ -5,36 +5,60 @@ import {
   SunOutlined,
   AppstoreOutlined,
   LineChartOutlined,
-  LockOutlined,
   LogoutOutlined,
   SettingOutlined,
   AlertOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
-import { App, Button, Dropdown, Input, Modal, Result, Space, Spin, Tooltip, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { App, Button, Dropdown, Result, Space, Spin, Tooltip, Typography } from "antd";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { useReviewer, useThemeMode } from "./main";
-import { MeContext } from "./me";
-import { SSO_STARTED_KEY, fetchMe, logout, type Me } from "./api";
+import { useThemeMode } from "./main";
+import { MeContext, RefreshMeContext } from "./me";
+import { fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
-import { ChangePasswordModal, ChangePasswordPage } from "./components/ChangePassword";
+import { ChangePasswordPage } from "./components/ChangePassword";
+import { AccountPage } from "./pages/Account";
 import { AdminPage } from "./pages/Admin";
 import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
 import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
+import { RolesPage } from "./pages/Roles";
+import { SystemsPage } from "./pages/Systems";
+import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
 
-/** The side menu; each page needs a permission. */
-const MENU = [
-  { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view" },
-  { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view" },
-  { path: "/performance", name: "Model Performance", icon: <LineChartOutlined />, needs: "dashboard.view" },
-  { path: "/admin", name: "Admin", icon: <SettingOutlined />, needs: "ml.view" },
+interface MenuPage {
+  path: string;
+  name: string;
+  icon?: ReactNode;
+  /** The permission the page needs. */
+  needs: string;
+  element: ReactNode;
+}
+
+const PAGES: MenuPage[] = [
+  { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view", element: <Dashboard /> },
+  { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view", element: <AlarmQueue /> },
+  {
+    path: "/performance",
+    name: "Model Performance",
+    icon: <LineChartOutlined />,
+    needs: "dashboard.view",
+    element: <ModelPerformancePage />,
+  },
+];
+
+/** Under Admin in the side menu. */
+const ADMIN_PAGES: MenuPage[] = [
+  { path: "/admin/data", name: "Data & training", needs: "ml.view", element: <AdminPage /> },
+  { path: "/admin/users", name: "Users", needs: "users.manage", element: <UsersPage /> },
+  { path: "/admin/roles", name: "Roles", needs: "roles.manage", element: <RolesPage /> },
+  { path: "/admin/systems", name: "Connected systems", needs: "systems.manage", element: <SystemsPage /> },
 ];
 
 function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
@@ -60,58 +84,6 @@ function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: 
   );
 }
 
-function ProfileModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { reviewer, setReviewer } = useReviewer();
-  const [draft, setDraft] = useState(reviewer.slice(0, 20));
-
-  useEffect(() => {
-    if (open) setDraft(reviewer.slice(0, 20));
-  }, [open, reviewer]);
-
-  const name = draft.trim();
-
-  const commit = () => {
-    if (!name) return;
-    setReviewer(name);
-    onClose();
-  };
-
-  return (
-    <Modal
-      title="Profile settings"
-      open={open}
-      onOk={commit}
-      onCancel={onClose}
-      okText="Save changes"
-      okButtonProps={{ disabled: !name }}
-      width={448}
-      centered
-      destroyOnClose
-      styles={{
-        content: { borderRadius: 16, padding: "22px 24px" },
-        header: { paddingBottom: 14, marginBottom: 0, borderBottom: "1px solid rgba(128,128,128,0.18)" },
-        body: { padding: "18px 0 26px" },
-        footer: { marginTop: 0 },
-      }}
-    >
-      <Typography.Text style={{ display: "block", marginBottom: 14, fontSize: 14, whiteSpace: "nowrap", opacity: 0.65 }}>
-        Your reviewer name is saved with every label you submit.
-      </Typography.Text>
-      <Input
-        autoFocus
-        size="large"
-        prefix={<UserOutlined style={{ color: kodiflyTokens.brandPrimary, marginRight: 4 }} />}
-        placeholder="e.g. gabriel"
-        value={draft}
-        maxLength={20}
-        showCount
-        onChange={(e) => setDraft(e.target.value)}
-        onPressEnter={commit}
-      />
-    </Modal>
-  );
-}
-
 const menuRowStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
@@ -127,16 +99,14 @@ function UserMenu({
   name,
   sessionRemaining,
   dark,
-  onProfile,
-  onChangePassword,
+  onAccount,
   onToggleTheme,
   onSignOut,
 }: {
   name: string;
   sessionRemaining: number | null;
   dark: boolean;
-  onProfile: () => void;
-  onChangePassword: () => void;
+  onAccount: () => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
 }) {
@@ -177,8 +147,7 @@ function UserMenu({
         <div>minicpm-v-4.6-arc-v1</div>
       </div>
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
-      {row(<UserOutlined />, "Profile settings", onProfile)}
-      {row(<LockOutlined />, "Change password", onChangePassword)}
+      {row(<UserOutlined />, "My account", onAccount)}
       {row(dark ? <SunOutlined /> : <MoonOutlined />, dark ? "Light mode" : "Dark mode", onToggleTheme)}
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "6px 4px" }} />
       {row(<LogoutOutlined />, "Sign out", onSignOut)}
@@ -190,28 +159,20 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const { dark, toggle } = useThemeMode();
-  const { reviewer, setReviewer } = useReviewer();
   const { message } = App.useApp();
   // undefined while the existing session is checked on load; null when signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<string[]>(["/admin"]);
 
   useEffect(() => {
     fetchMe()
-      .then((current) => {
-        // Back from single sign-on: as after the password form, verdicts are now this
-        // person's, not those of whoever used this browser last.
-        if (current && sessionStorage.getItem(SSO_STARTED_KEY)) {
-          sessionStorage.removeItem(SSO_STARTED_KEY);
-          setReviewer(current.user.username);
-        }
-        setMe(current);
-      })
+      .then(setMe)
       .catch(() => setMe(null));
   }, []);
+
+  const refreshMe = useCallback(() => void fetchMe().then(setMe, () => undefined), []);
 
   const sessionEnded = useCallback(() => {
     setMe((current) => {
@@ -240,14 +201,7 @@ export function AppShell() {
   }
 
   if (me === null) {
-    return (
-      <LoginPage
-        onSuccess={(signedIn) => {
-          setReviewer(signedIn.user.username);
-          setMe(signedIn);
-        }}
-      />
-    );
+    return <LoginPage onSuccess={setMe} />;
   }
 
   const signOut = async () => {
@@ -260,9 +214,13 @@ export function AppShell() {
     setMe(null);
   };
 
+  const openAccount = () => {
+    setMenuOpen(false);
+    navigate("/account");
+  };
+
   const passwordChanged = (updated: Me) => {
     setMe(updated);
-    setPasswordOpen(false);
     message.success("Password changed");
   };
 
@@ -270,11 +228,21 @@ export function AppShell() {
     return <ChangePasswordPage onChanged={passwordChanged} onSignOut={() => void signOut()} />;
   }
 
-  const menu = MENU.filter((item) => me.permissions.includes(item.needs));
+  const allowed = (page: MenuPage) => me.permissions.includes(page.needs);
+  const adminPages = ADMIN_PAGES.filter(allowed);
+  const pages = [...PAGES.filter(allowed), ...adminPages];
+  const entry = ({ path, name, icon }: MenuPage) => ({ path, name, icon });
+  const menu = [
+    ...PAGES.filter(allowed).map(entry),
+    ...(adminPages.length
+      ? [{ path: "/admin", name: "Admin", icon: <SettingOutlined />, routes: adminPages.map(entry) }]
+      : []),
+  ];
+  const name = me.user.display_name;
   const roleNames = me.roles.map((role) => role.name).join(", ");
   const lineNames = me.lines.map((code) => code.toUpperCase()).join(", ");
 
-  if (menu.length === 0) {
+  if (pages.length === 0) {
     return (
       <Result
         status="403"
@@ -287,6 +255,7 @@ export function AppShell() {
 
   return (
     <MeContext.Provider value={me}>
+    <RefreshMeContext.Provider value={refreshMe}>
     <ProConfigProvider dark={dark}>
       <ProLayout
         title="OACS"
@@ -363,6 +332,8 @@ export function AppShell() {
         collapsedButtonRender={false}
         location={{ pathname: location.pathname }}
         route={{ path: "/", routes: menu }}
+        // ProLayout's own openKeys fold every group on navigation. Collapsed, groups are pop-ups.
+        menuProps={collapsed ? undefined : { openKeys: openGroups, onOpenChange: setOpenGroups }}
         token={{
           header: { heightLayoutHeader: kodiflyTokens.headerHeight },
           sider: {
@@ -390,14 +361,10 @@ export function AppShell() {
                 onOpenChange={setMenuOpen}
                 dropdownRender={() => (
                   <UserMenu
-                    name={reviewer || "Reviewer"}
+                    name={name}
                     sessionRemaining={remaining}
                     dark={dark}
-                    onProfile={() => setProfileOpen(true)}
-                    onChangePassword={() => {
-                      setMenuOpen(false);
-                      setPasswordOpen(true);
-                    }}
+                    onAccount={openAccount}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -420,7 +387,7 @@ export function AppShell() {
                     cursor: "pointer",
                   }}
                 >
-                  {(reviewer || "R").slice(0, 1).toUpperCase()}
+                  {name.slice(0, 1).toUpperCase()}
                 </span>
               </Dropdown>
             </div>
@@ -434,14 +401,10 @@ export function AppShell() {
                 onOpenChange={setMenuOpen}
                 dropdownRender={() => (
                   <UserMenu
-                    name={reviewer || "Reviewer"}
+                    name={name}
                     sessionRemaining={remaining}
                     dark={dark}
-                    onProfile={() => setProfileOpen(true)}
-                    onChangePassword={() => {
-                      setMenuOpen(false);
-                      setPasswordOpen(true);
-                    }}
+                    onAccount={openAccount}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -466,11 +429,11 @@ export function AppShell() {
                       flex: "none",
                     }}
                   >
-                    {(reviewer || "R").slice(0, 1).toUpperCase()}
+                    {name.slice(0, 1).toUpperCase()}
                   </span>
                   <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column" }}>
                     <Typography.Text ellipsis style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
-                      {reviewer || "Reviewer"}
+                      {name}
                     </Typography.Text>
                     <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
                       {[roleNames, lineNames].filter(Boolean).join(" · ")}
@@ -492,25 +455,21 @@ export function AppShell() {
         )}
       >
         <Routes>
-          <Route path="/" element={<Navigate to={menu[0].path} replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/alarm-queue" element={<AlarmQueue />} />
+          <Route path="/" element={<Navigate to={pages[0].path} replace />} />
+          {pages.map((page) => (
+            <Route key={page.path} path={page.path} element={page.element} />
+          ))}
           {/* Old address, kept so existing links and bookmarks still work. */}
           <Route path="/queue" element={<Navigate to="/alarm-queue" replace />} />
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
-          <Route path="/performance" element={<ModelPerformancePage />} />
-          {me.permissions.includes("ml.view") && <Route path="/admin" element={<AdminPage />} />}
-          <Route path="*" element={<Navigate to={menu[0].path} replace />} />
+          {/* The old address of Data & training. */}
+          {adminPages.length > 0 && <Route path="/admin" element={<Navigate to={adminPages[0].path} replace />} />}
+          <Route path="/account" element={<AccountPage onChanged={passwordChanged} />} />
+          <Route path="*" element={<Navigate to={pages[0].path} replace />} />
         </Routes>
       </ProLayout>
-      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
-      <ChangePasswordModal
-        open={passwordOpen}
-        onClose={() => setPasswordOpen(false)}
-        onChanged={passwordChanged}
-      />
       <SessionWarning
         remaining={remaining}
         atMaximum={atMaximum}
@@ -518,6 +477,7 @@ export function AppShell() {
         onSignOut={() => void signOut()}
       />
     </ProConfigProvider>
+    </RefreshMeContext.Provider>
     </MeContext.Provider>
   );
 }

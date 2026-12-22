@@ -554,7 +554,7 @@ export const BACKEND_ORIGIN = (import.meta.env.VITE_OACS_API_URL ?? "http://loca
   "",
 );
 /** Routes served by the OACS backend, which owns the session (every API call now). */
-const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
+export const BACKEND = `${BACKEND_ORIGIN}/api/v1/`;
 const AUTH = `${BACKEND}auth`;
 /** The demo routes, moved from the demo server to the backend (same paths under /api/v1). */
 const DEMO = `${BACKEND_ORIGIN}/api/v1`;
@@ -601,11 +601,15 @@ async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
-async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+export async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await sendOnly(url, init)).json() as Promise<T>;
+}
+
+/** For calls whose answer has no body. */
+export async function sendOnly(url: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await apiFetch(url, { ...init, headers });
-  return res.json() as Promise<T>;
+  return apiFetch(url, { ...init, headers });
 }
 
 // ---- Auth (OACS backend session API) ------------------------------------------------------
@@ -648,9 +652,6 @@ export const fetchSso = () =>
 
 /** Opened by the browser itself, which the backend sends on to the provider. */
 export const SSO_LOGIN_URL = `${AUTH}/sso/login`;
-
-/** Set while the browser is away at the provider, so its return counts as a new sign-in. */
-export const SSO_STARTED_KEY = "oacs.sso-started";
 
 export const changePassword = (current_password: string, new_password: string) =>
   jsonFetch<Me>(`${AUTH}/password`, {
@@ -795,7 +796,6 @@ export interface VerdictDetectionPayload {
 export const submitVerdict = (
   id: string,
   verdict: "correct" | "incorrect",
-  reviewer: string,
   detection: VerdictDetectionPayload,
   opts?: { labelStudioProjectId?: number | null; totalAiDetections?: number },
 ) =>
@@ -803,7 +803,6 @@ export const submitVerdict = (
     method: "POST",
     body: JSON.stringify({
       verdict,
-      reviewer,
       detection,
       total_ai_detections: opts?.totalAiDetections,
       ...(opts?.labelStudioProjectId != null
@@ -830,22 +829,22 @@ export function incorrectVerdictSuccessMessage(updated: EventView): string {
   return verdictSuccessMessage(updated);
 }
 
-export const saveLabel = (id: string, human_label: string | null, reviewer: string) =>
+export const saveLabel = (id: string, human_label: string | null) =>
   jsonFetch<EventView>(`${DEMO}/events/${id}/label`, {
     method: "PUT",
-    body: JSON.stringify({ human_label, reviewer }),
+    body: JSON.stringify({ human_label }),
   });
 
-export const saveSegments = (id: string, segments: ArcSegment[], reviewer: string) =>
+export const saveSegments = (id: string, segments: ArcSegment[]) =>
   jsonFetch<EventView>(`${DEMO}/events/${id}/segments`, {
     method: "PUT",
-    body: JSON.stringify({ segments, reviewer }),
+    body: JSON.stringify({ segments }),
   });
 
-export const addComment = (id: string, text: string, author: string) =>
+export const addComment = (id: string, text: string) =>
   jsonFetch<EventView>(`${DEMO}/events/${id}/comments`, {
     method: "POST",
-    body: JSON.stringify({ text, author }),
+    body: JSON.stringify({ text }),
   });
 
 export const deleteEvent = (id: string) =>

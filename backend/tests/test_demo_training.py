@@ -161,7 +161,7 @@ async def test_retrain_now(demo: AsyncClient, root: Path) -> None:
     job = await wait_for_job(demo)
     assert job["error"] == "Retrain exited with code 2"
     log = read_jsonl(root / "data/curated/labels/activity_log.jsonl")[-1]
-    assert (log["actor"], log["action"]) == ("admin", "retrain_spark")
+    assert (log["actor"], log["action"]) == ("alex", "retrain_spark")
     assert log["detail"] == "Retrain exited with code 2 · classes: fail, 3"
 
 
