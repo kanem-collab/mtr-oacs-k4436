@@ -7,7 +7,7 @@ import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from oacs.core.db import session_scope
@@ -139,20 +139,16 @@ async def _finish(
     run_id: uuid.UUID,
     status: str,
     problems: list[str],
-    **counts: int | None,
+    *,
+    opms_count: int | None = None,
+    saved_count: int | None = None,
 ) -> CollectionRun:
     async with session_scope(sessions) as db:
-        run = await db.scalar(
-            update(CollectionRun)
-            .where(CollectionRun.id == run_id)
-            .values(
-                status=status,
-                finished_at=datetime.now(UTC),
-                problems=problems[:MAX_PROBLEMS],
-                **counts,
-            )
-            .returning(CollectionRun)
-        )
-        assert run is not None
+        run = await db.get_one(CollectionRun, run_id)
+        run.status = status
+        run.finished_at = datetime.now(UTC)
+        run.problems = problems[:MAX_PROBLEMS]
+        run.opms_count = opms_count
+        run.saved_count = saved_count
         run.clip_count = await _clips(db, run.line_code, run.operating_day)
         return run
