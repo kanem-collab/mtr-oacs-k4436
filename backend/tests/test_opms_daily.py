@@ -1,6 +1,6 @@
 """The scheduled OPMS jobs."""
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -22,7 +22,12 @@ NOW = datetime(2026, 12, 15, 17, 30, tzinfo=UTC)
 
 
 def settings(media_root: Path = Path("unused")) -> Settings:
-    return Settings(opms_collect_lines=["opmstest"], media_root=media_root, _env_file=None)
+    return Settings(
+        opms_collect_lines=["opmstest"],
+        media_root=media_root,
+        opms_min_free_bytes=0,
+        _env_file=None,
+    )
 
 
 async def runs(sessions: Sessions) -> list[tuple[date, str]]:
@@ -64,6 +69,41 @@ async def test_waits_for_the_lines_own_cutoff_and_tries_failures_again(
     assert done[0] == (date(2026, 12, 8), "failed")
     assert done[-1] == (date(2026, 12, 14), "complete")
     assert await collect_due(opms_sessions, opms_client, settings(), now=NOW) == 1
+
+
+@pytest.mark.db
+async def test_asks_again_the_next_day_about_a_day_without_alarms(
+    opms_sessions: Sessions, opms: FakeOpms, opms_client: OpmsClient
+) -> None:
+    await collect_due(opms_sessions, opms_client, settings(), now=NOW)
+    async with opms_sessions() as db:
+        await db.execute(update(CollectionRun).values(started_at=NOW))
+        await db.execute(
+            update(CollectionRun)
+            .where(CollectionRun.operating_day == date(2026, 12, 14))
+            .values(opms_count=0)
+        )
+        await db.execute(
+            update(CollectionRun)
+            .where(CollectionRun.operating_day != date(2026, 12, 14))
+            .values(opms_count=5)
+        )
+        await db.commit()
+    soon, next_day = NOW + timedelta(hours=1), NOW + timedelta(hours=23)
+    assert await collect_due(opms_sessions, opms_client, settings(), now=soon) == 0
+    # The 14th again; the 16th has not ended yet.
+    assert await collect_due(opms_sessions, opms_client, settings(), now=next_day) == 1
+    assert (await runs(opms_sessions))[-1][0] == date(2026, 12, 14)
+
+
+@pytest.mark.db
+async def test_downloads_no_files_when_the_disk_is_nearly_full(
+    opms_sessions: Sessions, opms: FakeOpms, opms_client: OpmsClient, tmp_path: Path
+) -> None:
+    await collect_due(opms_sessions, opms_client, settings(), now=NOW)
+    full = settings(tmp_path).model_copy(update={"opms_min_free_bytes": 10**18})
+    await fetch_due_media(opms_sessions, opms_client, full, seconds=60, now=NOW)
+    assert not (tmp_path / "opms").exists()
 
 
 def test_jobs_are_scheduled_but_off(monkeypatch: pytest.MonkeyPatch, opms: FakeOpms) -> None:

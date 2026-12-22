@@ -336,9 +336,11 @@ async def fetch_media(
     only: Collection[str] | None = None,
     limit: int | None = None,
     seconds: float | None = None,
+    min_free_bytes: int = 0,
 ) -> MediaResult:
     """Download the files of alarms of these operating days that have none from OPMS:
-    worst grade first, then the largest value. Starts no new download after ``seconds``."""
+    worst grade first, then the largest value. Starts no new download after ``seconds``,
+    or while the disk has less than ``min_free_bytes`` free."""
     stop_at = None if seconds is None else time_module.monotonic() + seconds
     query = (
         select(Alarm)
@@ -364,6 +366,10 @@ async def fetch_media(
     for alarm in alarms:
         if stop_at is not None and time_module.monotonic() >= stop_at:
             break
+        if _free_bytes(media_root) < min_free_bytes:
+            result.failed.append("stopped: the media disk is nearly full")
+            logger.error("OPMS media download stopped: the media disk is nearly full")
+            break
         result.tried += 1
         try:
             with tempfile.TemporaryDirectory(prefix="oacs-opms-") as folder:
@@ -388,6 +394,13 @@ async def fetch_media(
                 await add_media(db, alarm.id, media)
         logger.info("OPMS alarm %s: %d files", alarm.source_alarm_id, len(media))
     return result
+
+
+def _free_bytes(folder: Path) -> int:
+    folder = folder.absolute()
+    while not folder.exists():  # the media root is made with the first file
+        folder = folder.parent
+    return shutil.disk_usage(folder).free
 
 
 def _text(value: Any) -> str | None:
