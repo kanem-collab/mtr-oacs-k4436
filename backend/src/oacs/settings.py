@@ -1,12 +1,24 @@
-"""Application settings, read from environment variables prefixed with ``OACS_``."""
+"""Application settings, read from environment variables prefixed with ``OACS_``.
+
+Any setting can also be a file in /run/secrets named after its variable in lower case
+(``oacs_database_password``), where Docker and Kubernetes mount secrets. Keep passwords and keys
+there on servers: other tools can read a process's environment. A variable wins over a file.
+"""
 
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field, PostgresDsn, SecretStr
+from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+SECRETS_DIR = Path("/run/secrets")
+
+# In the examples and older setups, so not secret.
+KNOWN_PASSWORDS = frozenset({"oacs", "change-me", "postgres", "password"})
 
 
 class Environment(StrEnum):
@@ -22,6 +34,9 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        secrets_dir=SECRETS_DIR if SECRETS_DIR.is_dir() else None,
+        # Errors are logged: leave out the values, which may be secrets.
+        hide_input_in_errors=True,
     )
 
     environment: Environment = Environment.LOCAL
@@ -31,6 +46,8 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr(
         str(PostgresDsn("postgresql+asyncpg://oacs:oacs@localhost:5432/oacs"))
     )
+    # Put into database_url, so that the password can be a secret on its own.
+    database_password: SecretStr | None = None
     database_pool_size: int = 5
     database_max_overflow: int = 10
 
@@ -97,6 +114,24 @@ class Settings(BaseSettings):
     # (auth_events) is kept for 180 days [PS §5.3.3], fixed in the database.
     session_retention_days: int = Field(default=30, ge=1)
 
+    @model_validator(mode="after")
+    def _database_secret(self) -> Self:
+        url = make_url(self.database_url.get_secret_value())
+        if self.database_password is not None:
+            url = url.set(password=self.database_password.get_secret_value().strip())
+            self.database_url = SecretStr(url.render_as_string(hide_password=False))
+        if self.is_deployed and (not url.password or url.password in KNOWN_PASSWORDS):
+            raise ValueError(
+                f"{self.environment} needs its own database password: "
+                "set OACS_DATABASE_PASSWORD or /run/secrets/oacs_database_password"
+            )
+        return self
+
+    @property
+    def is_deployed(self) -> bool:
+        """Staging or production: development defaults are refused."""
+        return self.environment in (Environment.STAGING, Environment.PRODUCTION)
+
     @property
     def libpq_dsn(self) -> str:
         """The database URL without the SQLAlchemy driver suffix, for plain asyncpg."""
@@ -132,7 +167,7 @@ class Settings(BaseSettings):
     def cookie_secure(self) -> bool:
         if self.session_cookie_secure is not None:
             return self.session_cookie_secure
-        return self.environment not in (Environment.LOCAL, Environment.TEST)
+        return self.is_deployed
 
 
 @lru_cache

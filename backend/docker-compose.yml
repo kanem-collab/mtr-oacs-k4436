@@ -4,6 +4,10 @@
 #   docker compose run --rm migrate    # apply database migrations
 #   docker compose down                # stop (add -v to delete the database)
 #
+# The database password is OACS_DB_PASSWORD in backend/.env (or the environment). There is no
+# default. The containers get it as a file in /run/secrets, not as a variable. PostgreSQL only
+# reads it when it creates its volume; for changing it later see the README.
+#
 # Ports are published on 127.0.0.1 only. OACS_API_PORT, OACS_DB_PORT and OACS_REDIS_PORT
 # change the host ports (defaults 8000, 5432, 6379).
 #
@@ -13,7 +17,7 @@
 x-app-env: &app-env
   OACS_ENVIRONMENT: local
   OACS_LOG_JSON: "false"
-  OACS_DATABASE_URL: postgresql+asyncpg://oacs:oacs@db:5432/oacs
+  OACS_DATABASE_URL: postgresql+asyncpg://oacs@db:5432/oacs
   OACS_REDIS_URL: redis://redis:6379/0
 
 x-app-deps: &app-deps
@@ -22,13 +26,18 @@ x-app-deps: &app-deps
   redis:
     condition: service_healthy
 
+secrets:
+  oacs_database_password:
+    environment: OACS_DB_PASSWORD
+
 services:
   db:
     image: postgres:17
     environment:
       POSTGRES_USER: oacs
-      POSTGRES_PASSWORD: oacs
+      POSTGRES_PASSWORD_FILE: /run/secrets/oacs_database_password
       POSTGRES_DB: oacs
+    secrets: [oacs_database_password]
     ports:
       - "127.0.0.1:${OACS_DB_PORT:-5432}:5432"
     volumes:
@@ -56,6 +65,7 @@ services:
     environment:
       <<: *app-env
       OACS_CORS_ORIGINS: '["http://localhost:5173"]'
+    secrets: [oacs_database_password]
     ports:
       - "127.0.0.1:${OACS_API_PORT:-8000}:8000"
     depends_on: *app-deps
@@ -66,6 +76,7 @@ services:
       ["celery", "-A", "oacs.jobs.app", "worker", "--loglevel=INFO",
        "--without-gossip", "--without-mingle"]
     environment: *app-env
+    secrets: [oacs_database_password]
     healthcheck:
       test: ["CMD-SHELL", "celery -A oacs.jobs.app inspect ping -d celery@$$HOSTNAME --timeout 5"]
       interval: 30s
@@ -80,6 +91,7 @@ services:
       ["celery", "-A", "oacs.jobs.app", "beat", "--loglevel=INFO",
        "--schedule", "/tmp/celerybeat-schedule"]
     environment: *app-env
+    secrets: [oacs_database_password]
     healthcheck:
       disable: true
     depends_on: *app-deps
@@ -88,6 +100,7 @@ services:
     build: .
     command: ["alembic", "upgrade", "head"]
     environment: *app-env
+    secrets: [oacs_database_password]
     depends_on:
       db:
         condition: service_healthy

@@ -39,10 +39,17 @@ fi
 
 if [[ ! -f "$ROOT/backend/.env" ]]; then
   echo "[deploy] writing backend/.env from backend/.env.example (review it) ..."
-  cp "$ROOT/backend/.env.example" "$ROOT/backend/.env"
+  DB_PASSWORD="$(openssl rand -hex 24)"
+  (umask 077; sed -E "s/^(OACS_DATABASE_PASSWORD|OACS_DB_PASSWORD)=.*/\\1=$DB_PASSWORD/" \
+    "$ROOT/backend/.env.example" > "$ROOT/backend/.env")
 fi
 
 if [[ "${HOT_RELOAD:-1}" != "1" ]]; then
+  if [[ -z "${OACS_DB_PASSWORD:-}" ]] && ! grep -q '^OACS_DB_PASSWORD=.' "$ROOT/backend/.env"; then
+    echo "[deploy] Set OACS_DB_PASSWORD in backend/.env. If this machine already has the Docker" >&2
+    echo "[deploy] database, use its current password (it was: oacs), then change it as in backend/README.md." >&2
+    exit 1
+  fi
   echo "[deploy] Docker: backend + web on http://localhost:${OACS_PORT:-8080}"
   docker compose up --build -d
   docker compose run --rm migrate

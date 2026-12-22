@@ -13,7 +13,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Docker.
 
 ```bash
 cd backend
-cp .env.example .env
+cp .env.example .env                 # then set the two database passwords in it
 uv sync                              # creates .venv with app + dev dependencies
 docker compose up -d db redis        # PostgreSQL on :5432, Redis on :6379
 uv run alembic upgrade head          # apply migrations
@@ -40,13 +40,26 @@ Open http://localhost:8000/docs for the interactive API docs.
 
 To run everything in containers instead: `docker compose up --build`.
 
+### Passwords and keys
+
+Nothing secret is in the code or the compose files. Every setting can come from an `OACS_*`
+variable, `backend/.env` (development only, never committed), or a file in `/run/secrets` named
+after the variable in lower case, which is how a secrets store hands values to a container. With
+`OACS_ENVIRONMENT=staging` or `production` the backend does not start with a missing or
+well-known database password.
+
+A Docker database made before `OACS_DB_PASSWORD` existed has the password `oacs`: set that first,
+so the stack starts. To change a password, keeping the data, run
+`docker compose exec db psql -U oacs -c '\password oacs'`, then put the new one in `.env` and
+recreate the containers.
+
 ## Everyday commands
 
 | Task | Command |
 | ---- | ------- |
 | Run tests | `uv run pytest` |
 | Tests with coverage | `uv run pytest --cov=oacs` |
-| Tests against PostgreSQL | `docker compose exec db createdb -U oacs oacs_test` once, then `OACS_TEST_DATABASE_URL=postgresql+asyncpg://oacs:oacs@localhost:5432/oacs_test uv run pytest`. Tests marked `db` are skipped without it. The database is wiped on each run. |
+| Tests against PostgreSQL | `docker compose exec db createdb -U oacs oacs_test` once, then `OACS_TEST_DATABASE_URL=postgresql+asyncpg://oacs:<password>@localhost:5432/oacs_test uv run pytest`. Tests marked `db` are skipped without it. The database is wiped on each run. |
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format .` |
 | Type check | `uv run mypy src` |
