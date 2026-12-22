@@ -4,6 +4,7 @@
                      [--role admin]
     oacs grant-role --username jdoe --role superadmin
     oacs revoke-role --username jdoe --role superadmin
+    oacs set-lines --username jdoe --lines tml tcl
     oacs seed-alarms [--catalog PATH | --dummy N] [--reset] [--seed N]
     oacs demo sync-queue | clear-queue | validate-detections
 
@@ -28,12 +29,14 @@ from sqlalchemy.pool import NullPool
 
 from oacs.core.db import create_session_factory, session_scope
 from oacs.core.errors import AppError, NotFoundError
+from oacs.models.auth import User
 from oacs.services.alarms.seed import (
     SeedResult,
     delete_demo_alarms,
     seed_dummy,
     seed_from_catalog,
 )
+from oacs.services.auth.lines import set_user_lines
 from oacs.services.auth.roles import grant_role, revoke_role
 from oacs.services.auth.users import create_user, get_by_username
 from oacs.services.demo import commands as demo_commands
@@ -81,11 +84,27 @@ async def _create_user(args: argparse.Namespace, password: str) -> str:
     return await _in_transaction(work)
 
 
+async def _find_user(session: AsyncSession, username: str) -> User:
+    user = await get_by_username(session, username)
+    if user is None or user.deleted_at is not None:
+        raise NotFoundError(f"No user {username!r}")
+    return user
+
+
+async def _set_lines(args: argparse.Namespace) -> str:
+    async def work(session: AsyncSession) -> str:
+        user = await _find_user(session, args.username)
+        lines = await set_user_lines(session, user, args.lines)
+        if not lines:
+            return f"{user.username} covers no particular line, so starts with all of them"
+        return f"{user.username} covers: {', '.join(lines)}"
+
+    return await _in_transaction(work)
+
+
 async def _change_role(args: argparse.Namespace) -> str:
     async def work(session: AsyncSession) -> str:
-        user = await get_by_username(session, args.username)
-        if user is None or user.deleted_at is not None:
-            raise NotFoundError(f"No user {args.username!r}")
+        user = await _find_user(session, args.username)
         if args.command == "grant-role":
             await grant_role(session, user, args.role)
             return f"{user.username} now has the role {args.role}"
@@ -138,6 +157,14 @@ def _parser() -> argparse.ArgumentParser:
         change = commands.add_parser(name, help=text)
         change.add_argument("--username", required=True)
         change.add_argument("--role", required=True, help="for example superadmin or admin")
+
+    cover = commands.add_parser(
+        "set-lines", help="set the lines a user covers, replacing the ones they had"
+    )
+    cover.add_argument("--username", required=True)
+    cover.add_argument(
+        "--lines", nargs="*", required=True, metavar="CODE", help="for example tml tcl; none clears"
+    )
 
     seed = commands.add_parser(
         "seed-alarms",
@@ -194,6 +221,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(asyncio.run(_create_user(args, password)))
         elif args.command in ("grant-role", "revoke-role"):
             print(asyncio.run(_change_role(args)))
+        elif args.command == "set-lines":
+            print(asyncio.run(_set_lines(args)))
         elif args.command == "seed-alarms":
             print(asyncio.run(_seed_alarms(args)))
         elif args.command == "demo":

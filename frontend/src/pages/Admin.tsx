@@ -76,7 +76,7 @@ import {
 } from "../api";
 import { sparkTierColor } from "../constants";
 import { ReadOnly } from "../components/ReadOnly";
-import { useCan } from "../permissions";
+import { useCan } from "../me";
 
 const EXPORTS = [
   {

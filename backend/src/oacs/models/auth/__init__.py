@@ -16,6 +16,7 @@ from oacs.models.auth.auth_event import AuthEvent
 from oacs.models.auth.role import PermissionRecord, Role, RolePermission, UserRole
 from oacs.models.auth.session import Session
 from oacs.models.auth.user import User
+from oacs.models.auth.user_line import UserLine
 
 __all__ = [
     "AuthEvent",
@@ -24,5 +25,6 @@ __all__ = [
     "RolePermission",
     "Session",
     "User",
+    "UserLine",
     "UserRole",
 ]

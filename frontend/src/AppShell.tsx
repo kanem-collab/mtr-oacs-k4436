@@ -15,7 +15,7 @@ import { App, Button, Dropdown, Input, Modal, Result, Space, Spin, Tooltip, Typo
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
-import { PermissionsContext } from "./permissions";
+import { MeContext } from "./me";
 import { fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
 import { AdminPage } from "./pages/Admin";
@@ -248,6 +248,7 @@ export function AppShell() {
 
   const menu = MENU.filter((item) => me.permissions.includes(item.needs));
   const roleNames = me.roles.map((role) => role.name).join(", ");
+  const lineNames = me.lines.map((code) => code.toUpperCase()).join(", ");
 
   if (menu.length === 0) {
     return (
@@ -261,7 +262,7 @@ export function AppShell() {
   }
 
   return (
-    <PermissionsContext.Provider value={me.permissions}>
+    <MeContext.Provider value={me}>
     <ProConfigProvider dark={dark}>
       <ProLayout
         title="OACS"
@@ -440,7 +441,7 @@ export function AppShell() {
                       {reviewer || "Reviewer"}
                     </Typography.Text>
                     <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
-                      {roleNames}
+                      {[roleNames, lineNames].filter(Boolean).join(" · ")}
                     </Typography.Text>
                   </div>
                   <EllipsisOutlined rotate={90} style={{ color: "rgba(255,255,255,0.6)", fontSize: 18, flex: "none" }} />
@@ -480,6 +481,6 @@ export function AppShell() {
         onSignOut={() => void signOut()}
       />
     </ProConfigProvider>
-    </PermissionsContext.Provider>
+    </MeContext.Provider>
   );
 }

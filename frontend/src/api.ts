@@ -630,8 +630,10 @@ export interface Me {
   user: SignedInUser;
   session: SessionInfo;
   roles: { code: string; name: string }[];
-  /** What the user may do, e.g. "ml.train". See useCan in permissions.ts. */
+  /** What the user may do, e.g. "ml.train". See useCan in me.ts. */
   permissions: string[];
+  /** Codes of the lines the user covers; empty when not assigned to any. */
+  lines: string[];
 }
 
 export const login = (username: string, password: string) =>

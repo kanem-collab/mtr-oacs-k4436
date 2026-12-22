@@ -218,6 +218,10 @@ uv run oacs revoke-role --username jdoe --role superadmin
   `GET /api/v1/permissions`, with `roles.manage`. Nobody can create or change a role that has a
   permission they lack themselves. Default roles can be changed but not deleted, and a role
   someone holds cannot be deleted.
+- **Lines.** `uv run oacs set-lines --username jdoe --lines tml tcl` sets the lines a user covers
+  (`--lines` alone clears them; the lines must exist, see `seed-alarms`). The Alarm Queue starts
+  filtered to them. It is a default, not a limit: users can still open other lines, and someone
+  without lines starts with all. Waiting on MTR for which staff cover each line.
 - Not yet: the API and screens to manage users. Operators cannot see the activity log until it can show them
   only their own entries.
 

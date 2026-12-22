@@ -10,7 +10,7 @@ import { VerificationInspectorColumn } from "./verification/VerificationInspecto
 import { VerificationModals } from "./verification/VerificationModals";
 import { VerificationTransportBar } from "./verification/VerificationTransportBar";
 import { VerificationVideoPanel } from "./verification/VerificationVideoPanel";
-import { useCan } from "../permissions";
+import { useCan } from "../me";
 import { useVerificationPage } from "./verification/useVerificationPage";
 
 export function Verification() {

@@ -121,6 +121,11 @@ async def list_alarms(
     return page, Cursor(page[-1].occurred_at, page[-1].id).encode()
 
 
+async def line_codes(session: AsyncSession) -> list[str]:
+    """The code of every line, sorted."""
+    return list(await session.scalars(select(Line.code).order_by(Line.code)))
+
+
 @dataclass(frozen=True)
 class FilterValues:
     lines: list[tuple[str, str, list[str]]]  # (code, name, train numbers)

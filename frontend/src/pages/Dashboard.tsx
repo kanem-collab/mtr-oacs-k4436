@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchStats, type Stats } from "../api";
 import { UploadDemoMediaModal } from "../components/UploadDemoMediaModal";
-import { useCan } from "../permissions";
+import { useCan } from "../me";
 import { StatCard } from "../components/StatCard";
 
 export function Dashboard() {

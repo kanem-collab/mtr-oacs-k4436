@@ -6,6 +6,7 @@ from oacs.api.deps import AppSettings, Client, CurrentAuth, DbSession
 from oacs.core.errors import ErrorResponse
 from oacs.schemas.auth.login import LoginRequest
 from oacs.schemas.auth.me import MeResponse
+from oacs.services.auth.lines import user_lines
 from oacs.services.auth.login import sign_in, sign_out
 from oacs.services.auth.sessions import AuthContext
 from oacs.settings import Settings
@@ -60,7 +61,7 @@ async def login(
     _set_session_cookie(response, result.token, settings)
     response.headers["Cache-Control"] = "no-store"
     context = await AuthContext.load(db, result.user, result.session)
-    return MeResponse.build(context, settings)
+    return MeResponse.build(context, settings, await user_lines(db, result.user.id))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

@@ -35,9 +35,11 @@ class MeResponse(BaseModel):
     roles: list[RoleOut]
     # What the MMI may show. The server checks each request itself, whatever is shown.
     permissions: list[str]
+    # Codes of the lines the user covers: what the MMI's line filters start with. Empty means all.
+    lines: list[str]
 
     @classmethod
-    def build(cls, context: AuthContext, settings: Settings) -> "MeResponse":
+    def build(cls, context: AuthContext, settings: Settings, lines: list[str]) -> "MeResponse":
         user, session = context.user, context.session
         return cls(
             user=UserOut(
@@ -54,4 +56,5 @@ class MeResponse(BaseModel):
             ),
             roles=[RoleOut(code=code, name=name) for code, name in context.roles.items()],
             permissions=sorted(context.permissions),
+            lines=lines,
         )

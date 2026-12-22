@@ -51,7 +51,7 @@ import { useLabelStudioProjects } from "../hooks/useLabelStudioProjects";
 import { FilterBar, type FilterField } from "./alarmQueue/FilterBar";
 import { EmptyState } from "./alarmQueue/EmptyState";
 import { useThemeMode } from "../main";
-import { useCan } from "../permissions";
+import { useCan, useMyLines } from "../me";
 import "./alarmQueue.css";
 
 const PAGE_SIZES = [10, 20, 50, 100];
@@ -151,7 +151,9 @@ export function AlarmQueue() {
   const { dark } = useThemeMode();
 
   const [filterOptions, setFilterOptions] = useState<AlarmFilterOptions | null>(null);
-  const [filters, setFilters] = useState<Filters>({});
+  // Starts on the lines the user covers; they can widen it like any other filter.
+  const myLines = useMyLines();
+  const [filters, setFilters] = useState<Filters>(() => (myLines.length ? { line: myLines } : {}));
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
 
   const [rows, setRows] = useState<QueueRow[]>([]);
