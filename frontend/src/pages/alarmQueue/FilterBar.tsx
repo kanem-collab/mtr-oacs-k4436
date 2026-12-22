@@ -1,17 +1,21 @@
-import { CloseCircleFilled, DownOutlined, SearchOutlined } from "@ant-design/icons";
+import { CloseCircleFilled, DownOutlined, FilterOutlined, SearchOutlined } from "@ant-design/icons";
 import { Button, Checkbox, DatePicker, Input, Popover, Select, theme } from "antd";
 import type { Dayjs } from "dayjs";
 import { useMemo, useState, type ReactNode } from "react";
 
 /**
- * The Alarm Queue's filters: one control per field, always on show, each named inside its own
+ * The Alarm Queue's search and filters on one row: the basic fields are always on show, the rest
+ * open from "More filters", which counts the ones in use. Each control is named inside its own
  * box. A list field reads as plain text ("Line  All", "Line  TML", "Line  3 selected") and opens
  * a checkbox list with search; the media field is one choice; the date is a range.
  */
 
 type Option = { value: string; label: string };
 
-export type FilterField =
+export type FilterField = {
+  /** The page already shows this value (the status tabs), so "More filters" does not count it. */
+  shownElsewhere?: boolean;
+} & (
   | { key: string; label: string; kind: "multi"; options: Option[]; value: string[] }
   | { key: string; label: string; kind: "single"; options: Option[]; value: string | undefined }
   | {
@@ -21,33 +25,29 @@ export type FilterField =
       value: [Dayjs | null, Dayjs | null] | null;
       min?: Dayjs;
       max?: Dayjs;
-    };
+    }
+);
 
 type Props = {
   fields: FilterField[];
+  /** Keys of the fields that stay on the bar; the others go under "More filters". */
+  basic: string[];
+  /** The search box, at the start of the bar. */
+  search?: ReactNode;
   onMulti: (key: string, value: string[]) => void;
   onSingle: (key: string, value: string | undefined) => void;
   onDate: (key: string, value: [Dayjs | null, Dayjs | null] | null) => void;
   onClearAll: () => void;
-  /** Shown at the right of the bar. */
-  extra?: ReactNode;
 };
 
 const isActive = (f: FilterField) =>
   f.kind === "multi" ? f.value.length > 0 : f.kind === "single" ? f.value !== undefined : Boolean(f.value?.[0] || f.value?.[1]);
 
-/** Width of each field's control, so the bar keeps its shape as values are picked. */
+/** Width of each control on the bar, so it keeps its shape as values are picked. */
 const WIDTHS: Record<string, number> = {
   line: 190,
   train: 170,
   date: 270,
-  fault_type: 210,
-  fault_section: 230,
-  track: 150,
-  grade: 150,
-  status: 170,
-  context_label: 200,
-  media_complete: 180,
 };
 
 const prefix = (label: string) => <span className="aq-filter-label">{label}</span>;
@@ -59,7 +59,7 @@ function MultiFilter({
   onChange,
 }: {
   field: Extract<FilterField, { kind: "multi" }>;
-  width: number;
+  width: number | string;
   onChange: (value: string[]) => void;
 }) {
   const { token } = theme.useToken();
@@ -85,7 +85,7 @@ function MultiFilter({
   const borderColor = open ? token.colorPrimary : hover ? token.colorPrimaryHover : token.colorBorder;
 
   const panel = (
-    <div style={{ width: Math.max(width, 240) }}>
+    <div style={{ width: typeof width === "number" ? Math.max(width, 240) : 240 }}>
       {field.options.length > 7 && (
         <div style={{ padding: 8, borderBottom: `1px solid ${token.colorSplit}` }}>
           <Input
@@ -182,53 +182,77 @@ function MultiFilter({
   );
 }
 
-export function FilterBar({ fields, onMulti, onSingle, onDate, onClearAll, extra }: Props) {
+export function FilterBar({ fields, basic, search, onMulti, onSingle, onDate, onClearAll }: Props) {
+  const [moreOpen, setMoreOpen] = useState(false);
   const anyActive = fields.some(isActive);
+  const shown = fields.filter((f) => basic.includes(f.key));
+  const more = fields.filter((f) => !basic.includes(f.key));
+  const moreActive = more.filter((f) => isActive(f) && !f.shownElsewhere).length;
+
+  const control = (f: FilterField, width: number | string) => {
+    if (f.kind === "date") {
+      return (
+        <DatePicker.RangePicker
+          key={f.key}
+          prefix={prefix(f.label)}
+          value={f.value}
+          minDate={f.min}
+          maxDate={f.max}
+          onChange={(v) => onDate(f.key, v)}
+          placeholder={["Start", "End"]}
+          allowEmpty={[true, true]}
+          style={{ width }}
+        />
+      );
+    }
+    if (f.kind === "single") {
+      return (
+        <Select
+          key={f.key}
+          allowClear
+          prefix={prefix(f.label)}
+          placeholder="All"
+          options={f.options}
+          value={f.value}
+          onChange={(v?: string) => onSingle(f.key, v)}
+          style={{ width }}
+          popupMatchSelectWidth={false}
+        />
+      );
+    }
+    return <MultiFilter key={f.key} field={f} width={width} onChange={(v) => onMulti(f.key, v)} />;
+  };
 
   return (
     <div className="aq-filterbar">
-      {fields.map((f) => {
-        const width = WIDTHS[f.key] ?? 180;
-        if (f.kind === "date") {
-          return (
-            <DatePicker.RangePicker
-              key={f.key}
-              prefix={prefix(f.label)}
-              value={f.value}
-              minDate={f.min}
-              maxDate={f.max}
-              onChange={(v) => onDate(f.key, v)}
-              placeholder={["Start", "End"]}
-              allowEmpty={[true, true]}
-              style={{ width }}
-            />
-          );
-        }
-        if (f.kind === "single") {
-          return (
-            <Select
-              key={f.key}
-              allowClear
-              prefix={prefix(f.label)}
-              placeholder="All"
-              options={f.options}
-              value={f.value}
-              onChange={(v?: string) => onSingle(f.key, v)}
-              style={{ width }}
-              popupMatchSelectWidth={false}
-            />
-          );
-        }
-        return <MultiFilter key={f.key} field={f} width={width} onChange={(v) => onMulti(f.key, v)} />;
-      })}
+      {search}
+      {shown.map((f) => control(f, WIDTHS[f.key] ?? 180))}
+
+      {more.length > 0 && (
+        <Popover
+          trigger="click"
+          placement="bottomRight"
+          arrow={false}
+          open={moreOpen}
+          onOpenChange={setMoreOpen}
+          content={<div className="aq-more-filters">{more.map((f) => control(f, "100%"))}</div>}
+        >
+          <Button
+            icon={<FilterOutlined />}
+            type={moreActive > 0 ? "primary" : "default"}
+            ghost={moreActive > 0}
+            aria-expanded={moreOpen}
+          >
+            {moreActive > 0 ? `More filters (${moreActive})` : "More filters"}
+          </Button>
+        </Popover>
+      )}
 
       {anyActive && (
         <Button size="small" type="link" onClick={onClearAll} style={{ paddingInline: 4 }}>
           Clear all
         </Button>
       )}
-
-      {extra && <div style={{ marginInlineStart: "auto", display: "flex", gap: 8 }}>{extra}</div>}
     </div>
   );
 }
