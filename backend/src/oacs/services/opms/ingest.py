@@ -152,6 +152,7 @@ def to_record(raw: dict[str, Any], line_code: str, cutoff: time = DEFAULT_CUTOFF
         grade = _text(raw.get("faultGrande"))
         fault_type = _text(raw.get("faultType"))
         track = _text(raw.get("track"))
+        section, station, next_station = _section(_text(raw.get("faultSection")))
         return AlarmRecord(
             source_alarm_id=str(int(raw["faultId"])),
             line_code=line_code,
@@ -159,7 +160,9 @@ def to_record(raw: dict[str, Any], line_code: str, cutoff: time = DEFAULT_CUTOFF
             occurred_at=occurred_at,
             operating_day=operating_day(occurred_at, cutoff),
             track=TRACKS.get(track or "", track),
-            fault_section=_section(_text(raw.get("faultSection"))),
+            fault_section=section,
+            station=station,
+            next_station=next_station,
             distance_from_last_station=_not_negative(raw.get("distanceFromLastStation")),
             speed=_not_negative(raw.get("speed")),
             fault_item=_text(raw.get("faultItem")),
@@ -388,9 +391,9 @@ def _not_negative(value: Any) -> Decimal | None:
     return None if number is not None and number < 0 else number
 
 
-def _section(value: str | None) -> str | None:
-    """ "南昌站-美孚站" as "Nam Cheong - Mei Foo", if both stations are known."""
+def _section(value: str | None) -> tuple[str | None, str | None, str | None]:
+    """ "南昌站-美孚站" as "Nam Cheong - Mei Foo" and its two stations, if both are known."""
     names = [STATIONS.get(part.strip().removesuffix("站")) for part in (value or "").split("-")]
     if len(names) == 2 and names[0] and names[1]:
-        return f"{names[0]} - {names[1]}"
-    return value
+        return f"{names[0]} - {names[1]}", names[0], names[1]
+    return value, None, None

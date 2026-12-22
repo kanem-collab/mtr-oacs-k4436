@@ -32,6 +32,7 @@ def test_record() -> None:
     assert record.occurred_at.isoformat() == "2026-12-15T05:04:42.528000+08:00"
     assert (record.track, record.grade, record.fault_type) == ("UP", "3", "Arc duration")
     assert record.fault_section == "Nam Cheong - Mei Foo"
+    assert (record.station, record.next_station) == ("Nam Cheong", "Mei Foo")
     assert record.raw_record == RAW
 
 
