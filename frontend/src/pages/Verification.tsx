@@ -26,7 +26,7 @@ import { Pill, Section } from "./verification/VerificationSection";
 import { useVerificationPage } from "./verification/useVerificationPage";
 import { CLASSES } from "./verification/mapEventToDetections";
 import { fmtTimelineMs } from "./verification/fmt";
-import { LINES, OpmsDetails } from "./verification/OpmsDetails";
+import { AlarmDetails, LINES } from "./verification/AlarmDetails";
 import { useReviewNav } from "./verification/useReviewNav";
 import "./verification/verification.css";
 
@@ -194,28 +194,12 @@ export function Verification() {
           label: "Details",
           children: (
             <div className="vf-tab-body">
-              {alarm && <OpmsDetails alarm={alarm} />}
-              <div className="vf-kv-title">Clip</div>
-              <dl className="vf-kv">
-                <dt>Event ID</dt>
-                <dd className="vf-mono">{event.event_id}</dd>
-                <dt>Context</dt>
-                <dd>{contextSectionTitle(event.context_label)}</dd>
-                <dt>Date</dt>
-                <dd>{event.event_date ? dayjs(event.event_date).format("D MMM YYYY") : "—"}</dd>
-                <dt>Footage</dt>
-                <dd>{cameraSummary(event)}</dd>
-                <dt>Spark model</dt>
-                <dd>{v.sparkResult?.model_version || "Not run"}</dd>
-                <dt>Verdict</dt>
-                <dd>
-                  {event.detection_verdict === "correct"
-                    ? "Detections correct"
-                    : event.detection_verdict === "incorrect"
-                      ? "Detections incorrect"
-                      : "Not given yet"}
-                </dd>
-              </dl>
+              <AlarmDetails
+                alarm={alarm}
+                event={event}
+                sparkModel={v.sparkResult?.model_version}
+                viewOnly={viewOnly}
+              />
             </div>
           ),
         },
@@ -475,16 +459,6 @@ const TIMELINE_HELP = (
     Space play/pause · ← → step a frame · I / O mark the start / end of a range
   </div>
 );
-
-/** Which cameras sent footage: "Both cameras", "Left camera only", … */
-function cameraSummary(event: EventView): string {
-  const left = Boolean(event.left_mp4);
-  const right = Boolean(event.right_mp4);
-  if (left && right) return event.media_complete ? "Both cameras" : "Both cameras, incomplete";
-  if (left) return "Left camera only";
-  if (right) return "Right camera only";
-  return "No video";
-}
 
 function Centered({ children }: { children: ReactNode }) {
   return <div style={{ display: "flex", justifyContent: "center", padding: 64 }}>{children}</div>;

@@ -720,23 +720,6 @@
   color: var(--vf-text-3);
   font-size: 12px;
 }
-.vf-kv {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 8px 12px;
-  margin: 0;
-}
-.vf-kv dt {
-  color: var(--vf-text-3);
-  font-size: 12px;
-}
-.vf-kv dd {
-  margin: 0;
-  color: var(--vf-text);
-  font-size: 12.5px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .vf-det-head {
   display: flex;
   align-items: center;
@@ -1010,20 +993,6 @@
   gap: 2px;
   margin-left: auto;
 }
-.vf-kv-title {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--vf-text-3);
-}
-.vf-kv + .vf-kv-title {
-  margin-top: 18px;
-}
-.vf-mono {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-}
 .vf-meta {
   gap: 8px;
   margin-top: 4px;
@@ -1039,4 +1008,177 @@
 }
 .vf-ls-off .anticon {
   margin-top: 3px;
+}
+
+/* ---- Details tab ---------------------------------------------------------------- */
+.vf-details {
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.vf-figures {
+  display: flex;
+  gap: 8px;
+}
+.vf-figure {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--vf-fill-soft);
+}
+.vf-figure-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--vf-text-2);
+}
+.vf-figure-value {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--vf-text);
+}
+.vf-figure-value span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vf-text-2);
+}
+.vf-group + .vf-group,
+.vf-figures + .vf-group {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vf-split);
+}
+.vf-group-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vf-text);
+}
+.vf-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+.vf-row-label {
+  flex: none;
+  color: var(--vf-text-2);
+}
+.vf-row-value {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--vf-text);
+}
+.vf-row-note {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--vf-text-3);
+}
+.vf-row-note::first-letter {
+  text-transform: uppercase;
+}
+.vf-row-empty {
+  color: var(--vf-text-3);
+}
+
+/* The alarm between its two stations; the way the train had come is in the theme's colour.
+   Not to scale. */
+.vf-route {
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.vf-stop {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 14px 24px;
+}
+.vf-stop:last-child {
+  padding-bottom: 0;
+}
+.vf-stop:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: -10px;
+  left: 5px;
+  width: 2px;
+  background: var(--vf-primary);
+}
+.vf-stop-alarm:not(:last-child)::after {
+  background: var(--vf-text-3);
+  opacity: 0.5;
+}
+.vf-stop::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 1px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--vf-text-3);
+  border-radius: 50%;
+  background: var(--vf-bg);
+}
+.vf-stop:first-child::before {
+  border-color: var(--vf-primary);
+}
+.vf-stop-alarm::before {
+  top: 4px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-color: var(--vf-primary);
+  background: var(--vf-primary);
+  box-shadow: 0 0 0 4px var(--vf-primary-bg);
+}
+.vf-stop-name {
+  color: var(--vf-text);
+}
+.vf-stop-alarm .vf-stop-name {
+  font-weight: 600;
+  color: var(--vf-primary);
+}
+.vf-stop-note {
+  min-width: 0;
+  text-align: right;
+  color: var(--vf-text-3);
+}
+.vf-stop-alarm .vf-stop-note {
+  color: var(--vf-text);
+}
+
+.vf-files {
+  width: 100%;
+  border-collapse: collapse;
+}
+.vf-files th,
+.vf-files td {
+  padding: 4px 0;
+  font-weight: 400;
+  text-align: right;
+  color: var(--vf-text-2);
+}
+.vf-files th:first-child {
+  width: 40%;
+  text-align: left;
+}
+.vf-files thead th {
+  font-size: 12px;
+  color: var(--vf-text-3);
+}
+.vf-files .vf-file-here {
+  color: var(--vf-primary);
+}
+.vf-files .vf-file-missing {
+  font-weight: 600;
+  color: var(--vf-text);
 }
