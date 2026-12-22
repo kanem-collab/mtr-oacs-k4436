@@ -8,7 +8,9 @@ from fastapi.params import Depends as DependsParam
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.core.db import session_scope
+from oacs.core.signed_links import LinkSigner
 from oacs.core.storage import Storage
+from oacs.schemas.alarms.media import MediaLinks
 from oacs.services.auth.client import ClientInfo
 from oacs.services.auth.errors import PeopleOnlyError
 from oacs.services.auth.permissions import Permission
@@ -40,6 +42,15 @@ def get_storage(request: Request) -> Storage:
 
 
 MediaStorage = Annotated[Storage, Depends(get_storage)]
+
+
+def get_media_links(request: Request, settings: AppSettings) -> MediaLinks:
+    signer: LinkSigner = request.app.state.link_signer
+    return MediaLinks(signer, settings.media_link_lifetime)
+
+
+# For responses that link to media. Only in routes that check ``alarms.view``.
+Links = Annotated[MediaLinks, Depends(get_media_links)]
 
 
 def get_client(request: Request) -> ClientInfo:

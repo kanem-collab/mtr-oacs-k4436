@@ -41,5 +41,13 @@ def test_a_real_password_is_accepted() -> None:
         environment="production",
         database_url="postgresql+asyncpg://oacs@db/oacs",
         database_password=STRONG,
+        media_signing_key=STRONG * 2,
     )
     assert STRONG not in repr(settings)
+
+
+def test_signing_key_is_required_and_long() -> None:
+    with pytest.raises(ValidationError, match="OACS_MEDIA_SIGNING_KEY"):
+        make(environment="production", database_password=STRONG)
+    with pytest.raises(ValidationError, match="OACS_MEDIA_SIGNING_KEY"):
+        make(media_signing_key="short")

@@ -90,6 +90,13 @@ class Settings(BaseSettings):
     # working directory: the default suits running from backend/ with the repo's data/ folder.
     media_root: Path = Path("../data")
 
+    # Signs the links to media files, which open one file without a session. At least 32
+    # characters, and the same on every copy of the API. Empty in development: a random key,
+    # so links stop working at a restart.
+    media_signing_key: SecretStr = SecretStr("")
+    # A link works for one to two times this long.
+    media_link_minutes: int = Field(default=5, ge=1, le=60)
+
     # The demo routes (moved from the Node demo server) read and write the JSONL files under
     # <demo_repo_root>/data/curated, and serve media under data/ and ai/models/demos. The default
     # suits running from backend/: the repository root.
@@ -102,10 +109,10 @@ class Settings(BaseSettings):
     # Legacy fallback project when the default title is not in Label Studio.
     label_studio_project_id: str = ""
     # Only for clips outside data/: Label Studio then fetches them from
-    # <label_studio_media_base>/api/v1/media?path=...&token=<media_token>, which accepts the
-    # token instead of a session. Empty: GET /api/v1/media needs a session.
+    # <label_studio_media_base>/api/v1/media by a signed link, which needs no session. The link
+    # is stored in the labelling task, so it has to last until the task is done.
     label_studio_media_base: str = ""
-    media_token: SecretStr = SecretStr("")
+    label_studio_link_days: int = Field(default=7, ge=1, le=30)
     # The AI workers the demo routes run (defaults: the venvs and weights under the repo root,
     # as the Node demo server used). The spark detector shares the OHL detector's Python unless
     # set.
@@ -153,6 +160,13 @@ class Settings(BaseSettings):
                 raise ValueError("Single sign-on addresses must use HTTPS")
         return self
 
+    @model_validator(mode="after")
+    def _signing_key_strong(self) -> Self:
+        length = len(self.media_signing_key.get_secret_value())
+        if (length or self.is_deployed) and length < 32:
+            raise ValueError("OACS_MEDIA_SIGNING_KEY needs at least 32 characters")
+        return self
+
     @property
     def is_deployed(self) -> bool:
         """Staging or production: development defaults are refused."""
@@ -178,6 +192,10 @@ class Settings(BaseSettings):
     @property
     def session_touch_interval(self) -> timedelta:
         return timedelta(seconds=self.session_touch_interval_seconds)
+
+    @property
+    def media_link_lifetime(self) -> timedelta:
+        return timedelta(minutes=self.media_link_minutes)
 
     @property
     def login_lockout(self) -> timedelta:

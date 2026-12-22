@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from oacs.api.deps import DbSession
+from oacs.api.deps import DbSession, Links
 from oacs.schemas.alarms.alarm import AlarmPage, AlarmSummary
 from oacs.services.alarms.queries import (
     DEFAULT_PAGE_SIZE,
@@ -22,6 +22,7 @@ Many = Annotated[list[str], Query()]
 @router.get("")
 async def alarm_queue(
     db: DbSession,
+    links: Links,
     line: Many = [],  # noqa: B006 - FastAPI copies query defaults
     train: Many = [],  # noqa: B006
     day_from: Annotated[date | None, Query(alias="from")] = None,
@@ -56,4 +57,4 @@ async def alarm_queue(
         media_complete=media_complete,
     )
     alarms, next_cursor = await list_alarms(db, filters, limit=limit, cursor=cursor)
-    return AlarmPage(items=[AlarmSummary.build(a) for a in alarms], next_cursor=next_cursor)
+    return AlarmPage(items=[AlarmSummary.build(a, links) for a in alarms], next_cursor=next_cursor)

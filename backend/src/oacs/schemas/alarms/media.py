@@ -1,14 +1,30 @@
 import uuid
+from dataclasses import dataclass
+from datetime import timedelta
 
 from pydantic import BaseModel
 
+from oacs.core.signed_links import LinkSigner
 from oacs.models.alarms import MediaFile
 
 MEDIA_URL = "/api/v1/media/{id}/content"
 
 
-def media_url(media_id: uuid.UUID) -> str:
-    return MEDIA_URL.format(id=media_id)
+def media_subject(media_id: uuid.UUID) -> str:
+    """What a link to this file is signed for."""
+    return f"media:{media_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class MediaLinks:
+    """Makes the short-lived links in responses."""
+
+    signer: LinkSigner
+    lifetime: timedelta
+
+    def url(self, media_id: uuid.UUID) -> str:
+        query = self.signer.query(media_subject(media_id), self.lifetime)
+        return f"{MEDIA_URL.format(id=media_id)}?{query}"
 
 
 class MediaOut(BaseModel):
@@ -22,12 +38,12 @@ class MediaOut(BaseModel):
     duration_ms: int | None
     width: int | None
     height: int | None
-    # Streams the file, with Range support. Needs the session cookie, which the browser sends
-    # for <video> and <img> on the same site.
+    # Streams the file, with Range support. Opens it for a few minutes without a session;
+    # after that it needs the session cookie, or fetch the alarm again for a new link.
     url: str
 
     @classmethod
-    def build(cls, media: MediaFile) -> "MediaOut":
+    def build(cls, media: MediaFile, links: MediaLinks) -> "MediaOut":
         return cls(
             id=media.id,
             kind=media.kind,
@@ -39,5 +55,5 @@ class MediaOut(BaseModel):
             duration_ms=media.duration_ms,
             width=media.width,
             height=media.height,
-            url=media_url(media.id),
+            url=links.url(media.id),
         )

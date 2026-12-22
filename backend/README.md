@@ -285,6 +285,11 @@ stored). The migration creates them empty.
 - **Files** are read through `core/storage.py` by key, never by path. Keys are relative to
   `OACS_MEDIA_ROOT` (default `../data`, for running from `backend/`). Moving to S3 will be a new
   storage class chosen by settings.
+- **Links to files** in alarm responses are signed with `OACS_MEDIA_SIGNING_KEY` and open that one
+  file for 5 to 10 minutes (`OACS_MEDIA_LINK_MINUTES`). They are only given to callers with
+  `alarms.view`, and are the same for a few minutes so the browser can cache. Without a live link
+  the route checks the session as usual. A link keeps working until it expires, even if its user
+  signs out.
 - **Not yet:** station and chainage (waiting on NANNAR's section format and MTR's mapping table),
   labels and verdicts, the OPMS connector.
 
@@ -294,8 +299,10 @@ The web client's demo features (alarm queue events, verification, AI runs, batch
 retraining, the holding area, uploads, exports) used to be an Express server in
 `demo/app/server/`. They now live here, in `api/demo/` and `services/demo/`, under `/api/v1`
 with the same request and response shapes, and behind sign-in like every other route.
-`GET /api/v1/media?path=` also accepts `?token=` equal to `OACS_MEDIA_TOKEN`, so Label Studio
-can fetch clips without a session.
+`GET /api/v1/media?path=` also accepts a signed link to one file, which Label Studio gets so it can
+fetch clips without a session. Those links last `OACS_LABEL_STUDIO_LINK_DAYS` (7 to 14 days by
+default), because Label Studio keeps them in its tasks. They replace `OACS_MEDIA_TOKEN`, one
+fixed token that opened every file; tasks made with it need sending again.
 
 - **Data stays in files.** `services/demo/store.py` keeps the JSONL files under
   `<OACS_DEMO_REPO_ROOT>/data/curated` in memory, writes them in the same format, and reloads a

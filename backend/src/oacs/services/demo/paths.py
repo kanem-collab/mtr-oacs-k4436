@@ -22,7 +22,8 @@ class DemoPaths:
     label_studio_default_project_title: str
     label_studio_project_id: str
     label_studio_media_base: str
-    media_token: str
+    media_signing_key: str
+    label_studio_link_days: int
     arc_vlm_python: str
     ohl_detect_python: str
     spark_detect_python: str
@@ -48,7 +49,8 @@ class DemoPaths:
             label_studio_default_project_title=settings.label_studio_default_project_title,
             label_studio_project_id=settings.label_studio_project_id,
             label_studio_media_base=settings.label_studio_media_base,
-            media_token=settings.media_token.get_secret_value(),
+            media_signing_key=settings.media_signing_key.get_secret_value(),
+            label_studio_link_days=settings.label_studio_link_days,
             arc_vlm_python=path_or(settings.arc_vlm_python, ".venv-arc-vlm", "bin", "python"),
             ohl_detect_python=ohl_python,
             spark_detect_python=_abs(settings.spark_detect_python)

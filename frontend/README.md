@@ -82,7 +82,7 @@ stack instead). See [Docker](#docker) below for the built client behind nginx.
 
 Sign-in is the backend's session API: `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`
 and `GET /api/v1/auth/me`, with an httpOnly `oacs_session` cookie scoped to `/api`. Every
-other API route needs it too (the media route also accepts `OACS_MEDIA_TOKEN`, for Label Studio).
+other API route needs it too (the media routes also accept a signed link).
 
 In development the browser calls the backend directly at `VITE_OACS_API_URL` (default
 `http://localhost:8000`). The backend is another origin there, so:

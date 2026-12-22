@@ -12,6 +12,7 @@ from oacs.main import create_app
 from oacs.models.alarms import MediaFile
 from oacs.settings import Environment, Settings
 from tests.alarm_data import add_alarms, cleanup, media_files, record, sign_in
+from tests.api_users import sign_in_as
 
 pytestmark = pytest.mark.db
 
@@ -126,6 +127,27 @@ async def test_thumbnail_url_from_the_list_works(media_client: AsyncClient) -> N
     response = await media_client.get(item["thumbnail_url"])
     assert response.status_code == 200
     assert response.content.endswith(b"left")
+
+
+async def test_link_opens_one_file_without_a_session(media_client: AsyncClient) -> None:
+    item = (await media_client.get("/api/v1/alarms")).json()["items"][0]
+    detail = (await media_client.get(f"/api/v1/alarms/{item['id']}")).json()
+    link, other = (m["url"] for m in detail["media"][:2])
+    media_client.cookies.clear()
+    assert (await media_client.get(link)).status_code == 200
+    # Not another file, not without its signature, and not a later expiry.
+    path, query = link.split("?")
+    assert (await media_client.get(f"{other.split('?')[0]}?{query}")).status_code == 401
+    assert (await media_client.get(path)).status_code == 401
+    later = link.replace("expires=", "expires=9")
+    assert (await media_client.get(later)).status_code == 401
+
+
+async def test_needs_alarms_view(media_client: AsyncClient, database_url: str) -> None:
+    path = url(await media_id(database_url, "test/0_left.mp4"))
+    await sign_in_as(media_client, database_url, [])
+    denied = await media_client.get(path)
+    assert (denied.status_code, denied.json()["error"]["code"]) == (403, "permission_denied")
 
 
 async def test_needs_a_session(db_client: AsyncClient) -> None:

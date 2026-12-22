@@ -65,6 +65,7 @@ def test_cookie_secure_default(
     settings = Settings(
         environment=environment,
         database_password="a-real-one",
+        media_signing_key="k" * 32,
         session_cookie_secure=override,
         _env_file=None,
     )
