@@ -5,7 +5,7 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AppShell } from "./AppShell";
 import "./styles.css";
-import { buildTheme } from "./theme";
+import { buildTheme, kodiflyTokens } from "./theme";
 
 interface ThemeCtx {
   dark: boolean;
@@ -46,6 +46,13 @@ function Root() {
     }
   }, [dark]);
   const ctx = useMemo<ThemeCtx>(() => ({ dark, toggle: () => switchTheme(setDark) }), [dark]);
+
+  // The page behind the app (overscroll, scrollbars, native controls) follows the theme too.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.colorScheme = dark ? "dark" : "light";
+    document.body.style.background = dark ? kodiflyTokens.layoutBgDark : kodiflyTokens.layoutBgLight;
+  }, [dark]);
 
   return (
     <ThemeContext.Provider value={ctx}>
