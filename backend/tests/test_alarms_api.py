@@ -94,6 +94,13 @@ async def test_pages_cover_every_alarm_once(api: AsyncClient) -> None:
         ({"from": "2026-12-03"}, ["1005"]),
         ({"to": "2026-12-01"}, ["1004", "1003", "1002", "1001", "1000"]),
         ({"line": "tml", "track": "UP", "grade": "1"}, ["1005", "1004", "1003", "1000"]),
+        # Alarm: part of the ID, ignoring spaces around it; % and _ are not wildcards.
+        ({"alarm": "1003"}, ["1003"]),
+        ({"alarm": " 1004 "}, ["1004"]),
+        ({"alarm": "00"}, ["1005", "1004", "1003", "1002", "1001", "1000"]),
+        ({"alarm": "%"}, []),
+        ({"alarm": "10_3"}, []),
+        ({"alarm": "1002", "line": "tml"}, []),
     ],
 )
 async def test_filters(api: AsyncClient, params: dict[str, object], expected: list[str]) -> None:
@@ -111,6 +118,7 @@ async def test_filters(api: AsyncClient, params: dict[str, object], expected: li
         ({"limit": 0}, 422, "validation_error"),
         ({"limit": 201}, 422, "validation_error"),
         ({"from": "yesterday"}, 422, "validation_error"),
+        ({"alarm": "1" * 65}, 422, "validation_error"),
     ],
 )
 async def test_bad_requests(

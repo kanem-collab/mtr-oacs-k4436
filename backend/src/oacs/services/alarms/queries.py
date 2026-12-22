@@ -27,6 +27,8 @@ class InvalidCursorError(AppError):
 class AlarmFilters:
     """Each field narrows the list; a list field matches any of its values; empty means all."""
 
+    # Part of an alarm's ID (source_alarm_id), any case.
+    alarm: str | None = None
     lines: tuple[str, ...] = ()
     trains: tuple[str, ...] = ()
     # Operating days, inclusive at both ends.
@@ -83,6 +85,8 @@ def apply_filters(query: Select[Alarm], filters: AlarmFilters) -> Select[Alarm]:
     for column, values in columns:
         if values:
             query = query.where(column.in_(values))
+    if filters.alarm and filters.alarm.strip():
+        query = query.where(Alarm.source_alarm_id.icontains(filters.alarm.strip(), autoescape=True))
     if filters.day_from:
         query = query.where(Alarm.operating_day >= filters.day_from)
     if filters.day_to:
