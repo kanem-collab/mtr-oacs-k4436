@@ -10,10 +10,13 @@ import { VerificationInspectorColumn } from "./verification/VerificationInspecto
 import { VerificationModals } from "./verification/VerificationModals";
 import { VerificationTransportBar } from "./verification/VerificationTransportBar";
 import { VerificationVideoPanel } from "./verification/VerificationVideoPanel";
+import { useCan } from "../me";
 import { useVerificationPage } from "./verification/useVerificationPage";
 
 export function Verification() {
   const v = useVerificationPage();
+  const canReview = useCan("alarms.review");
+  const canRunAi = useCan("ml.run");
 
   if (v.loading) {
     return (
@@ -62,13 +65,13 @@ export function Verification() {
         </Space>
       }
       extra={[
-        <Button key="validate-all" loading={v.saving} onClick={v.confirmSetAllCorrect}>
+        canReview && <Button key="validate-all" loading={v.saving} onClick={v.confirmSetAllCorrect}>
           Validate everything
         </Button>,
-        <Button key="vlm" icon={<ThunderboltFilled />} loading={v.analyzing} onClick={() => void v.runVlm()}>
+        canRunAi && <Button key="vlm" icon={<ThunderboltFilled />} loading={v.analyzing} onClick={() => void v.runVlm()}>
           AI Validation
         </Button>,
-        <Button key="spark" loading={v.detectingSpark} onClick={() => void v.runSparkDetection()}>
+        canRunAi && <Button key="spark" loading={v.detectingSpark} onClick={() => void v.runSparkDetection()}>
           Run spark detection
         </Button>,
         <Button key="info" icon={<InfoCircleOutlined />} onClick={() => v.setClipOpen(true)}>
@@ -154,6 +157,7 @@ export function Verification() {
         </Col>
         <VerificationInspectorColumn
           event={event}
+          canReview={canReview}
           dark={v.dark}
           labelStudio={v.labelStudio}
           saving={v.saving}
@@ -182,6 +186,7 @@ export function Verification() {
       </Row>
       <VerificationModals
         event={event}
+        canRunAi={canRunAi}
         clipOpen={v.clipOpen}
         setClipOpen={v.setClipOpen}
         vlmOpen={v.vlmOpen}

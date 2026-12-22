@@ -29,6 +29,8 @@ REVOKED_REASONS = (
     "admin",
 )
 
+AUTH_METHODS = ("password", "sso")
+
 # SHA-256 digest of the session token.
 TOKEN_HASH_BYTES = 32
 
@@ -53,6 +55,7 @@ class Session(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_reason: Mapped[str | None] = mapped_column(Text)
+    auth_method: Mapped[str] = mapped_column(Text, server_default=text("'password'"))
     ip: Mapped[IPAddress | None] = mapped_column(INET)
     user_agent: Mapped[str | None] = mapped_column(Text)
 
@@ -70,6 +73,7 @@ class Session(Base):
             f"revoked_reason IS NULL OR {sql_in('revoked_reason', REVOKED_REASONS)}",
             name="revoked_reason",
         ),
+        CheckConstraint(sql_in("auth_method", AUTH_METHODS), name="auth_method"),
         CheckConstraint(f"char_length(user_agent) <= {USER_AGENT_MAX}", name="user_agent_len"),
         # "Sign out everywhere" on password change, disable or delete.
         Index(

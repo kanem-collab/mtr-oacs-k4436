@@ -1,12 +1,24 @@
-"""Application settings, read from environment variables prefixed with ``OACS_``."""
+"""Application settings, read from environment variables prefixed with ``OACS_``.
+
+Any setting can also be a file in /run/secrets named after its variable in lower case
+(``oacs_database_password``), where Docker and Kubernetes mount secrets. Keep passwords and keys
+there on servers: other tools can read a process's environment. A variable wins over a file.
+"""
 
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal, Self
 
-from pydantic import Field, PostgresDsn, SecretStr
+from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+SECRETS_DIR = Path("/run/secrets")
+
+# In the examples and older setups, so not secret.
+KNOWN_PASSWORDS = frozenset({"oacs", "change-me", "postgres", "password"})
 
 
 class Environment(StrEnum):
@@ -22,6 +34,9 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        secrets_dir=SECRETS_DIR if SECRETS_DIR.is_dir() else None,
+        # Errors are logged: leave out the values, which may be secrets.
+        hide_input_in_errors=True,
     )
 
     environment: Environment = Environment.LOCAL
@@ -31,6 +46,8 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr(
         str(PostgresDsn("postgresql+asyncpg://oacs:oacs@localhost:5432/oacs"))
     )
+    # Put into database_url, so that the password can be a secret on its own.
+    database_password: SecretStr | None = None
     database_pool_size: int = 5
     database_max_overflow: int = 10
 
@@ -55,9 +72,30 @@ class Settings(BaseSettings):
     login_max_failed_attempts: int = Field(default=5, ge=1)
     login_lockout_minutes: int = Field(default=15, ge=1)
 
+    # Single sign-on with an OpenID Connect provider [architecture, Appendix D item 8]. Off
+    # unless sso_issuer is set. The provider must allow sso_redirect_url, which is this
+    # backend's /api/v1/auth/sso/callback as the browser sees it.
+    sso_issuer: str = ""
+    sso_client_id: str = ""
+    sso_client_secret: SecretStr | None = None
+    sso_redirect_url: str = ""
+    # The web client, where the browser ends up. In development: http://localhost:5173/
+    sso_return_url: str = "/"
+    sso_name: str = "MTR single sign-on"
+    sso_scopes: str = "openid profile email"
+    # Which claim finds the account: "email" matches its email, the other its username.
+    sso_user_claim: Literal["email", "preferred_username"] = "email"
+
     # Video and images. Keys in media_files are paths relative to this folder. Relative to the
     # working directory: the default suits running from backend/ with the repo's data/ folder.
     media_root: Path = Path("../data")
+
+    # Signs the links to media files, which open one file without a session. At least 32
+    # characters, and the same on every copy of the API. Empty in development: a random key,
+    # so links stop working at a restart.
+    media_signing_key: SecretStr = SecretStr("")
+    # A link works for one to two times this long.
+    media_link_minutes: int = Field(default=5, ge=1, le=60)
 
     # The demo routes (moved from the Node demo server) read and write the JSONL files under
     # <demo_repo_root>/data/curated, and serve media under data/ and ai/models/demos. The default
@@ -71,10 +109,10 @@ class Settings(BaseSettings):
     # Legacy fallback project when the default title is not in Label Studio.
     label_studio_project_id: str = ""
     # Only for clips outside data/: Label Studio then fetches them from
-    # <label_studio_media_base>/api/v1/media?path=...&token=<media_token>, which accepts the
-    # token instead of a session. Empty: GET /api/v1/media needs a session.
+    # <label_studio_media_base>/api/v1/media by a signed link, which needs no session. The link
+    # is stored in the labelling task, so it has to last until the task is done.
     label_studio_media_base: str = ""
-    media_token: SecretStr = SecretStr("")
+    label_studio_link_days: int = Field(default=7, ge=1, le=30)
     # The AI workers the demo routes run (defaults: the venvs and weights under the repo root,
     # as the Node demo server used). The spark detector shares the OHL detector's Python unless
     # set.
@@ -96,6 +134,43 @@ class Settings(BaseSettings):
     # Housekeeping: ended sessions are deleted after this many days. The sign-in log
     # (auth_events) is kept for 180 days [PS §5.3.3], fixed in the database.
     session_retention_days: int = Field(default=30, ge=1)
+
+    @model_validator(mode="after")
+    def _database_secret(self) -> Self:
+        url = make_url(self.database_url.get_secret_value())
+        if self.database_password is not None:
+            url = url.set(password=self.database_password.get_secret_value().strip())
+            self.database_url = SecretStr(url.render_as_string(hide_password=False))
+        if self.is_deployed and (not url.password or url.password in KNOWN_PASSWORDS):
+            raise ValueError(
+                f"{self.environment} needs its own database password: "
+                "set OACS_DATABASE_PASSWORD or /run/secrets/oacs_database_password"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _sso_complete(self) -> Self:
+        if self.sso_issuer:
+            if not self.sso_client_id or not self.sso_redirect_url:
+                raise ValueError(
+                    "Single sign-on also needs OACS_SSO_CLIENT_ID and OACS_SSO_REDIRECT_URL"
+                )
+            urls = (self.sso_issuer, self.sso_redirect_url)
+            if self.is_deployed and not all(u.startswith("https://") for u in urls):
+                raise ValueError("Single sign-on addresses must use HTTPS")
+        return self
+
+    @model_validator(mode="after")
+    def _signing_key_strong(self) -> Self:
+        length = len(self.media_signing_key.get_secret_value())
+        if (length or self.is_deployed) and length < 32:
+            raise ValueError("OACS_MEDIA_SIGNING_KEY needs at least 32 characters")
+        return self
+
+    @property
+    def is_deployed(self) -> bool:
+        """Staging or production: development defaults are refused."""
+        return self.environment in (Environment.STAGING, Environment.PRODUCTION)
 
     @property
     def libpq_dsn(self) -> str:
@@ -119,6 +194,10 @@ class Settings(BaseSettings):
         return timedelta(seconds=self.session_touch_interval_seconds)
 
     @property
+    def media_link_lifetime(self) -> timedelta:
+        return timedelta(minutes=self.media_link_minutes)
+
+    @property
     def login_lockout(self) -> timedelta:
         return timedelta(minutes=self.login_lockout_minutes)
 
@@ -132,7 +211,7 @@ class Settings(BaseSettings):
     def cookie_secure(self) -> bool:
         if self.session_cookie_secure is not None:
             return self.session_cookie_secure
-        return self.environment not in (Environment.LOCAL, Environment.TEST)
+        return self.is_deployed
 
 
 @lru_cache

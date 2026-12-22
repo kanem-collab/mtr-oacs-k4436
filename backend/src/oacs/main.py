@@ -20,7 +20,9 @@ from oacs.core.errors import register_error_handlers
 from oacs.core.logging import configure_logging
 from oacs.core.realtime import ConnectionManager, PostgresEventListener
 from oacs.core.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
+from oacs.core.signed_links import LinkSigner
 from oacs.core.storage import create_storage
+from oacs.services.auth.sso import SsoClient
 from oacs.services.demo.ai_jobs import DemoAi
 from oacs.services.demo.holding import Holding
 from oacs.services.demo.media import BrowserSafeMedia
@@ -80,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if settings.is_production else "/openapi.json",
     )
     app.state.settings = settings
+    app.state.link_signer = LinkSigner(settings.media_signing_key.get_secret_value())
+    app.state.sso = SsoClient(settings)
     # The demo files under data/: read on first use, and empty if they are not there.
     demo_paths = DemoPaths.from_settings(settings)
     app.state.demo_store = DemoStore(demo_paths)

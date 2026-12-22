@@ -87,6 +87,15 @@ async def test_cli_creates_user(
     await engine.dispose()
     assert found is not None
 
+    # Grant and revoke by username, ignoring case.
+    grant = ["--username", username.upper(), "--role", "admin"]
+    assert await _run_in_thread(["grant-role", *grant]) == 0
+    assert "now has the role admin" in capsys.readouterr().out
+    assert await _run_in_thread(["revoke-role", *grant]) == 0
+    assert await _run_in_thread(["revoke-role", *grant]) == 1
+    assert "does not hold the role" in capsys.readouterr().err
+    assert await _run_in_thread(["grant-role", "--username", "nobody", "--role", "admin"]) == 1
+
 
 async def test_cli_reports_errors(
     database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

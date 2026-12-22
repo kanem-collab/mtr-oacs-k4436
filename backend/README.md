@@ -13,7 +13,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Docker.
 
 ```bash
 cd backend
-cp .env.example .env
+cp .env.example .env                 # then set the two database passwords in it
 uv sync                              # creates .venv with app + dev dependencies
 docker compose up -d db redis        # PostgreSQL on :5432, Redis on :6379
 uv run alembic upgrade head          # apply migrations
@@ -22,10 +22,11 @@ uv run celery -A oacs.jobs.app worker --loglevel=INFO       # second terminal
 uv run celery -A oacs.jobs.app beat --loglevel=INFO         # third, only for schedules
 ```
 
-Create the first account (there is no default one). The password is asked for twice:
+Create the first account (there is no default one). The password is asked for twice. Without
+`--role` the account can sign in but do nothing:
 
 ```bash
-uv run oacs create-user --username admin --display-name "OACS Admin"
+uv run oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 ```
 
 Load demo alarms, so the queue has data before OPMS access arrives (see Alarms and media):
@@ -39,13 +40,26 @@ Open http://localhost:8000/docs for the interactive API docs.
 
 To run everything in containers instead: `docker compose up --build`.
 
+### Passwords and keys
+
+Nothing secret is in the code or the compose files. Every setting can come from an `OACS_*`
+variable, `backend/.env` (development only, never committed), or a file in `/run/secrets` named
+after the variable in lower case, which is how a secrets store hands values to a container. With
+`OACS_ENVIRONMENT=staging` or `production` the backend does not start with a missing or
+well-known database password.
+
+A Docker database made before `OACS_DB_PASSWORD` existed has the password `oacs`: set that first,
+so the stack starts. To change a password, keeping the data, run
+`docker compose exec db psql -U oacs -c '\password oacs'`, then put the new one in `.env` and
+recreate the containers.
+
 ## Everyday commands
 
 | Task | Command |
 | ---- | ------- |
 | Run tests | `uv run pytest` |
 | Tests with coverage | `uv run pytest --cov=oacs` |
-| Tests against PostgreSQL | `docker compose exec db createdb -U oacs oacs_test` once, then `OACS_TEST_DATABASE_URL=postgresql+asyncpg://oacs:oacs@localhost:5432/oacs_test uv run pytest`. Tests marked `db` are skipped without it. The database is wiped on each run. |
+| Tests against PostgreSQL | `docker compose exec db createdb -U oacs oacs_test` once, then `OACS_TEST_DATABASE_URL=postgresql+asyncpg://oacs:<password>@localhost:5432/oacs_test uv run pytest`. Tests marked `db` are skipped without it. The database is wiped on each run. |
 | Lint | `uv run ruff check .` |
 | Format | `uv run ruff format .` |
 | Type check | `uv run mypy src` |
@@ -158,8 +172,9 @@ await publish(session, Event(type="alarm.labelled", data={"alarm_id": 42}))
 - **Send IDs, not records** (the limit is about 8 KB). Clients fetch details through the API, which
   applies permissions.
 - The handshake checks `Origin` against `OACS_CORS_ORIGINS`.
-- Clients must be signed in (see Authentication). **Not yet done:** per-user filtering; every
-  signed-in client gets every event. Add it with roles (see the TODO in `src/oacs/api/ws.py`).
+- Clients must be signed in, and receive only the events their permissions allow. List each new
+  kind of event in `services/auth/permissions.py`; an unlisted one reaches nobody. Permissions are
+  read when the socket connects, so a role change applies at the next connection.
 
 ## Authentication
 
@@ -170,6 +185,7 @@ The browser never sees the token, and nothing goes in `localStorage`.
 | -------- | - |
 | `POST /api/v1/auth/login` | `{"username", "password"}`. Sets the cookie; returns the user and when the session ends. 401 wrong credentials, 423 locked, 403 disabled. |
 | `POST /api/v1/auth/logout` | Ends the session and clears the cookie. |
+| `PUT /api/v1/auth/password` | `{"current_password", "new_password"}`. Changes your own password. Wrong guesses count towards the lockout. |
 | `GET /api/v1/auth/me` | The user and `session.ends_at`. Call it once on load and count down locally: every authenticated call counts as activity. |
 
 - A session ends after 30 minutes idle or 60 minutes in total (`OACS_SESSION_*`), and on
@@ -181,7 +197,69 @@ The browser never sees the token, and nothing goes in `localStorage`.
 - Every sign-in, failure, lockout, sign-out and expiry is written to `auth_events`.
 - A nightly job (`auth.purge_expired`, 03:15 Hong Kong time, run by beat) deletes sessions
   that ended over 30 days ago (`OACS_SESSION_RETENTION_DAYS`) and sign-in log rows past 180 days.
-- Not yet: roles and permissions, password change, rate limiting per user.
+- Someone with a temporary password (`must_change_password`: set by an administrator, or by
+  `create-user --must-change-password`) gets 403 `password_change_required` from everything but
+  `/auth/me`, `/auth/password` and `/auth/logout` until they change it.
+- Disabling or deleting an account, or resetting its password, ends all its sessions. Changing
+  your own password ends your other ones. An open WebSocket is rechecked every minute, so it
+  closes, or follows a role change, within that time.
+- Not yet: rate limiting per user.
+
+### Roles and permissions
+
+Routes check a **permission** (`alarms.review`, `ml.train` ...), never a role. A role is a set of
+permissions; a user can hold several, and they add up. The permissions are in
+`services/auth/permissions.py`. Changes apply from the user's next request; without the
+permission it answers 403 `permission_denied`.
+
+| Role | |
+| ---- | - |
+| `superadmin` | Every permission. For support and recovery: the database refuses to change or delete it, and the last active one cannot lose it. |
+| `admin` | Everything except `demo.maintain` (reset, clear, reload and rescan the demo data). |
+| `ml_engineer` | Review alarms; run and train models; import and export data; see the activity log. |
+| `maintenance_engineer` | Review alarms; export data; see AI and retraining status and the activity log. |
+| `operator` | Review alarms; see the dashboards. |
+| `viewer` | See alarms and dashboards. |
+
+All but `superadmin` follow Appendix B of the architecture document, a proposal until the Engineer
+approves it. Its rows for screens not built yet have no permission yet; add one with each screen.
+
+```bash
+uv run oacs grant-role --username jdoe --role superadmin
+uv run oacs revoke-role --username jdoe --role superadmin
+```
+
+- The migration gives `admin` to every account that already exists. Make the first superadmin
+  with `grant-role`.
+- **Every route on `protected` needs a permission**: `dependencies=[require_permission(...)]` on
+  the route or its router. A test fails if one is missing.
+- A new permission also needs a migration that adds it to `permissions` and to `superadmin`.
+- **Managing roles:** `GET/POST /api/v1/roles`, `GET/PATCH/DELETE /api/v1/roles/{code}` and
+  `GET /api/v1/permissions`, with `roles.manage`. Nobody can create or change a role that has a
+  permission they lack themselves. Default roles can be changed but not deleted, and a role
+  someone holds cannot be deleted.
+- **Lines.** `uv run oacs set-lines --username jdoe --lines tml tcl` sets the lines a user covers
+  (`--lines` alone clears them; the lines must exist, see `seed-alarms`). The Alarm Queue starts
+  filtered to them. It is a default, not a limit: users can still open other lines, and someone
+  without lines starts with all. Waiting on MTR for which staff cover each line.
+- **Managing users:** `/api/v1/users` lists, creates, edits, disables and deletes accounts, sets
+  their roles and lines, and resets passwords, with `users.manage`. You can only act on someone
+  whose permissions you all hold yourself, so an `admin` cannot touch a `superadmin` or make one.
+  New and reset passwords are temporary (`must_change_password`).
+- **Single sign-on** (optional, off by default) works with any OpenID Connect provider: set
+  `OACS_SSO_ISSUER`, `OACS_SSO_CLIENT_ID`, `OACS_SSO_CLIENT_SECRET` and `OACS_SSO_REDIRECT_URL`,
+  and the sign-in page offers it next to the password form. The provider only says who someone
+  is: an administrator must already have created the account, with the same email
+  (`OACS_SSO_USER_CLAIM`), and gives it its roles. Signing out ends the OACS session only, not
+  the provider's. MTR has not named its provider yet, so this has only met a test one.
+- **Connected systems** (ML service, OPMS connector, Data Studio) call the API with their own key,
+  `Authorization: Bearer oacs_...`, not a person's account. `/api/v1/systems` registers them and
+  makes and revokes keys, with `systems.manage`. Each system has only the permissions it is given,
+  which can never include managing users, roles or systems. Keys expire (a year by default), are
+  stored as a digest, and are shown once. To replace one, make the new key, change the system
+  over, then revoke the old one. Rate limits and approved views for them are not built yet.
+- Not yet: the screens to manage users, roles and connected systems. Operators cannot see the activity log until it can show them
+  only their own entries.
 
 ## Alarms and media
 
@@ -207,6 +285,11 @@ stored). The migration creates them empty.
 - **Files** are read through `core/storage.py` by key, never by path. Keys are relative to
   `OACS_MEDIA_ROOT` (default `../data`, for running from `backend/`). Moving to S3 will be a new
   storage class chosen by settings.
+- **Links to files** in alarm responses are signed with `OACS_MEDIA_SIGNING_KEY` and open that one
+  file for 5 to 10 minutes (`OACS_MEDIA_LINK_MINUTES`). They are only given to callers with
+  `alarms.view`, and are the same for a few minutes so the browser can cache. Without a live link
+  the route checks the session as usual. A link keeps working until it expires, even if its user
+  signs out.
 - **Not yet:** station and chainage (waiting on NANNAR's section format and MTR's mapping table),
   labels and verdicts, the OPMS connector.
 
@@ -216,8 +299,10 @@ The web client's demo features (alarm queue events, verification, AI runs, batch
 retraining, the holding area, uploads, exports) used to be an Express server in
 `demo/app/server/`. They now live here, in `api/demo/` and `services/demo/`, under `/api/v1`
 with the same request and response shapes, and behind sign-in like every other route.
-`GET /api/v1/media?path=` also accepts `?token=` equal to `OACS_MEDIA_TOKEN`, so Label Studio
-can fetch clips without a session.
+`GET /api/v1/media?path=` also accepts a signed link to one file, which Label Studio gets so it can
+fetch clips without a session. Those links last `OACS_LABEL_STUDIO_LINK_DAYS` (7 to 14 days by
+default), because Label Studio keeps them in its tasks. They replace `OACS_MEDIA_TOKEN`, one
+fixed token that opened every file; tasks made with it need sending again.
 
 - **Data stays in files.** `services/demo/store.py` keeps the JSONL files under
   `<OACS_DEMO_REPO_ROOT>/data/curated` in memory, writes them in the same format, and reloads a

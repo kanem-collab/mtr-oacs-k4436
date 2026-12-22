@@ -6,7 +6,7 @@ from datetime import date, datetime
 from pydantic import BaseModel
 
 from oacs.models.alarms import Alarm, MediaFile
-from oacs.schemas.alarms.media import MediaOut, media_url
+from oacs.schemas.alarms.media import MediaLinks, MediaOut
 
 # The image shown in lists: the left camera's, else the right's.
 THUMBNAIL_ORDER = ("left", "right")
@@ -44,8 +44,8 @@ class AlarmSummary(BaseModel):
     thumbnail_url: str | None
 
     @classmethod
-    def build(cls, alarm: Alarm) -> "AlarmSummary":
-        return cls(**_summary_fields(alarm))
+    def build(cls, alarm: Alarm, links: MediaLinks) -> "AlarmSummary":
+        return cls(**_summary_fields(alarm, links))
 
 
 class AlarmDetail(AlarmSummary):
@@ -56,12 +56,12 @@ class AlarmDetail(AlarmSummary):
     updated_at: datetime
 
     @classmethod
-    def build(cls, alarm: Alarm) -> "AlarmDetail":
+    def build(cls, alarm: Alarm, links: MediaLinks) -> "AlarmDetail":
         return cls(
-            **_summary_fields(alarm),
+            **_summary_fields(alarm, links),
             fault_item=alarm.fault_item,
             opms_state=alarm.opms_state,
-            media=[MediaOut.build(m) for m in alarm.media],
+            media=[MediaOut.build(m, links) for m in alarm.media],
             created_at=alarm.created_at,
             updated_at=alarm.updated_at,
         )
@@ -73,7 +73,7 @@ class AlarmPage(BaseModel):
     next_cursor: str | None
 
 
-def _summary_fields(alarm: Alarm) -> dict[str, object]:
+def _summary_fields(alarm: Alarm, links: MediaLinks) -> dict[str, object]:
     thumb = thumbnail(alarm.media)
     return {
         "id": alarm.id,
@@ -94,7 +94,7 @@ def _summary_fields(alarm: Alarm) -> dict[str, object]:
         "context_label": alarm.context_label,
         "verification_status": alarm.verification_status,
         "media_complete": alarm.media_complete,
-        "thumbnail_url": media_url(thumb.id) if thumb else None,
+        "thumbnail_url": links.url(thumb.id) if thumb else None,
     }
 
 

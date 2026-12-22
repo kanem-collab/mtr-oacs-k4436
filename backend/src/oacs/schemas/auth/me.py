@@ -7,6 +7,11 @@ from oacs.services.auth.sessions import AuthContext, ends_at
 from oacs.settings import Settings
 
 
+class RoleOut(BaseModel):
+    code: str
+    name: str
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     username: str
@@ -27,9 +32,14 @@ class SessionOut(BaseModel):
 class MeResponse(BaseModel):
     user: UserOut
     session: SessionOut
+    roles: list[RoleOut]
+    # What the MMI may show. The server checks each request itself, whatever is shown.
+    permissions: list[str]
+    # Codes of the lines the user covers: what the MMI's line filters start with. Empty means all.
+    lines: list[str]
 
     @classmethod
-    def build(cls, context: AuthContext, settings: Settings) -> "MeResponse":
+    def build(cls, context: AuthContext, settings: Settings, lines: list[str]) -> "MeResponse":
         user, session = context.user, context.session
         return cls(
             user=UserOut(
@@ -37,11 +47,14 @@ class MeResponse(BaseModel):
                 username=user.username,
                 display_name=user.display_name,
                 email=user.email,
-                must_change_password=user.must_change_password,
+                must_change_password=context.must_change_password,
             ),
             session=SessionOut(
                 ends_at=ends_at(session, settings),
                 expires_at=session.expires_at,
                 idle_timeout_seconds=int(settings.session_idle_timeout.total_seconds()),
             ),
+            roles=[RoleOut(code=code, name=name) for code, name in context.roles.items()],
+            permissions=sorted(context.permissions),
+            lines=lines,
         )

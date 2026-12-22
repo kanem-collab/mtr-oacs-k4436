@@ -10,11 +10,13 @@ from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
 from oacs.api.demo._http import DEFAULT_REVIEWER, BodyError, Store, error, js_json, read_body
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.js import get
 from oacs.services.demo.uploads import MAX_FILE_BYTES, MAX_FILES, IncomingFile, Uploads
 
-router = APIRouter()
+router = APIRouter(dependencies=[require_permission(Permission.DATA_IMPORT)])
 
 
 def get_uploads(request: Request) -> Uploads:

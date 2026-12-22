@@ -5,18 +5,21 @@ import {
   SunOutlined,
   AppstoreOutlined,
   LineChartOutlined,
+  LockOutlined,
   LogoutOutlined,
   SettingOutlined,
   AlertOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
-import { App, Button, Dropdown, Input, Modal, Space, Spin, Tooltip, Typography } from "antd";
+import { App, Button, Dropdown, Input, Modal, Result, Space, Spin, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useReviewer, useThemeMode } from "./main";
-import { fetchMe, logout, type Me } from "./api";
+import { MeContext } from "./me";
+import { SSO_STARTED_KEY, fetchMe, logout, type Me } from "./api";
 import { SessionWarning, formatRemaining, useSessionCountdown } from "./components/SessionTimer";
+import { ChangePasswordModal, ChangePasswordPage } from "./components/ChangePassword";
 import { AdminPage } from "./pages/Admin";
 import { LoginPage } from "./pages/Login";
 import { AlarmQueue } from "./pages/AlarmQueue";
@@ -26,15 +29,13 @@ import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
 
-const menuRoute = {
-  path: "/",
-  routes: [
-    { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined /> },
-    { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined /> },
-    { path: "/performance", name: "Model Performance", icon: <LineChartOutlined /> },
-    { path: "/admin", name: "Admin", icon: <SettingOutlined /> },
-  ],
-};
+/** The side menu; each page needs a permission. */
+const MENU = [
+  { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view" },
+  { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view" },
+  { path: "/performance", name: "Model Performance", icon: <LineChartOutlined />, needs: "dashboard.view" },
+  { path: "/admin", name: "Admin", icon: <SettingOutlined />, needs: "ml.view" },
+];
 
 function Logo({ collapsed = false, onDark = false, width = 118 }: { collapsed?: boolean; onDark?: boolean; width?: number }) {
   if (collapsed) {
@@ -127,6 +128,7 @@ function UserMenu({
   sessionRemaining,
   dark,
   onProfile,
+  onChangePassword,
   onToggleTheme,
   onSignOut,
 }: {
@@ -134,6 +136,7 @@ function UserMenu({
   sessionRemaining: number | null;
   dark: boolean;
   onProfile: () => void;
+  onChangePassword: () => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
 }) {
@@ -175,6 +178,7 @@ function UserMenu({
       </div>
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "0 4px 6px" }} />
       {row(<UserOutlined />, "Profile settings", onProfile)}
+      {row(<LockOutlined />, "Change password", onChangePassword)}
       {row(dark ? <SunOutlined /> : <MoonOutlined />, dark ? "Light mode" : "Dark mode", onToggleTheme)}
       <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "6px 4px" }} />
       {row(<LogoutOutlined />, "Sign out", onSignOut)}
@@ -193,10 +197,19 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     fetchMe()
-      .then(setMe)
+      .then((current) => {
+        // Back from single sign-on: as after the password form, verdicts are now this
+        // person's, not those of whoever used this browser last.
+        if (current && sessionStorage.getItem(SSO_STARTED_KEY)) {
+          sessionStorage.removeItem(SSO_STARTED_KEY);
+          setReviewer(current.user.username);
+        }
+        setMe(current);
+      })
       .catch(() => setMe(null));
   }, []);
 
@@ -247,7 +260,33 @@ export function AppShell() {
     setMe(null);
   };
 
+  const passwordChanged = (updated: Me) => {
+    setMe(updated);
+    setPasswordOpen(false);
+    message.success("Password changed");
+  };
+
+  if (me.user.must_change_password) {
+    return <ChangePasswordPage onChanged={passwordChanged} onSignOut={() => void signOut()} />;
+  }
+
+  const menu = MENU.filter((item) => me.permissions.includes(item.needs));
+  const roleNames = me.roles.map((role) => role.name).join(", ");
+  const lineNames = me.lines.map((code) => code.toUpperCase()).join(", ");
+
+  if (menu.length === 0) {
+    return (
+      <Result
+        status="403"
+        title="No access yet"
+        subTitle="Your account has no role that opens a page. Ask an administrator to give you one."
+        extra={<Button onClick={() => void signOut()}>Sign out</Button>}
+      />
+    );
+  }
+
   return (
+    <MeContext.Provider value={me}>
     <ProConfigProvider dark={dark}>
       <ProLayout
         title="OACS"
@@ -323,7 +362,7 @@ export function AppShell() {
         siderWidth={kodiflyTokens.siderWidth}
         collapsedButtonRender={false}
         location={{ pathname: location.pathname }}
-        route={menuRoute}
+        route={{ path: "/", routes: menu }}
         token={{
           header: { heightLayoutHeader: kodiflyTokens.headerHeight },
           sider: {
@@ -355,6 +394,10 @@ export function AppShell() {
                     sessionRemaining={remaining}
                     dark={dark}
                     onProfile={() => setProfileOpen(true)}
+                    onChangePassword={() => {
+                      setMenuOpen(false);
+                      setPasswordOpen(true);
+                    }}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -395,6 +438,10 @@ export function AppShell() {
                     sessionRemaining={remaining}
                     dark={dark}
                     onProfile={() => setProfileOpen(true)}
+                    onChangePassword={() => {
+                      setMenuOpen(false);
+                      setPasswordOpen(true);
+                    }}
                     onToggleTheme={toggle}
                     onSignOut={signOut}
                   />
@@ -425,7 +472,9 @@ export function AppShell() {
                     <Typography.Text ellipsis style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
                       {reviewer || "Reviewer"}
                     </Typography.Text>
-                    {/* TODO: show the reviewer role here once roles are available */}
+                    <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
+                      {[roleNames, lineNames].filter(Boolean).join(" · ")}
+                    </Typography.Text>
                   </div>
                   <EllipsisOutlined rotate={90} style={{ color: "rgba(255,255,255,0.6)", fontSize: 18, flex: "none" }} />
                 </div>
@@ -443,7 +492,7 @@ export function AppShell() {
         )}
       >
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Navigate to={menu[0].path} replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/alarm-queue" element={<AlarmQueue />} />
           {/* Old address, kept so existing links and bookmarks still work. */}
@@ -452,11 +501,16 @@ export function AppShell() {
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
           <Route path="/performance" element={<ModelPerformancePage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          {me.permissions.includes("ml.view") && <Route path="/admin" element={<AdminPage />} />}
+          <Route path="*" element={<Navigate to={menu[0].path} replace />} />
         </Routes>
       </ProLayout>
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <ChangePasswordModal
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+        onChanged={passwordChanged}
+      />
       <SessionWarning
         remaining={remaining}
         atMaximum={atMaximum}
@@ -464,5 +518,6 @@ export function AppShell() {
         onSignOut={() => void signOut()}
       />
     </ProConfigProvider>
+    </MeContext.Provider>
   );
 }

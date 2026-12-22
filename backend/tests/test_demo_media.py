@@ -1,14 +1,17 @@
-"""GET /api/v1/media?path=...: ranges, path safety, and the media token for Label Studio."""
+"""GET /api/v1/media?path=...: ranges, path safety, and signed links for Label Studio."""
 
 from collections.abc import AsyncIterator
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
 from httpx2 import AsyncClient
 
-from oacs.api.demo import media as media_route
 from oacs.services.auth.errors import NotAuthenticatedError
+from oacs.services.auth.sessions import AuthContext
+from oacs.services.demo.clips import media_url
+from oacs.services.demo.paths import DemoPaths
 from tests.demo_data import create_demo_app, open_client
 
 API = "/api/v1/media"
@@ -35,9 +38,13 @@ def fake_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
     async def authenticate(_db: object, token: str | None, *_: object, **__: object) -> object:
         if token != SESSION:
             raise NotAuthenticatedError()
-        return object()
+        return AuthContext(
+            user=MagicMock(must_change_password=False),
+            session=MagicMock(),
+            permissions=frozenset({"alarms.view"}),
+        )
 
-    monkeypatch.setattr(media_route, "authenticate_token", authenticate)
+    monkeypatch.setattr("oacs.api.deps.authenticate_token", authenticate)
 
 
 async def client_for(app: FastAPI, *, session: bool = True) -> AsyncIterator[AsyncClient]:
@@ -127,30 +134,25 @@ async def test_missing_path_and_empty_file(media: AsyncClient) -> None:
     assert (empty.status_code, empty.text) == (409, "zero-byte file")
 
 
-async def test_needs_a_session_without_a_token(root: Path) -> None:
+async def test_needs_a_session(root: Path) -> None:
     async for client in client_for(create_demo_app(root), session=False):
         assert (await client.get(url("data/clips/b.jpg"))).status_code == 401
-        # No token is configured, so a token does not help.
-        assert (await client.get(url("data/clips/b.jpg") + "&token=x")).status_code == 401
+        made_up = url("data/clips/b.jpg") + "&expires=9999999999&signature=x"
+        assert (await client.get(made_up)).status_code == 401
 
 
-async def test_media_token_instead_of_a_session(root: Path) -> None:
-    app = create_demo_app(root, media_token="s3cret-token")
+async def test_label_studio_link_instead_of_a_session(root: Path) -> None:
+    app = create_demo_app(root, media_signing_key="k" * 32, label_studio_media_base="http://test/")
+    link = media_url(DemoPaths.from_settings(app.state.settings), "data/clips/b.jpg")
     async for client in client_for(app, session=False):
-        ok = await client.get(url("data/clips/b.jpg") + "&token=s3cret-token")
+        ok = await client.get(link)
         assert ok.status_code == 200
         assert ok.content == b"\xff\xd8 jpeg"
-        wrong = await client.get(url("data/clips/b.jpg") + "&token=wrong")
-        assert wrong.status_code == 401
-        # The token never opens anything but this route.
-        other = await client.get("/api/v1/events?token=s3cret-token")
-        assert other.status_code == 401
-
-
-async def test_session_still_works_with_a_token_configured(root: Path) -> None:
-    app = create_demo_app(root, media_token="s3cret-token")
-    async for client in client_for(app):
-        assert (await client.get(url("data/clips/b.jpg"))).status_code == 200
+        # It opens that file only, and no other route.
+        other_file = link.replace("b.jpg", "a.browser.mp4")
+        assert (await client.get(other_file)).status_code == 401
+        other_route = link.replace("/media?", "/events?")
+        assert (await client.get(other_route)).status_code == 401
 
 
 def test_demo_media_and_alarm_media_routes_are_separate(root: Path) -> None:

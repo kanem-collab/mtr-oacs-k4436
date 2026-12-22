@@ -4,26 +4,35 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 
-from oacs.api.deps import DbSession, MediaStorage
+from oacs.api.deps import AppSettings, Client, DbSession, MediaStorage
+from oacs.api.media.access import check_media_access
 from oacs.core.byte_range import RangeNotSatisfiableError, parse_range
 from oacs.core.errors import ErrorResponse
 from oacs.core.storage import MediaNotFoundError
+from oacs.schemas.alarms.media import media_subject
 from oacs.services.alarms.queries import get_media_file
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Files never change once stored, but they need a session to read, so only the browser may
-# cache them, and only briefly.
+# Files never change once stored, but reading them needs a session or a link, so only the
+# browser may cache them, and only briefly.
 CACHE_CONTROL = "private, max-age=300"
+
+
+async def content_access(
+    media_id: uuid.UUID, request: Request, settings: AppSettings, client: Client
+) -> None:
+    await check_media_access(request, settings, client, media_subject(media_id))
 
 
 @router.get(
     "/{media_id}/content",
+    dependencies=[Depends(content_access)],
     response_class=StreamingResponse,
     responses={
         200: {"content": {"video/mp4": {}, "image/jpeg": {}}, "description": "The whole file"},

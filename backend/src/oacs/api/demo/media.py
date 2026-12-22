@@ -1,13 +1,12 @@
 """GET /media?path=...: demo video and images by repo-relative path, with byte ranges.
 
-Needs a session, or ``token`` equal to the configured media token: Label Studio fetches clips
-through this URL from another origin, without a session.
+Needs a session, or a signed link to the file: Label Studio fetches clips through this URL from
+another origin, without a session.
 """
 
 import logging
 import os
 import re
-import secrets
 from collections.abc import AsyncIterator
 
 import anyio
@@ -16,8 +15,8 @@ from fastapi.responses import StreamingResponse
 
 from oacs.api.demo._http import Media, Paths
 from oacs.api.deps import AppSettings, Client
-from oacs.core.db import session_scope
-from oacs.services.auth.sessions import authenticate_token
+from oacs.api.media.access import check_media_access
+from oacs.services.demo.clips import link_subject
 from oacs.services.demo.media import content_type, resolve_safe
 
 logger = logging.getLogger(__name__)
@@ -30,14 +29,8 @@ _HTML = "text/html; charset=utf-8"
 
 
 async def media_access(request: Request, settings: AppSettings, client: Client) -> None:
-    """A valid ``token`` query parameter, or else a signed-in session (401 otherwise)."""
-    expected = settings.media_token.get_secret_value()
-    given = request.query_params.get("token")
-    if expected and given and secrets.compare_digest(given.encode(), expected.encode()):
-        return
-    token = request.cookies.get(settings.session_cookie_name)
-    async with session_scope(request.app.state.session_factory) as db:
-        await authenticate_token(db, token, settings, client=client)
+    subject = link_subject(request.query_params.get("path", ""))
+    await check_media_access(request, settings, client, subject)
 
 
 def _file_size(path: str) -> int | None:

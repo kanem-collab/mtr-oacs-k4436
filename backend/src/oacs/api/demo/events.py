@@ -17,6 +17,8 @@ from oacs.api.demo._http import (
     js_json,
     read_body,
 )
+from oacs.api.deps import require_permission
+from oacs.services.auth.permissions import Permission
 from oacs.services.demo import js
 from oacs.services.demo.js import get
 from oacs.services.demo.label_studio import label_studio_url, list_projects, read_corrections
@@ -26,7 +28,7 @@ from oacs.services.demo.queue import list_events
 router = APIRouter()
 
 
-@router.get("/events")
+@router.get("/events", dependencies=[require_permission(Permission.ALARMS_VIEW)])
 async def events(store: Store, q: Query) -> Response:
     """Events newest first, filtered and a page at a time: ``{total, page, pageSize, items}``.
 
@@ -37,14 +39,14 @@ async def events(store: Store, q: Query) -> Response:
     return js_json(list_events(store.all_views(), q))
 
 
-@router.get("/events/{event_id}")
+@router.get("/events/{event_id}", dependencies=[require_permission(Permission.ALARMS_VIEW)])
 async def event(event_id: str, store: Store) -> Response:
     """One event with its AI results, label, segments and comments."""
     view = store.get_view(event_id)
     return error(404, NOT_FOUND) if view is None else js_json(view)
 
 
-@router.delete("/events/{event_id}")
+@router.delete("/events/{event_id}", dependencies=[require_permission(Permission.ALARMS_DELETE)])
 async def delete_event(event_id: str, store: Store) -> Response:
     """Remove an event and its labels, segments, comments and AI results from the files."""
     if not await store.delete_event(event_id, DEFAULT_REVIEWER):
@@ -52,7 +54,10 @@ async def delete_event(event_id: str, store: Store) -> Response:
     return js_json({"ok": True, "event_id": event_id})
 
 
-@router.post("/events/{event_id}/label-studio-window")
+@router.post(
+    "/events/{event_id}/label-studio-window",
+    dependencies=[require_permission(Permission.ALARMS_REVIEW)],
+)
 async def label_studio_window(
     event_id: str, request: Request, store: Store, paths: Paths
 ) -> Response:
@@ -85,7 +90,9 @@ async def label_studio_window(
     return js_json(result)
 
 
-@router.get("/events/{event_id}/corrections")
+@router.get(
+    "/events/{event_id}/corrections", dependencies=[require_permission(Permission.ALARMS_VIEW)]
+)
 async def corrections(event_id: str, store: Store, paths: Paths) -> Response:
     """What reviewers saved in Label Studio for this event."""
     if not store.has_event(event_id):
@@ -98,7 +105,7 @@ async def corrections(event_id: str, store: Store, paths: Paths) -> Response:
     )
 
 
-@router.get("/label-studio/projects")
+@router.get("/label-studio/projects", dependencies=[require_permission(Permission.ALARMS_VIEW)])
 async def label_studio_projects(paths: Paths) -> Response:
     """Label Studio projects a detection can be sent to, and the default one."""
     return js_json(await list_projects(paths))

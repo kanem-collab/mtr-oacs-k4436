@@ -629,10 +629,34 @@ export interface SessionInfo {
 export interface Me {
   user: SignedInUser;
   session: SessionInfo;
+  roles: { code: string; name: string }[];
+  /** What the user may do, e.g. "ml.train". See useCan in me.ts. */
+  permissions: string[];
+  /** Codes of the lines the user covers; empty when not assigned to any. */
+  lines: string[];
 }
 
 export const login = (username: string, password: string) =>
   jsonFetch<Me>(`${AUTH}/login`, { method: "POST", body: JSON.stringify({ username, password }) });
+
+/** Whether to offer single sign-on. Off, if the backend cannot say. */
+export const fetchSso = () =>
+  jsonFetch<{ enabled: boolean; name: string }>(`${AUTH}/sso`).catch(() => ({
+    enabled: false,
+    name: "",
+  }));
+
+/** Opened by the browser itself, which the backend sends on to the provider. */
+export const SSO_LOGIN_URL = `${AUTH}/sso/login`;
+
+/** Set while the browser is away at the provider, so its return counts as a new sign-in. */
+export const SSO_STARTED_KEY = "oacs.sso-started";
+
+export const changePassword = (current_password: string, new_password: string) =>
+  jsonFetch<Me>(`${AUTH}/password`, {
+    method: "PUT",
+    body: JSON.stringify({ current_password, new_password }),
+  });
 
 /** The signed-in user, or null when there is no live session. Counts as activity. */
 export async function fetchMe(): Promise<Me | null> {

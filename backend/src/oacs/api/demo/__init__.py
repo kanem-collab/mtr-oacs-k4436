@@ -3,7 +3,7 @@ bodies and responses: the event catalog and its reviews, dashboard numbers, expo
 Studio hand-off, media, the AI models and the alarm queue.
 
 ``router`` is mounted behind the sign-in check. ``media_router`` is not: GET /media checks the
-session itself, because it also accepts the media token Label Studio uses.
+session itself, because it also accepts the signed links Label Studio uses.
 """
 
 from enum import Enum

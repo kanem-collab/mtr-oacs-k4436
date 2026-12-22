@@ -54,7 +54,7 @@ python3 ../ai/scripts/build_event_catalog.py
 
 # backend: dependencies, migrations, a user
 cd ../backend && cp -n .env.example .env && uv sync && uv run alembic upgrade head
-uv run oacs create-user --username admin --display-name "OACS Admin"
+uv run oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 
 # client
 cd ../frontend && npm install
@@ -82,7 +82,7 @@ stack instead). See [Docker](#docker) below for the built client behind nginx.
 
 Sign-in is the backend's session API: `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`
 and `GET /api/v1/auth/me`, with an httpOnly `oacs_session` cookie scoped to `/api`. Every
-other API route needs it too (the media route also accepts `OACS_MEDIA_TOKEN`, for Label Studio).
+other API route needs it too (the media routes also accept a signed link).
 
 In development the browser calls the backend directly at `VITE_OACS_API_URL` (default
 `http://localhost:8000`). The backend is another origin there, so:
@@ -158,7 +158,7 @@ From the repo root:
 ```bash
 docker compose up --build -d                  # build + start in the background
 docker compose run --rm migrate               # once, and after new migrations
-docker compose exec api oacs create-user --username admin --display-name "OACS Admin"
+docker compose exec api oacs create-user --username admin --display-name "OACS Admin" --role superadmin
 open http://localhost:8080                    # nginx: the UI, with /api/v1 forwarded to the backend
 docker compose logs -f api web                # follow logs
 docker compose down                           # stop (add -v to delete the database)

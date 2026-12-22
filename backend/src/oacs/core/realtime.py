@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import asyncpg
@@ -28,20 +30,23 @@ class ConnectionManager:
     """The WebSocket clients connected to this process."""
 
     def __init__(self) -> None:
-        self._clients: set[WebSocket] = set()
+        # Each client with a function saying whether it may receive an event of a given type.
+        self._clients: dict[WebSocket, Callable[[str], bool]] = {}
 
     @property
     def count(self) -> int:
         return len(self._clients)
 
-    def add(self, websocket: WebSocket) -> None:
-        self._clients.add(websocket)
+    def add(self, websocket: WebSocket, can_receive: Callable[[str], bool]) -> None:
+        self._clients[websocket] = can_receive
 
     def remove(self, websocket: WebSocket) -> None:
-        self._clients.discard(websocket)
+        self._clients.pop(websocket, None)
 
     async def broadcast(self, message: str) -> None:
-        clients = list(self._clients)
+        """Send an event (JSON with a ``type``) to the clients allowed to receive it."""
+        event_type = str(json.loads(message)["type"])
+        clients = [ws for ws, allowed in self._clients.items() if allowed(event_type)]
         results = await asyncio.gather(
             *(asyncio.wait_for(ws.send_text(message), SEND_TIMEOUT_SECONDS) for ws in clients),
             return_exceptions=True,

@@ -3,8 +3,10 @@ and the URL Label Studio fetches it from (retrain.ts)."""
 
 import os
 import re
+from datetime import timedelta
 from typing import Any
 
+from oacs.core.signed_links import LinkSigner
 from oacs.services.demo import js
 from oacs.services.demo.label_studio import run_process
 from oacs.services.demo.paths import DemoPaths
@@ -94,14 +96,18 @@ def _local_files_video_url(repo_rel: str) -> str:
     return "/data/local-files/?d=" + "/".join(js.encode_uri_component(p) for p in rel.split("/"))
 
 
+def link_subject(rel: str) -> str:
+    """What a link to this file on GET /api/v1/media is signed for."""
+    return f"demo:{rel}"
+
+
 def media_url(paths: DemoPaths, rel: str) -> str:
-    """The token URL of a file on GET /api/v1/media, for Label Studio on another origin."""
+    """A signed link to a file on GET /api/v1/media, for Label Studio on another origin."""
+    lifetime = timedelta(days=paths.label_studio_link_days)
+    query = LinkSigner(paths.media_signing_key).query(link_subject(rel), lifetime)
     base = paths.label_studio_media_base
     base = base[:-1] if base.endswith("/") else base
-    return (
-        f"{base}/api/v1/media?path={js.encode_uri_component(rel)}"
-        f"&token={js.encode_uri_component(paths.media_token)}"
-    )
+    return f"{base}/api/v1/media?path={js.encode_uri_component(rel)}&{query}"
 
 
 def video_url_for_label_studio(paths: DemoPaths, repo_rel: str) -> str:
@@ -110,6 +116,8 @@ def video_url_for_label_studio(paths: DemoPaths, repo_rel: str) -> str:
     data_root = paths.data_dir
     if abs_path == data_root or abs_path.startswith(data_root + os.sep):
         return _local_files_video_url(repo_rel)
-    if paths.label_studio_media_base and paths.media_token:
+    if paths.label_studio_media_base and paths.media_signing_key:
         return media_url(paths, repo_rel)
-    raise ValueError("clip is outside data/; set LABEL_STUDIO_MEDIA_BASE and OACS_MEDIA_TOKEN")
+    raise ValueError(
+        "clip is outside data/; set OACS_LABEL_STUDIO_MEDIA_BASE and OACS_MEDIA_SIGNING_KEY"
+    )

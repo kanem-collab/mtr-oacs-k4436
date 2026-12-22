@@ -36,6 +36,25 @@ class SignInResult:
     token: str
 
 
+def check_not_locked(user: User, now: datetime) -> None:
+    if user.locked_until is not None and user.locked_until > now:
+        raise AccountLockedError(math.ceil((user.locked_until - now).total_seconds() / 60))
+
+
+async def count_failed_password(
+    db: AsyncSession, user: User, settings: Settings, *, client: ClientInfo, now: datetime
+) -> None:
+    """Log a wrong password, and lock the account if there have been too many in a row. The
+    caller must hold the user's row lock."""
+    user.failed_login_count += 1
+    await record_event(db, "login_failed", client=client, user_id=user.id, reason="bad_password")
+    if user.failed_login_count >= settings.login_max_failed_attempts:
+        # Start the count again, so one more miss after the lockout does not relock.
+        user.failed_login_count = 0
+        user.locked_until = now + settings.login_lockout
+        await record_event(db, "account_locked", client=client, user_id=user.id)
+
+
 async def sign_in(
     db: AsyncSession,
     username: str,
@@ -68,7 +87,7 @@ async def sign_in(
     if user.locked_until is not None and user.locked_until > now:
         await record_event(db, "login_failed", client=client, user_id=user.id, reason="locked")
         if password_ok:
-            raise AccountLockedError(math.ceil((user.locked_until - now).total_seconds() / 60))
+            check_not_locked(user, now)
         raise InvalidCredentialsError()
 
     if not user.is_active:
@@ -78,15 +97,7 @@ async def sign_in(
         raise InvalidCredentialsError()
 
     if not password_ok:
-        user.failed_login_count += 1
-        await record_event(
-            db, "login_failed", client=client, user_id=user.id, reason="bad_password"
-        )
-        if user.failed_login_count >= settings.login_max_failed_attempts:
-            # Start the count again, so one more miss after the lockout does not relock.
-            user.failed_login_count = 0
-            user.locked_until = now + settings.login_lockout
-            await record_event(db, "account_locked", client=client, user_id=user.id)
+        await count_failed_password(db, user, settings, client=client, now=now)
         raise InvalidCredentialsError()
 
     user.failed_login_count = 0

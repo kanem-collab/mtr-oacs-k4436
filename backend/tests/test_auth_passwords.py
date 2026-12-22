@@ -62,7 +62,13 @@ def test_policy_accepts() -> None:
 def test_cookie_secure_default(
     environment: Environment, override: bool | None, secure: bool
 ) -> None:
-    settings = Settings(environment=environment, session_cookie_secure=override, _env_file=None)
+    settings = Settings(
+        environment=environment,
+        database_password="a-real-one",
+        media_signing_key="k" * 32,
+        session_cookie_secure=override,
+        _env_file=None,
+    )
     assert settings.cookie_secure is secure
 
 

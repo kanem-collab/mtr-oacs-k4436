@@ -160,7 +160,9 @@ async def test_detail(api: AsyncClient) -> None:
     assert {(m["kind"], m["camera"]) for m in body["media"]} == {
         (k, c) for k in ("image", "video") for c in ("left", "right")
     }
-    assert all(m["url"] == f"/api/v1/media/{m['id']}/content" for m in body["media"])
+    assert all(
+        m["url"].startswith(f"/api/v1/media/{m['id']}/content?expires=") for m in body["media"]
+    )
     assert "raw_record" not in body
     assert body["thumbnail_url"] in {m["url"] for m in body["media"]}
 

@@ -12,6 +12,7 @@ export interface VerificationModalsProps {
   setVlmOpen: (open: boolean) => void;
   analyzing: boolean;
   runVlm: () => Promise<void>;
+  canRunAi: boolean;
   sparkModelVersion: string | null;
   aiDets: Det[];
   stagedCount: number;
@@ -28,6 +29,7 @@ export function VerificationModals(props: VerificationModalsProps) {
     setVlmOpen,
     analyzing,
     runVlm,
+    canRunAi,
     sparkModelVersion,
     aiDets,
     stagedCount,
@@ -57,7 +59,7 @@ export function VerificationModals(props: VerificationModalsProps) {
         onCancel={() => setVlmOpen(false)}
         title="AI Validation"
         footer={[
-          <Button key="rerun" loading={analyzing} onClick={() => void runVlm()}>
+          canRunAi && <Button key="rerun" loading={analyzing} onClick={() => void runVlm()}>
             Re-run
           </Button>,
           <Button key="close" type="primary" onClick={() => setVlmOpen(false)}>

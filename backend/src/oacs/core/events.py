@@ -20,7 +20,9 @@ MAX_PAYLOAD_BYTES = 7900
 
 
 class Event(BaseModel):
-    type: str  # dotted name, e.g. "alarm.labelled", "job.finished"
+    # Dotted name, e.g. "alarm.labelled", "job.finished". The first part decides who receives it:
+    # list new ones in services/auth/permissions.py, or nobody will.
+    type: str
     data: dict[str, Any] = {}
     occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
