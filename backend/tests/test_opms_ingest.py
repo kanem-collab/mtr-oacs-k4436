@@ -30,6 +30,8 @@ def test_unknown_values_are_kept_and_night_belongs_to_the_day_before() -> None:
     record = to_record(RAW | changed, "tml")
     assert (record.fault_section, record.track) == ("南昌站-HTD_E1", "?")
     assert record.operating_day == date(2026, 12, 14)
+    erl = to_record(RAW | {"faultSection": "上水-粉岭"}, "erl")
+    assert erl.fault_section == "Sheung Shui - Fanling"
     late = to_record(RAW, "tml", cutoff=time(5, 30))
     assert late.operating_day == date(2026, 12, 14)
 

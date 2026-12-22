@@ -51,6 +51,11 @@ STATIONS = {
     "沙田围": "Sha Tin Wai", "第一城": "City One", "石门": "Shek Mun",
     "大水坑": "Tai Shui Hang", "恒安": "Heng On", "马鞍山": "Ma On Shan",
     "乌溪沙": "Wu Kai Sha",
+    # East Rail Line
+    "金钟": "Admiralty", "会展": "Exhibition Centre", "旺角东": "Mong Kok East",
+    "九龙塘": "Kowloon Tong", "沙田": "Sha Tin", "火炭": "Fo Tan", "马场": "Racecourse",
+    "大学": "University", "大埔墟": "Tai Po Market", "太和": "Tai Wo", "粉岭": "Fanling",
+    "上水": "Sheung Shui", "罗湖": "Lo Wu", "落马洲": "Lok Ma Chau",
 }  # fmt: skip
 
 
