@@ -141,7 +141,7 @@ async def test_deleted_account_is_unknown(
     db_session: AsyncSession, user: User, settings: Settings
 ) -> None:
     user.is_active = False
-    user.deleted_at = T0
+    user.deleted_at = datetime.now(UTC)  # not T0: must not be before created_at
     await db_session.flush()
     with pytest.raises(InvalidCredentialsError):
         await sign_in(db_session, "op1", PASSWORD, settings)
