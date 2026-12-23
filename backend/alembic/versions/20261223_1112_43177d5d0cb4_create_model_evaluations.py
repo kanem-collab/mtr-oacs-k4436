@@ -1,7 +1,7 @@
 """create model evaluations
 
 Revision ID: 43177d5d0cb4
-Revises: d75e34fd0d81
+Revises: ffa2ec2062c9
 Create Date: 2026-12-23 11:12:43.858502+00:00
 """
 
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "43177d5d0cb4"
-down_revision: str | None = "d75e34fd0d81"
+down_revision: str | None = "ffa2ec2062c9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
