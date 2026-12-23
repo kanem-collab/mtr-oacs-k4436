@@ -194,3 +194,35 @@ class RunOut(BaseModel):
     boxes: int
     started_by: str
     started_at: datetime
+
+
+class HeldAlarm(BaseModel):
+    alarm_id: uuid.UUID
+    source_alarm_id: str
+    occurred_at: datetime
+    image: str | None  # a short-lived link to the left camera's image, else the right's
+    videos: list[str]
+
+
+class StagingGroup(BaseModel):
+    group: str
+    name: str
+    colour: str | None
+    count: int
+    ready: bool
+    alarms: list[HeldAlarm]
+
+
+class StagingOut(BaseModel):
+    threshold: int
+    min: int
+    max: int
+    groups: list[StagingGroup]
+
+
+class ThresholdIn(BaseModel):
+    threshold: int
+
+
+class ReleaseIn(BaseModel):
+    cameras: list[CameraName] = Field(min_length=1, max_length=2)

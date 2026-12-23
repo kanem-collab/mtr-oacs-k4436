@@ -9,5 +9,6 @@
 
 from oacs.models.training.pick import TrainingPick, TrainingTask
 from oacs.models.training.run import TrainingRun, TrainingRunItem
+from oacs.models.training.setting import TrainingSettings
 
-__all__ = ["TrainingPick", "TrainingRun", "TrainingRunItem", "TrainingTask"]
+__all__ = ["TrainingPick", "TrainingRun", "TrainingRunItem", "TrainingSettings", "TrainingTask"]

@@ -1326,3 +1326,46 @@ export async function downloadRunSnapshot(run: TrainingRun): Promise<void> {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// ---- Training Data: the staging area for held alarms -------------------------------------
+
+export interface HeldAlarm {
+  alarm_id: string;
+  source_alarm_id: string;
+  occurred_at: string;
+  /** A short-lived link to the left camera's image, else the right's. */
+  image: string | null;
+  videos: Array<"left" | "right">;
+}
+
+export interface StagingGroup {
+  /** A class code, or "false_alarm". */
+  group: string;
+  name: string;
+  colour: string | null;
+  count: number;
+  ready: boolean;
+  /** Newest first. */
+  alarms: HeldAlarm[];
+}
+
+export interface Staging {
+  threshold: number;
+  min: number;
+  max: number;
+  groups: StagingGroup[];
+}
+
+export const fetchStaging = () => jsonFetch<Staging>(`${TRAINING}/staging`);
+
+export const setHoldThreshold = (threshold: number) =>
+  jsonFetch<{ threshold: number }>(`${TRAINING}/staging/threshold`, {
+    method: "PUT",
+    body: JSON.stringify({ threshold }),
+  });
+
+export const releaseStagingGroup = (group: string, cameras: Array<"left" | "right">) =>
+  jsonFetch<TrainingDecisions>(`${TRAINING}/staging/${encodeURIComponent(group)}/release`, {
+    method: "POST",
+    body: JSON.stringify({ cameras }),
+  });

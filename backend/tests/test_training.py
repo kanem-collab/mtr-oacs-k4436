@@ -345,3 +345,68 @@ async def test_a_run_needs_boxed_alarms(
     assert (await api.get(f"/api/v1/training/runs/{uuid.uuid4()}/snapshot")).status_code == 404
     await sign_in_as(api, database_url, ["operator"])
     assert (await api.get("/api/v1/training/runs")).status_code == 403
+
+
+# ---------------------------------------------------------------- the staging area
+
+
+async def staging(api: AsyncClient) -> dict[str, Any]:
+    response = await api.get("/api/v1/training/staging")
+    assert response.status_code == 200, response.text
+    found: dict[str, Any] = response.json()
+    return found
+
+
+async def test_held_alarms_wait_until_a_group_is_full(
+    api: AsyncClient, alarms: list[uuid.UUID], label_studio: FakeLabelStudio
+) -> None:
+    await review(api, alarms[0], "true_alarm", ["yellow_flame", "spark"])
+    for alarm in alarms[1:4]:
+        await review(api, alarm, "true_alarm", ["yellow_flame"])
+    await decide(api, alarms[:4], "hold")
+    found = await staging(api)
+    assert (found["threshold"], found["min"], found["max"]) == (8, 8, 10)
+    groups = {g["group"]: g for g in found["groups"]}
+    # In class-list order; an alarm with two classes waits in both groups.
+    assert list(groups) == ["spark", "yellow_flame"]
+    assert (groups["yellow_flame"]["count"], groups["yellow_flame"]["ready"]) == (4, False)
+    assert groups["spark"]["alarms"][0]["image"].startswith("/api/v1/media/")
+
+    # Too few: refused, and nothing is sent.
+    url = "/api/v1/training/staging/yellow_flame/release"
+    response = await api.post(url, json={"cameras": ["left"]})
+    assert response.json()["error"]["code"] == "group_not_ready"
+    assert label_studio.tasks == {}
+
+    # The threshold stays between 8 and 10.
+    for bad in (7, 11):
+        response = await api.put("/api/v1/training/staging/threshold", json={"threshold": bad})
+        assert response.json()["error"]["code"] == "invalid_threshold"
+    put = await api.put("/api/v1/training/staging/threshold", json={"threshold": 9})
+    assert put.json() == {"threshold": 9}
+    assert (await staging(api))["threshold"] == 9
+
+
+async def test_a_full_group_is_released_together(
+    api: AsyncClient, database_url: str, label_studio: FakeLabelStudio
+) -> None:
+    many = await add_alarms(database_url, [record(n, media=media_files(n)) for n in range(10, 18)])
+    for alarm in many:
+        await review(api, alarm, "true_alarm", ["overlap"])
+    await decide(api, many, "hold")
+    assert (await staging(api))["groups"][0]["ready"] is True
+    response = await api.post(
+        "/api/v1/training/staging/overlap/release", json={"cameras": ["left", "right"]}
+    )
+    assert response.status_code == 200, response.text
+    assert (len(response.json()["done"]), response.json()["failed"]) == (8, [])
+    assert len(label_studio.tasks) == 16
+    assert (await staging(api))["groups"] == []
+    row = (await coverage(api))["overlap"]
+    assert (row["training"], row["hold"]) == (8, 0)
+    assert (
+        await api.post("/api/v1/training/staging/overlap/release", json={"cameras": ["left"]})
+    ).json()["error"]["code"] == "nothing_held"
+    assert (
+        await api.post("/api/v1/training/staging/overlap/release", json={"cameras": []})
+    ).status_code == 422
