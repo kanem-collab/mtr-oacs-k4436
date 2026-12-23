@@ -372,6 +372,11 @@ async def test_live_model_performance(api: AsyncClient, alarms: list[uuid.UUID])
         {"group": "no_spark", "right": 0, "wrong": 0},
         {"group": "equipment", "right": 0, "wrong": 1},
     ]
+    named = {c.get("name", c["group"]): (c["right"], c["wrong"]) for c in found["by_class"]}
+    assert len(named) == 11  # the ten classes and false alarms
+    assert named["Spark"] == (1, 0)
+    assert named["Section insulator"] == (0, 1)
+    assert named["no_spark"] == (0, 0)
 
 
 def evaluation(**values: Any) -> dict[str, Any]:
@@ -417,6 +422,9 @@ async def test_held_out_results_by_version(api: AsyncClient) -> None:
         "evaluation_not_found",
     )
     bad = await api.post("/api/v1/model-evaluations", json=evaluation(spark_f1=51))
+    assert bad.status_code == 422, bad.text
+    half = [evaluation()["per_class"][0] | {"right": 3}]
+    bad = await api.post("/api/v1/model-evaluations", json=evaluation(per_class=half))
     assert bad.status_code == 422, bad.text
     twice = evaluation()["right_wrong"] * 2
     bad = await api.post("/api/v1/model-evaluations", json=evaluation(right_wrong=twice))

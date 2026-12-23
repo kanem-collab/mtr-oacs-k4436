@@ -244,6 +244,13 @@ function HeldOutTab({ data, retry }: ReturnType<typeof useHeldOut>) {
   }
   const totalRight = d.right_wrong.reduce((a, r) => a + r.right, 0);
   const total = d.right_wrong.reduce((a, r) => a + r.right + r.wrong, 0);
+  // By class when the result has the counts, with false alarms (no class) as their own bar.
+  const byClass = d.per_class.every((c) => c.right != null && c.wrong != null)
+    ? [
+        ...d.per_class.map((c) => ({ group: c.group, name: c.name, right: c.right!, wrong: c.wrong! })),
+        ...d.right_wrong.filter((r) => r.group === "no_spark"),
+      ]
+    : d.right_wrong;
   return (
     <>
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
@@ -270,7 +277,7 @@ function HeldOutTab({ data, retry }: ReturnType<typeof useHeldOut>) {
         </Col>
         <Col xs={24} lg={10}>
           <Card title="Right vs wrong on the test set" size="small" style={{ height: "100%" }}>
-            <RightWrongChart rows={d.right_wrong} height={d.per_class.length * 54 + 50} barSize={28} />
+            <RightWrongChart rows={byClass} height={d.per_class.length * 54 + 50} barSize={22} />
           </Card>
         </Col>
       </Row>
@@ -322,8 +329,8 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16, marginBottom: 16 }}>
         <Col xs={24} lg={14}>
-          <Card title="Right vs wrong by group" size="small" style={{ height: "100%" }}>
-            <RightWrongChart rows={d.right_wrong} height={d.right_wrong.length * 54 + 50} barSize={28} />
+          <Card title="Right vs wrong by class" size="small" style={{ height: "100%" }}>
+            <RightWrongChart rows={d.by_class} height={d.by_class.length * 40 + 50} barSize={22} />
             {note && (
               <Typography.Text type="secondary" style={{ display: "block", marginTop: 10, fontSize: 12 }}>
                 {note}
@@ -332,7 +339,7 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
           </Card>
         </Col>
         <Col xs={24} lg={10}>
-          <Card title="Why detections were marked incorrect" size="small" style={{ height: "100%" }}>
+          <Card title="Why detections were marked incorrect" size="small">
             <Table
               className="mp-detail-table"
               size="small"

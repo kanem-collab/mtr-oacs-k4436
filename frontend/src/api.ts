@@ -511,6 +511,9 @@ export interface ClassMetric {
   recall: number;
   f1: number;
   train_images: number;
+  /** Test clips of this class, when the result was sent with them. */
+  right?: number | null;
+  wrong?: number | null;
 }
 
 export interface RightWrong {
@@ -551,6 +554,8 @@ export interface LiveMetrics {
   is_sample: boolean;
   reviewed_detections: number;
   right_wrong: RightWrong[];
+  /** Each class in use, then false alarms, which have no name. */
+  by_class: Array<RightWrong & { name?: string }>;
   incorrect_reasons: Array<{ reason: string; count: number }>;
 }
 

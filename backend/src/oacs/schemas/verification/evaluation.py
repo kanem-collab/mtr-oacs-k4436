@@ -16,6 +16,15 @@ class ClassResult(BaseModel):
     recall: Fraction
     f1: Fraction
     train_images: Count
+    # Test clips of this class; both or neither.
+    right: Count | None = None
+    wrong: Count | None = None
+
+    @model_validator(mode="after")
+    def _right_with_wrong(self) -> Self:
+        if (self.right is None) != (self.wrong is None):
+            raise ValueError("right and wrong go together")
+        return self
 
 
 class RightWrong(BaseModel):
