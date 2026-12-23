@@ -170,21 +170,6 @@ def build_tree(root: Path) -> Path:
     (curated / "catalog" / "media_issues.csv").write_text(
         "event_id,issue_type,side\r\n100,missing_file,left\r\n101,zero_byte,right\r\n"
     )
-    perf = root / "datasets" / "model_performance"
-    perf.mkdir(parents=True)
-    (perf / "dummy_held_out_meta.csv").write_text(
-        "key,value\nis_sample,true\nmodel,v2.1\nspark_f1,0.5\nspark_map50,0.4\n"
-        "ohl_f1,0.7\nohl_map50,0.6\ntarget_images_per_class,300\n"
-    )
-    (perf / "dummy_held_out_per_class.csv").write_text(
-        "group,name,precision,recall,f1,train_images\nspark,Arc flash,0.5,0.25,0.33,120\n"
-    )
-    (perf / "dummy_held_out_right_wrong.csv").write_text("group,right,wrong\nspark,10,5\n")
-    (perf / "dummy_live_meta.csv").write_text("key,value\nis_sample,false\n")
-    (perf / "dummy_live_right_wrong.csv").write_text(
-        "group,right,wrong\nspark,3,1\nequipment,2,2\n"
-    )
-    (perf / "dummy_live_incorrect_reasons.csv").write_text("reason,count\nwrong_box,2\n")
     return root
 
 
