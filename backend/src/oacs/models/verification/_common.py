@@ -12,6 +12,8 @@ VERDICTS = ("true_alarm", "false_alarm", "uncertain")
 # "review" is the alarm review page.
 LABEL_SOURCES = ("review", "label_studio", "bulk")
 DETECTION_VERDICTS = ("correct", "incorrect")
+# Why a box is incorrect: its place or size, its class, or nothing is there.
+DETECTION_REASONS = ("wrong_box", "wrong_class", "false_positive")
 
 NOTE_MAX = 2000
 TAG_MAX = 40
