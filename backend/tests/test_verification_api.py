@@ -336,3 +336,49 @@ async def test_unknown_alarm(api: AsyncClient) -> None:
         await api.post(url(missing, "suggestions"), json=suggestion()),
     ):
         assert error(response) == (404, "alarm_not_found")
+
+
+def evaluation(**values: Any) -> dict[str, Any]:
+    return {
+        "model_name": "yolo-spark",
+        "model_version": "1.0",
+        "model_type": "frame",
+        "spark_f1": 0.5,
+        "spark_map50": 0.4,
+        "ohl_f1": 0.7,
+        "ohl_map50": 0.6,
+        "target_images_per_class": 300,
+        "per_class": [
+            {
+                "group": "spark",
+                "name": "Spark",
+                "precision": 0.5,
+                "recall": 0.25,
+                "f1": 0.33,
+                "train_images": 120,
+            }
+        ],
+        "right_wrong": [{"group": "spark", "right": 10, "wrong": 5}],
+    } | values
+
+
+@pytest.mark.db
+async def test_held_out_results_by_version(api: AsyncClient) -> None:
+    path = "/api/v1/model-performance/held-out"
+    assert await ok(await api.get(path), 200) == {"versions": [], "result": None}
+
+    first = await ok(await api.post("/api/v1/model-evaluations", json=evaluation()))
+    await ok(await api.post("/api/v1/model-evaluations", json=evaluation(model_version="2.0")))
+
+    newest = await ok(await api.get(path), 200)
+    assert [v["model_version"] for v in newest["versions"]] == ["2.0", "1.0"]
+    assert newest["result"]["model_version"] == "2.0"
+    older = await ok(await api.get(path, params={"id": first["id"]}), 200)
+    assert older["result"]["model_version"] == "1.0"
+    assert older["result"]["per_class"][0]["train_images"] == 120
+    assert error(await api.get(path, params={"id": str(uuid.uuid4())})) == (
+        404,
+        "evaluation_not_found",
+    )
+    bad = await api.post("/api/v1/model-evaluations", json=evaluation(spark_f1=51))
+    assert bad.status_code == 422, bad.text
