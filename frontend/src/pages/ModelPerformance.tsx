@@ -242,6 +242,15 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
   const note = lowSampleNote(d.right_wrong);
   return (
     <>
+      {total === 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="No reviewed detections yet"
+          description="These figures fill in as reviewers mark the model's detections Correct or Incorrect."
+        />
+      )}
       <Row gutter={[16, 16]}>
         {[
           { title: "Reviewed detections", note: "Marked Correct or Incorrect", label: "Detections", value: String(d.reviewed_detections) },
