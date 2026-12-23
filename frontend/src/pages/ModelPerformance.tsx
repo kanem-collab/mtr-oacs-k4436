@@ -1,7 +1,8 @@
-import { DownOutlined } from "@ant-design/icons";
+import { DownOutlined, ReloadOutlined } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
   Alert,
+  Button,
   Card,
   Col,
   Descriptions,
@@ -179,6 +180,7 @@ function ClassGroup({ group, rows, target, first }: { group: "spark" | "equipmen
 function useHeldOut() {
   const [data, setData] = useState<HeldOutMetrics | null | "error">(null);
   const [id, setId] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -188,9 +190,13 @@ function useHeldOut() {
     return () => {
       current = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
-  return { data, id, setId };
+  const retry = () => {
+    setData(null);
+    setAttempt((n) => n + 1);
+  };
+  return { data, id, setId, retry };
 }
 
 function VersionSelect({ data, id, setId }: ReturnType<typeof useHeldOut>) {
@@ -209,8 +215,21 @@ function VersionSelect({ data, id, setId }: ReturnType<typeof useHeldOut>) {
   );
 }
 
-function HeldOutTab({ data }: ReturnType<typeof useHeldOut>) {
-  if (data === "error") return <Alert type="error" showIcon message="Could not load held-out metrics" />;
+function HeldOutTab({ data, retry }: ReturnType<typeof useHeldOut>) {
+  if (data === "error") {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="Could not load held-out metrics"
+        action={
+          <Button size="small" icon={<ReloadOutlined />} onClick={retry}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
   if (!data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = data.result;
   if (!d) {
