@@ -1,6 +1,6 @@
 import { CheckCircleFilled, ExportOutlined } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { App, Button, Checkbox, Empty, Modal, Spin, Tooltip, theme } from "antd";
+import { App, Button, Checkbox, Empty, Spin, Tooltip, theme } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
@@ -18,6 +18,8 @@ import {
 } from "../api";
 import { LabelStudioLogo } from "../components/LabelStudioMark";
 import { PageHead } from "../components/ListPage";
+import { StagingArea } from "./StagingArea";
+import { SendModal } from "./trainingSend";
 import { useThemeMode } from "../main";
 import { CLASS_DESCRIPTIONS, REVIEW_FIELDS } from "./verification/reviewFields";
 import "./trainingData.css";
@@ -42,7 +44,7 @@ const STAGES: { key: Stage; name: string; hint: string }[] = [
   {
     key: "aside",
     name: "Held or skipped",
-    hint: "Held until there are similar ones, or skipped. You can still send them, keep them for testing, or put them back.",
+    hint: "Held alarms wait in the Staging area until there are enough similar ones. You can still send them, keep them for testing, or put them back.",
   },
 ];
 
@@ -78,6 +80,7 @@ export function TrainingDataPage() {
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>("todo");
+  const [view, setView] = useState<"alarms" | "staging">("alarms");
   const [candidates, setCandidates] = useState<TrainingCandidate[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -115,9 +118,12 @@ export function TrainingDataPage() {
   );
 
   useEffect(() => void loadCoverage(), [loadCoverage]);
+  // The stage to open with the next class, when another tab sends the admin to it.
+  const nextStage = useRef<Stage | null>(null);
   useEffect(() => {
     setSelected([]);
-    setStage("todo");
+    setStage(nextStage.current ?? "todo");
+    nextStage.current = null;
     if (group) void loadCandidates(group);
   }, [group, loadCandidates]);
   useEffect(() => setSelected([]), [stage]);
@@ -241,7 +247,32 @@ export function TrainingDataPage() {
         }
       />
 
-      {error ? (
+      <div className="td-tabs td-page-tabs" role="tablist" aria-label="Training Data">
+        {(
+          [
+            ["alarms", "Alarms"],
+            ["staging", "Staging area"],
+          ] as const
+        ).map(([key, name]) => (
+          <button key={key} type="button" role="tab" aria-selected={view === key} className="td-tab" onClick={() => setView(key)}>
+            {name}
+          </button>
+        ))}
+      </div>
+
+      {view === "staging" ? (
+        <StagingArea
+          onChanged={() => void reload()}
+          openHeld={(g) => {
+            setView("alarms");
+            if (g === group) setStage("aside");
+            else {
+              nextStage.current = "aside";
+              setGroup(g);
+            }
+          }}
+        />
+      ) : error ? (
         <div role="alert" className="td-card td-error" style={{ ...surface, color: token.colorError }}>
           {error}
           <Button size="small" onClick={() => void loadCoverage()}>
@@ -557,63 +588,5 @@ function TaskLink({ task }: { task: TrainingTask }) {
       {CAMERA_NAME[task.camera]} camera: {state}
       <ExportOutlined aria-label="Opens in Label Studio" />
     </a>
-  );
-}
-
-/** Choose the cameras, see exactly what will go, then send. */
-function SendModal({
-  alarms,
-  onCancel,
-  onSend,
-  busy,
-}: {
-  alarms: TrainingCandidate[] | null;
-  onCancel: () => void;
-  onSend: (cameras: Camera[]) => Promise<void>;
-  busy: boolean;
-}) {
-  const [cameras, setCameras] = useState<Camera[]>([]);
-  useEffect(() => setCameras([]), [alarms]);
-  const list = alarms ?? [];
-  const missing = (c: TrainingCandidate) => cameras.filter((cam) => !c.videos.includes(cam));
-  const clips = list.reduce((n, c) => n + cameras.filter((cam) => c.videos.includes(cam)).length, 0);
-  return (
-    <Modal
-      open={alarms !== null}
-      title={`Send ${plural(list.length, "alarm")} to Label Studio`}
-      okText={clips ? `Send ${plural(clips, "clip")}` : "Send"}
-      okButtonProps={{ disabled: !cameras.length, loading: busy }}
-      onOk={() => void onSend(cameras)}
-      onCancel={onCancel}
-      destroyOnHidden
-    >
-      <p className="td-modal-label">Which cameras?</p>
-      <Checkbox.Group
-        value={cameras}
-        onChange={(v) => setCameras(v as Camera[])}
-        options={[
-          { label: "Left camera", value: "left" },
-          { label: "Right camera", value: "right" },
-        ]}
-      />
-      <p className="td-modal-label">What will be sent</p>
-      <ul className="td-send-list">
-        {list.map((c) => (
-          <li key={c.alarm_id}>
-            <strong>Alarm {c.source_alarm_id}</strong>
-            <span>
-              {cameras.length
-                ? cameras.map((cam) => `${CAMERA_NAME[cam]}${c.videos.includes(cam) ? "" : " (no video)"}`).join(", ")
-                : "Choose the cameras"}
-            </span>
-            {missing(c).length > 0 && <em>Not sent: it has no {missing(c).join(" or ")} video.</em>}
-          </li>
-        ))}
-      </ul>
-      <p className="td-modal-note">
-        Each camera becomes one task in Label Studio, with the whole clip. Sending is final: these alarms cannot later be
-        kept for testing.
-      </p>
-    </Modal>
   );
 }
