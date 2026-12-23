@@ -259,3 +259,146 @@ async def test_refused(api: AsyncClient, alarms: list[uuid.UUID], database_url: 
     assert response.json()["error"]["code"] == "invalid_class"
     await sign_in_as(api, database_url, ["operator"])
     assert (await api.get("/api/v1/training/coverage")).status_code == 403
+
+
+# ---------------------------------------------------------------- retraining runs
+
+
+async def boxed_alarm(
+    api: AsyncClient, label_studio: FakeLabelStudio, alarm: uuid.UUID, classes: list[str]
+) -> None:
+    """Review the alarm, send its left camera for training and submit a box for it."""
+    await review(api, alarm, "true_alarm" if classes else "false_alarm", classes)
+    before = set(label_studio.tasks)
+    await decide(api, [alarm], "training", cameras=["left"])
+    (task,) = set(label_studio.tasks) - before
+    box = {"type": "videorectangle", "value": {"labels": ["Spark"], "sequence": []}}
+    label_studio.annotate(task, [box] if classes else [])
+    assert (await api.post("/api/v1/training/refresh")).status_code == 200
+
+
+async def run_preview(api: AsyncClient, *groups: str) -> dict[str, int]:
+    response = await api.get("/api/v1/training/runs/preview", params={"group": list(groups)})
+    assert response.status_code == 200, response.text
+    found: dict[str, int] = response.json()
+    return found
+
+
+async def test_a_run_takes_the_boxed_alarms_of_its_classes(
+    api: AsyncClient, alarms: list[uuid.UUID], label_studio: FakeLabelStudio
+) -> None:
+    await boxed_alarm(api, label_studio, alarms[0], ["excessive_spark", "section_insulator"])
+    await boxed_alarm(api, label_studio, alarms[1], ["yellow_flame"])
+    await boxed_alarm(api, label_studio, alarms[2], [])  # a false alarm, nothing boxed
+    await review(api, alarms[3], "true_alarm", ["excessive_spark"])
+    await decide(api, [alarms[3]], "training", cameras=["left"])  # sent, not boxed yet
+    # An alarm with two chosen classes counts once.
+    assert await run_preview(api, "excessive_spark", "section_insulator") == {
+        "alarms": 1,
+        "clips": 1,
+        "boxes": 1,
+    }
+    assert (await run_preview(api, "false_alarm"))["alarms"] == 1
+    assert await run_preview(api) == {"alarms": 0, "clips": 0, "boxes": 0}
+
+    response = await api.post(
+        "/api/v1/training/runs", json={"groups": ["yellow_flame", "excessive_spark"]}
+    )
+    assert response.status_code == 201, response.text
+    run = response.json()
+    assert (run["groups"], run["alarms"], run["boxes"], run["status"]) == (
+        ["excessive_spark", "yellow_flame"],
+        2,
+        2,
+        "waiting",
+    )
+    assert run["class_list_version"] == 2 and run["started_by"] == "Test User"
+
+    # The run keeps its boxes when they change in Label Studio afterwards.
+    for task in label_studio.tasks.values():
+        label_studio.annotate(task["id"], [])
+    await api.post("/api/v1/training/refresh")
+    snapshot = await api.get(f"/api/v1/training/runs/{run['id']}/snapshot")
+    assert snapshot.status_code == 200
+    assert 'filename="oacs-run-' in snapshot.headers["content-disposition"]
+    body = snapshot.json()
+    assert body["run"] == run["number"] and body["classes"] == run["groups"]
+    assert {c["alarm"] for c in body["clips"]} == {"1000", "1001"}
+    assert all(len(c["boxes"]) == 1 and c["video"].endswith("_left.mp4") for c in body["clips"])
+
+    listed = (await api.get("/api/v1/training/runs")).json()
+    assert [r["id"] for r in listed] == [run["id"]]
+
+
+async def test_a_run_needs_boxed_alarms(
+    api: AsyncClient, alarms: list[uuid.UUID], database_url: str
+) -> None:
+    await review(api, alarms[0], "true_alarm", ["spark"])
+    await decide(api, [alarms[0]], "test")  # kept for testing: never trained on
+    for body, code in (
+        ({"groups": ["spark"]}, "nothing_to_train"),
+        ({"groups": ["lighting"]}, "invalid_class"),
+    ):
+        response = await api.post("/api/v1/training/runs", json=body)
+        assert (response.status_code, response.json()["error"]["code"]) == (400, code)
+    assert (await api.post("/api/v1/training/runs", json={"groups": []})).status_code == 422
+    assert (await api.get(f"/api/v1/training/runs/{uuid.uuid4()}/snapshot")).status_code == 404
+    await sign_in_as(api, database_url, ["operator"])
+    assert (await api.get("/api/v1/training/runs")).status_code == 403
+
+
+# ---------------------------------------------------------------- the staging area
+
+
+async def staging(api: AsyncClient) -> dict[str, Any]:
+    response = await api.get("/api/v1/training/staging")
+    assert response.status_code == 200, response.text
+    found: dict[str, Any] = response.json()
+    return found
+
+
+async def test_held_alarms_wait_until_a_group_is_full(
+    api: AsyncClient, alarms: list[uuid.UUID], label_studio: FakeLabelStudio
+) -> None:
+    await review(api, alarms[0], "true_alarm", ["yellow_flame", "spark"])
+    for alarm in alarms[1:4]:
+        await review(api, alarm, "true_alarm", ["yellow_flame"])
+    await decide(api, alarms[:4], "hold")
+    found = await staging(api)
+    assert found["threshold"] == 10
+    groups = {g["group"]: g for g in found["groups"]}
+    # In class-list order; an alarm with two classes waits in both groups.
+    assert list(groups) == ["spark", "yellow_flame"]
+    assert (groups["yellow_flame"]["count"], groups["yellow_flame"]["ready"]) == (4, False)
+    assert groups["spark"]["alarms"][0]["image"].startswith("/api/v1/media/")
+
+    # Too few: refused, and nothing is sent.
+    url = "/api/v1/training/staging/yellow_flame/release"
+    response = await api.post(url, json={"cameras": ["left"]})
+    assert response.json()["error"]["code"] == "group_not_ready"
+    assert label_studio.tasks == {}
+
+
+async def test_a_full_group_is_released_together(
+    api: AsyncClient, database_url: str, label_studio: FakeLabelStudio
+) -> None:
+    many = await add_alarms(database_url, [record(n, media=media_files(n)) for n in range(10, 20)])
+    for alarm in many:
+        await review(api, alarm, "true_alarm", ["overlap"])
+    await decide(api, many, "hold")
+    assert (await staging(api))["groups"][0]["ready"] is True
+    response = await api.post(
+        "/api/v1/training/staging/overlap/release", json={"cameras": ["left", "right"]}
+    )
+    assert response.status_code == 200, response.text
+    assert (len(response.json()["done"]), response.json()["failed"]) == (10, [])
+    assert len(label_studio.tasks) == 20
+    assert (await staging(api))["groups"] == []
+    row = (await coverage(api))["overlap"]
+    assert (row["training"], row["hold"]) == (10, 0)
+    assert (
+        await api.post("/api/v1/training/staging/overlap/release", json={"cameras": ["left"]})
+    ).json()["error"]["code"] == "nothing_held"
+    assert (
+        await api.post("/api/v1/training/staging/overlap/release", json={"cameras": []})
+    ).status_code == 422

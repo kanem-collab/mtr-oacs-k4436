@@ -5,6 +5,8 @@ import {
   AppstoreOutlined,
   TeamOutlined,
   LogoutOutlined,
+  DatabaseOutlined,
+  RocketOutlined,
   ExperimentOutlined,
   AlertOutlined,
   UserOutlined,
@@ -26,6 +28,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { ModelPerformancePage } from "./pages/ModelPerformance";
 import { RolesPage } from "./pages/Roles";
 import { SystemsPage } from "./pages/Systems";
+import { ModelTrainingPage } from "./pages/ModelTraining";
 import { TrainingDataPage } from "./pages/TrainingData";
 import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
@@ -43,6 +46,7 @@ interface MenuPage {
   element: ReactNode;
 }
 
+/** The side menu, in order of priority: watching and reviewing alarms first, the AI after. */
 const PAGES: MenuPage[] = [
   { path: "/dashboard", name: "Dashboard", icon: <AppstoreOutlined />, needs: "dashboard.view", element: <Dashboard /> },
   { path: "/alarm-queue", name: "Alarm Queue", icon: <AlertOutlined />, needs: "alarms.view", element: <AlarmQueue /> },
@@ -53,12 +57,25 @@ const PAGES: MenuPage[] = [
     needs: "dashboard.view",
     element: <ModelPerformancePage />,
   },
+  {
+    path: "/training-data",
+    name: "Training Data",
+    icon: <DatabaseOutlined />,
+    needs: "ml.train",
+    element: <TrainingDataPage />,
+  },
+  {
+    path: "/model-training",
+    name: "Model Training",
+    icon: <RocketOutlined />,
+    needs: "ml.train",
+    element: <ModelTrainingPage />,
+  },
 ];
 
 /** Under Admin in the side menu. */
 const ADMIN_PAGES: MenuPage[] = [
   { path: "/admin/data", name: "Data & Training", needs: "ml.view", element: <AdminPage />, hidden: true },
-  { path: "/admin/training", name: "Training Data", needs: "ml.train", element: <TrainingDataPage /> },
   { path: "/admin/users", name: "Users", needs: "users.manage", element: <UsersPage /> },
   { path: "/admin/roles", name: "Roles", needs: "roles.manage", element: <RolesPage /> },
   { path: "/admin/systems", name: "Connected Systems", needs: "systems.manage", element: <SystemsPage /> },
@@ -499,6 +516,7 @@ export function AppShell() {
           ))}
           {/* Old addresses, kept so existing links and bookmarks still work. */}
           <Route path="/queue" element={<Navigate to="/alarm-queue" replace />} />
+          <Route path="/admin/training" element={<Navigate to="/training-data" replace />} />
           <Route path="/trends" element={<Navigate to="/dashboard" replace />} />
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />

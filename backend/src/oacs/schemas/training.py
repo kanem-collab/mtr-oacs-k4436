@@ -169,3 +169,55 @@ class DecisionsOut(BaseModel):
 
 class RefreshOut(BaseModel):
     changed: int
+
+
+class RunPreview(BaseModel):
+    alarms: int
+    clips: int
+    boxes: int
+
+
+class RunIn(BaseModel):
+    # Class codes, and "false_alarm" for false alarms with no class.
+    groups: list[str] = Field(min_length=1, max_length=100)
+
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    number: int
+    groups: list[str]
+    class_list_version: int
+    # "waiting": nothing trains on the boxes yet; the ML team takes the snapshot.
+    status: str
+    alarms: int
+    clips: int
+    boxes: int
+    started_by: str
+    started_at: datetime
+
+
+class HeldAlarm(BaseModel):
+    alarm_id: uuid.UUID
+    source_alarm_id: str
+    occurred_at: datetime
+    image: str | None  # a short-lived link to the left camera's image, else the right's
+    videos: list[str]
+
+
+class StagingGroup(BaseModel):
+    group: str
+    name: str
+    colour: str | None
+    count: int
+    ready: bool
+    alarms: list[HeldAlarm]
+
+
+class StagingOut(BaseModel):
+    # How many similar held alarms a group needs to be released.
+    threshold: int
+    groups: list[StagingGroup]
+
+
+class ReleaseIn(BaseModel):
+    cameras: list[CameraName] = Field(min_length=1, max_length=2)
