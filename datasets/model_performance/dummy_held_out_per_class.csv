@@ -1,6 +1,0 @@
-group,name,precision,recall,f1,train_images
-spark,Normal spark,0.51,0.18,0.27,46
-spark,Spark,0.22,0.6,0.32,56
-spark,Excessive spark,0.69,0.86,0.77,80
-equipment,Section insulator,0.1,0.08,0.09,51
-equipment,Phase break (neutral section),0.51,0.27,0.35,76
