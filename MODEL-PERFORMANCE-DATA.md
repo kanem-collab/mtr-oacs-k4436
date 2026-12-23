@@ -1,13 +1,14 @@
 # Model performance data
 
-The Model Performance page reads small CSV files from `datasets/model_performance/`
-(loader: `demo/app/server/modelPerformanceTiers.ts`, served at `/api/model-performance/held-out`
-and `/api/model-performance/live`).
+The page has two sources, served at `/api/v1/model-performance/held-out` and
+`/api/v1/model-performance/live`.
 
-All files there are DUMMY data: they are named `dummy_*.csv` and `is_sample,true` in the
-`*_meta.csv` files makes the page show the "Sample data" tag. To use real results, replace the rows,
-set `is_sample,false`, and point the loader at the new file names. The page picks the change up on
-the next request, with no restart.
+**Held-out test set.** Read from the `model_evaluations` table, one row per test of a model
+version. Nothing is overwritten. The ML service sends a result with a connected system's key to
+`POST /api/v1/model-evaluations`; scores are fractions from 0 to 1. See
+`backend/src/oacs/schemas/verification/evaluation.py` for the fields.
 
-- `dummy_held_out_*`: the AI team's fixed test-set results
-- `dummy_live_*`: counts of detections that human reviewers marked Correct or Incorrect
+**Live (human-verified).** Counted from the database: reviewers' Correct and Incorrect verdicts on
+the model's detections (loader: `backend/src/oacs/services/verification/metrics.py`). Only the
+newest verdict on each detection counts. A reviewer can say why a detection was wrong (`reason`:
+`wrong_box`, `wrong_class` or `false_positive`); the review screen does not ask for it yet.
