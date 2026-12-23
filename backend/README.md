@@ -417,13 +417,13 @@ Label Studio installed in `.venv-labelstudio`. It has to use Label Studio's API 
 ### Training data and retraining runs
 
 `api/training.py`, `services/training/`, tables `training_picks`, `training_tasks`,
-`training_runs`, `training_run_items`, `training_settings`. Every route needs `ml.train`.
+`training_runs` and `training_run_items`. Every route needs `ml.train`.
 
 - **Training Data** decides per verified alarm: training (sent to Label Studio, one task per
   camera), test (never trained on), hold or skip. Training and test are final.
-- **Staging area:** held alarms wait by class until `hold_threshold` (8 to 10, default 8) of
-  them have built up, then `POST /training/staging/{class}/release` sends the group together.
-  "Similar" is the same class for now.
+- **Staging Area:** held alarms wait by class until 10 of them have built up (MTR asked for about
+  8 to 10), then `POST /training/staging/{class}/release` sends the group together. "Similar"
+  is the same class for now.
 - **Retraining run:** `POST /training/runs` keeps a fixed copy of every boxed clip of the chosen
   classes. Nothing trains from it yet: the ML team downloads it from Model Training, or from
   `GET /training/runs/{id}/snapshot`:

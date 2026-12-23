@@ -1350,19 +1350,12 @@ export interface StagingGroup {
 }
 
 export interface Staging {
+  /** How many similar held alarms a group needs to be released. */
   threshold: number;
-  min: number;
-  max: number;
   groups: StagingGroup[];
 }
 
 export const fetchStaging = () => jsonFetch<Staging>(`${TRAINING}/staging`);
-
-export const setHoldThreshold = (threshold: number) =>
-  jsonFetch<{ threshold: number }>(`${TRAINING}/staging/threshold`, {
-    method: "PUT",
-    body: JSON.stringify({ threshold }),
-  });
 
 export const releaseStagingGroup = (group: string, cameras: Array<"left" | "right">) =>
   jsonFetch<TrainingDecisions>(`${TRAINING}/staging/${encodeURIComponent(group)}/release`, {

@@ -44,7 +44,7 @@ const STAGES: { key: Stage; name: string; hint: string }[] = [
   {
     key: "aside",
     name: "Held or skipped",
-    hint: "Held alarms wait in the Staging area until there are enough similar ones. You can still send them, keep them for testing, or put them back.",
+    hint: "Held alarms wait in the Staging Area until there are enough similar ones. You can still send them, keep them for testing, or put them back.",
   },
 ];
 
@@ -251,7 +251,7 @@ export function TrainingDataPage() {
         {(
           [
             ["alarms", "Alarms"],
-            ["staging", "Staging area"],
+            ["staging", "Staging Area"],
           ] as const
         ).map(([key, name]) => (
           <button key={key} type="button" role="tab" aria-selected={view === key} className="td-tab" onClick={() => setView(key)}>
