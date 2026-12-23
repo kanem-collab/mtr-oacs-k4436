@@ -16,7 +16,7 @@ GROUPS = {"spark": "spark", "false_alarm": "no_spark", "equipment": "equipment"}
 async def live_metrics(session: AsyncSession) -> dict[str, Any]:
     """Right and wrong boxes by class group. Only the newest review of each box counts."""
     newest = (
-        select(DetectionReview.detection_id, DetectionReview.verdict)
+        select(DetectionReview.detection_id, DetectionReview.verdict, DetectionReview.reason)
         .ext(distinct_on(DetectionReview.detection_id))
         .order_by(DetectionReview.detection_id, DetectionReview.id.desc())
         .subquery()
@@ -32,10 +32,18 @@ async def live_metrics(session: AsyncSession) -> dict[str, Any]:
     for class_group, verdict, count in await session.execute(query):
         rows[GROUPS[class_group]]["right" if verdict == "correct" else "wrong"] += count
     right_wrong = list(rows.values())
+    reasons = (
+        select(newest.c.reason, func.count())
+        .where(newest.c.reason.is_not(None))
+        .group_by(newest.c.reason)
+        .order_by(func.count().desc(), newest.c.reason)
+    )
     return {
         "is_sample": False,
         "reviewed_detections": sum(r["right"] + r["wrong"] for r in right_wrong),
         "right_wrong": right_wrong,
-        # A review does not say why a box was wrong yet.
-        "incorrect_reasons": [],
+        # A reviewer may leave the reason out, so these can add up to less than the wrong boxes.
+        "incorrect_reasons": [
+            {"reason": reason, "count": count} for reason, count in await session.execute(reasons)
+        ],
     }
