@@ -1,0 +1,175 @@
+MTR Bi weekly meeting - MTR K4436 & C6067 Overhead Line Alarm Classification
+Tue, Dec 15, 2026
+
+0:21 - David Kan
+Hello — we should probably get started for now.
+
+0:26 - Kane Mak
+First, today we’ll show everyone what we have. Thanks again for making time for this meeting. We’ve built this so you can see our progress on a dashboard — I’ll share my screen. Can everyone see it? OK. This is the frontend dashboard we’ve designed. On the home page you can upload alarm media, because going forward, if we analyse video as well, that will be supported too. After that there’s an Overview: how many events there are, how many the AI has analysed, how many involve spark vs overhead line, what percentage are verified vs not verified — and you can see who has reviewed what, so we know everything has been looked at.
+
+This Alarm Queue is usually where AI detections land after detection. For now you may need to wait a moment — we’re still wiring a few things you can click through; we’re working on that. Later there will also be location fields; for OACS, shortly you’ll be able to log in with credentials and use the dashboard normally. After login, under AI Detection you’ll see detections per event — Event ID, Status, whether someone has confirmed the detection, Confidence (how accurate the AI is).
+
+Labels like Spark, Section Insulator — if you want to look closely, press Review Detection and on the left you get the two camera views in green… sorry — you’ll see some AI detections. Scroll down on this page for more detail; on the right you can check direction. Normally you’d press Incorrect here; if it’s correct, you can go through our AI detections one by one and see different frames, left and right. On the left there’s also model performance — how accurate our AI is now. Later we may need proper ground-truth data for those metrics; we’ll cover our metrics — F1, precision and recall — and how we treat true positives vs false positives. That’s the last part.
+
+Then we get to the Admin section.
+
+5:34 - Unidentified Speaker
+On Admin there are mainly a few things: dataset Import and Rescan. If the dataset is updated, you can Rescan here.
+
+5:54 - Kane Mak
+After Export AI Detection you can also inspect JSON here — per frame and model training. Below there are exports: CSV, labels, arc clip detection, segment mark prediction, OHL, train manifest. Next is the AI training section: you can run a batch on a clip if you want fewer passes on one video. If after 200 epochs it’s still not accurate enough, you can Retrain.
+
+There’s a minimum number you need to verify; after retrain you get percentages. Finally there’s an activity log — who clicked what online, who flagged Incorrect, by day. If there’s any issue with a clip you can see which activity had the problem. If it was the wrong file, you see the error on the left and you can fix from there. That’s roughly it. Let’s see if Sir and Madam have anything — OK. OK. OK. OK.
+
+7:44 - Unidentified Speaker
+OK. OK.
+
+7:47 - Eunice Ngai
+OK. OK. OK. OK. OK — can we look at these two pages? Model [performance], right? That should be on the dashboard. The way I picture it is two levels. Model performance on the training data with a held-out test set — how the model does on the test set. Equally important is how the model performs in real use on new data. How do we measure that? We want to see how much has been verified.
+
+After verify, is the class OK — that kind of thing. I haven’t shown it yet: if you press Incorrect you can also Send to Label Studio.
+
+9:12 - Kane Mak
+Label Studio opens from this link. In Label Studio you can change class. If someone thinks the AI is wrong, they re-assign class by hand and submit for training — does it?
+
+9:43 - Eunice Ngai
+Can you adjust the bounding box size?
+
+9:47 - Kane Mak
+Yes — sorry, I don’t think I shared Label Studio. If you open this Label Studio page… you can see the bounding box is editable — e.g. for Spark you can resize and move it. To re-classify, pick the class you think it is and submit. After that, back on this page, I can retrain — over on the dashboard, sorry, Admin, you can run AI retraining.
+
+10:50 - Eunice Ngai
+So here, after you’ve labelled it — say it was a false positive and you removed the bounding box and didn’t label anything — submit is enough. On the dashboard we also want to see performance after humans verify model output — e.g. Spark metrics, or spark turning into arc, or equipment metrics. We may not have wired all of that in yet but it’s useful — we understand. What else?
+
+On model retraining, from other projects we take some experience: for retraining people often don’t want to keep picking normal spark — you already have enough video for a “normal” baseline. When adding new photos, you don’t need to keep adding normal-spark shots; instead focus on positions where it was wrong, and use photos where you’ve verified the class — use those for retrain. Do you follow?
+
+Yes, I understand — we can add that. Another case: sometimes you get images that belong to a class but aren’t very typical — maybe you wait until you have eight or ten similar shots before putting them into retrain. Is there a way to store those images?
+
+13:23 - Kane Mak
+I’m afraid I may need to check with the team — we haven’t got that clear yet; I may need to come back.
+
+13:30 - Eunice Ngai
+Right — if it’s only one spark frame and it looks too odd, retraining on that alone may not help much; you might wait for eight or ten more and then add them for retraining. There may be a second way to get the same effect, but based on other experience, for non-typical shots you still want the model to learn from more examples. Understood — I’ll update [the approach].
+
+14:21 - David Kan
+Mainly those two comments — David, do you have comments? I have a few. We’ve done LO [line/equipment] models before — Ken, your demo is good. On Trend Analysis: the idea is each month whether alarms per station are trending up. Your export function later could support what Eunice wants. For AI training, you train per class — if I find special examples I can thin out my dataset easily; excessive spark vs yellow spark I can split by class so retrain and the whole workflow is smoother.
+
+Also, parameters from the data matter — current station, next station, distance to previous station. That lets you see between stations, e.g. Ma On Shan, which locations flash more today vs tomorrow. That info is already in the top-left of the clip — on Tuen Ma Line you can see Tin Shui Wai, next station Long Ping, chainage — position is recorded. After we collect that, it’s raw data for the next step — for the next demo or when we open up — from the video or via the API. I recall the OEM API had alarm-related fields — in principle can we get this via Dyno V2 as well?
+
+17:48 - Kane Mak
+I have a question: will this system give us screens for that? This is my own demo — not a mature production thing, just a demonstration.
+
+18:08 - David Kan
+YOLO is how it is — my PowerPoint also used YOLO. YOLO has limits: single frame, easily affected by other regions, so it’s a demo of how you’d apply it. Frontend gives you flexibility; reference only, doesn’t have to match exactly. Also I see your PowerPoint used DETR — that can hug the pantograph more tightly, not just a square box around the whole panel graph. Can frontend or backend show that? Out-of-pantograph spark — sun, window reflection — would show we adopted a better method than before, not the old PowerPoint approach.
+
+20:05 - Kane Mak
+PowerPoint — that wasn’t your PowerPoint picture; we had our own frontend then. Now our boxes follow YOLO, not like the old ETL-style boxes in PowerPoint.
+
+20:46 - David Kan
+OK — depends on your performance. If existing performance can handle false positives or true negatives / false negatives, fine — go with what you’re doing.
+
+21:28 - asd propanal
+But if results aren’t that good — you can’t use context across the timeline — lots of sunlight or windows affect things — yes, depends on performance, understood. What does the team want to discuss — this is from MTR. I saw you shared a report before, probably model-related; I have comments. Shall we go through the board? OK Edwin, you continue. OK I’ll share — can everyone see the Word doc? You can see the class document we shared. I’ll focus on overhead line: we have two systems. Here are some classes — I’ll pick OCS characteristics. You see a single contact wire; then SI — section insulator — appears in the clip, no problem, I’ll continue.
+
+We also have overlap on the soft-wire side — I saw your overlap performance, what you can identify… I’ll add more later. Then neutral section — on RCR/OCR you see on the right: a rectangular block, usually aluminium, hidden in the contact wire. Two different systems — when you study our demo you’ll see both can show one wire. We find SI; related overlap, neutral section, or phase break — brief intro, OK?
+
+OK I’ll continue. OK no problem. I’ll go through the document again. I see for this class, transmission element — you don’t detect equipment — let me explain overlap. Two types: just now OCS, single-wire overlap vs same route with two branches — that’s overlap, clear. I’ll mention above: we focus on contact wire — only what relates to the pantograph counts as contact wire; the rest above doesn’t need special recognition.
+
+This overlap is OCS side. I downloaded on OCR — rectangular aluminium scars; in video you’ll see them; the structure shows two aluminium [elements] at once — that scope is overlap, OCR overlap system. OK yes, our demo has it too — double-check. OK continue. Middle section — in images you confuse with SI, or mix SI and neutral section — I need to separate them.
+
+What is neutral section? This is OCS: a long [section] made of two of these bodies. Neutral section text explains it’s like section insulator but a version you see less often — whole frame often fully covered; structure is two like this — on soft wire you can tell apart. When there’s a certain structure… that type is SI. Difference between SI and neutral section — that’s how to read it.
+
+If needed I can share. OK OK continue. This is soft-wire, virtual/real; OCR also has neutral section but it’s more special. Let me open demo mutual section, ID 49331 — whether OPC… many guidewheels — it’s laid out like this. Going up… left one wire, left one wire — easily confused with RCR overlap, because overlap only has left-one-wire-right-one-wire.
+
+For neutral section, left-right-left-right — see? Our OCR neutral section — check this ID; many clips because it’s common in video. Continue if no issue. I saw the PDF mentions long/short duration — OEM already has that; in your table a few classes — short duration, long duration — how would you split those two classes? I wanted to ask first.
+
+OK — for our own footage we use start time and duration length for now.
+
+31:23 - Unidentified Speaker
+Are you using AI to compute time? Yes.
+
+31:29 - Kane Mak
+OK — if you want time-based… same scope, same equipment, Level 2 simultaneously — spark might flash three times.
+
+31:55 - asd propanal
+If your record can classify it as one event, that’s more useful for us; just splitting long vs short — we already do that on our side. I may study your category/classes with you for improvement. Understood — you work on it first, continue. Fourth class is Force Alarm — you’d identify as STAR; our camp in Hong Kong is hard for STAR — I know your report.
+
+Purely eastern [line] examples — yes eastern… I looked back — spotlight is moving; maybe change that — rarely STAR in Hong Kong; see how to classify spotlight. OK. Fifth — arcing: you have unrecognised, not real arcing. We may need to reframe; in your framework diagram this belongs to SI. How to read it? Similar diamond structure — Dyno viewing the whole clip may shoot better.
+
+This is SI, understood. Relatively more on contact — pantograph craft, no equipment involved — higher chance in this class. May need to re-note or adjust; pause on this class for your table — I sorted myself. Will there be classes in your MMI — e.g. this clip might be excessive spark first class, then if SI that’s class 25… yes, study this class; also how are you setting thresholds?
+
+Need to update you. Equipment last time you had video detection and landmark — will Hong Kong use train to handle this? Clear. ID also mentioned distance from station — if so, what can you do for easier mapping? We’ve prepared but worry you may not know our usual systems. If you walk through — chainage distance David mentioned — using that data?
+
+37:02 - Kane Mak
+Internally we discussed using distance from station — distance from station?
+
+37:09 - asd propanal
+Yes — MAP — what do you normally use; we can share tensioning diagrams, share with you for accuracy. I’ll share screen — we have these. Road map to a station; numbers shorthand large to small depending on UP TRACK and DOWN TRACK. Example from Wu Kai Sha to Ma On Shan — you see this track, chainage increases like a train approaching the station — that’s distance mapping. Equipment maps here — overlap OK; neutral section / phase break; first half this direction is OCR; RCR phase break neutral section; famous SI is gate — two horizontal lines connecting — section insulator; brief intro; I can share for joint study.
+
+Mapping table format: equipment NS listed, which system — here only OCS, simple. Train chainage, equipment ID — prepared; but overlap involves 200+ entries — we’ll spend more time, I’ll update you later. Understood. If you’re confident learning chainage I’ll provide this. The drawing just now — system has distance to previous station, platform position — qualifies what you mean. Example station: David’s case — if you travel 300 m more, D123641 vs D12394 differ by 300 m — on that clip distance from previous chainage differs by 300 m — cell mapping plus Tunish kilometre number identifies all equipment on that clip for the whole system. Understood — I can provide this loc [data].
+
+42:38 - David Kan
+OK good, thanks for the study.
+
+42:44 - asd propanal
+I read your review — want to raise with Sir and Madam. When we train we only had about 50 clips per training run.
+
+43:02 - Kane Mak
+We discussed internally: for training design, at minimum about 30 per class for training and validation — e.g. 25 train and 25 validation. Sir, Madam, can you give us more data?
+
+43:38 - asd propanal
+Eunice — this was asked at the API key part, right?
+
+43:49 - Kane Mak
+Yes — asking about API key, pulling the whole line to store data. Sharing this issue: when we try the API key and connect, this account prompt appears — do we need extra credentials to get in and pull data?
+
+44:26 - Eunice Ngai
+You should be using it — I did the IP file; you’re using my ID and password; same API. Our method is also API — try, or David tried?
+
+44:51 - David Kan
+ALA frontend will use this API.
+
+44:56 - Eunice Ngai
+OK — I may try on MTR network when I find time — can I use it? I expected same as you on that — Edward, check our users on that side. Only East Rail for now — I think I downloaded two videos for you — yes — accuracy relatively low, maybe sixty-something, understood. Next continue getting Tuen Ma photos? Tuen Ma should be similar, understood.
+
+45:47 - Kane Mak
+Tuen Ma must be in the API — understood.
+
+45:53 - Eunice Ngai
+But Wing — have you downloaded data? Before I only heard about data; now I only hear some.
+
+46:05 - Kane Mak
+Edwin — have you downloaded data?
+
+46:10 - Eunice Ngai
+I heard some data but now only hear that pile — already have it.
+
+46:21 - Kane Mak
+If frontend download is troublesome?
+
+46:29 - Eunice Ngai
+Frontend case by case — maybe five minutes per case download; don’t batch nonsense — let’s fix API.
+
+46:49 - asd propanal
+I’ll look into this period and reply to everyone.
+
+46:56 - Kane Mak
+That’s all the questions I had for now.
+
+47:01 - Eunice Ngai
+Also need to extract from video — chainage distance — can we extract speed as well? Yes yes yes — maybe show on dashboard?
+
+47:29 - David Kan
+Yes yes — OK understood — we haven’t discussed data analysis in depth yet; no rush — understood. I understand the YOLO side; if it’s not DINO, if you use Dyno as Eunice mentioned, you should be able to tell OCR left-right-left-right apart from overlap confusion.
+
+48:11 - Kane Mak
+This needs checking — last time I was told YOLO only; I need to ask again about the follow-on architecture with Dave. Anything else for AOB?
+
+48:39 - Eunice Ngai
+Same time next week? If next meeting is fortnight that’s fine — two-week cadence — OK. Google Meet — your machine needs rename? We join no problem.
+
+49:18 - asd propanal
+Yes — Teams is more convenient for us — OK OK.
+
+49:30 - Eunice Ngai
+I’ll keep my meeting invite for this slot. Thank you Sir! Thank you! Thank you!

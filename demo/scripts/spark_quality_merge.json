@@ -1,0 +1,36 @@
+{
+  "batch_id": "batch-1796877686888",
+  "audited_at": "2026-12-15",
+  "method": "Heuristic pre-audit + 4x Composer 2.5 chunk reviews",
+  "rubrik": {
+    "bad": "Pipeline error; human No Arc + detected; human True Arc + not detected; incoherent output",
+    "review": "Unlabeled suspicious (often single-frame-only positive); human disputed label 485688",
+    "good": "No bad-detection issue; single-frame-only OK when not contradicting human label"
+  },
+  "counts": { "good": 120, "review": 52, "bad": 28 },
+  "bad": [
+    "501353", "501364", "501388", "501444", "501476", "501481", "501490", "501491",
+    "501523", "501527", "501532", "501533", "501540", "501559", "501560", "501565",
+    "501599", "501601", "501625", "501655", "501665", "501675", "501673", "501748",
+    "501771", "501789", "501791", "522031"
+  ],
+  "review": [
+    "485688",
+    "501813",
+    "506053", "506322", "506359", "506365", "506425", "506438", "506455",
+    "506607", "506648", "506693", "506695", "506702", "506707", "506730", "506767",
+    "506780", "506906", "506924", "507054", "507082", "507120", "507131", "507201",
+    "507222", "507247", "507270", "507290", "507392", "507410", "507451",
+    "507474", "507522", "507527", "507572", "507646", "507874", "507882", "507913",
+    "507919", "507935", "507969", "508026", "508090", "508162", "508199", "508224",
+    "508335", "519502", "520614", "521454"
+  ],
+  "pipeline_errors": ["501599", "501673"],
+  "human_labeled_in_batch": {
+    "total_labeled_approx": 47,
+    "chunk0_labeled": 29,
+    "false_positive_vs_no_arc": 17,
+    "false_negative_vs_true_arc": 9,
+    "labeled_agreement_note": "See chunk reports; ~43% agreement on chunk1 labeled subset with runnable spark"
+  }
+}

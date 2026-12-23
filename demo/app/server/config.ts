@@ -106,6 +106,14 @@ export const SPARK_DUALHEAD_WEIGHTS =
   path.join(REPO_ROOT, "ai", "models", "spark-dualhead-yolo", "v2.1", "dualhead.pt");
 
 export const PORT = Number(process.env.PORT ?? 8787);
+export const OACS_BIND = process.env.OACS_BIND ?? "0.0.0.0";
+
+/** Demo sign-in when the FastAPI backend is not running (deploy-local single port). */
+export const AUTH_USER = process.env.OACS_USER ?? "oacs";
+export const AUTH_PASSWORD = process.env.OACS_PASSWORD ?? "oacs";
+/** Set to 0 when proxying /api/v1 to the real backend on OACS_BACKEND_URL. */
+export const DEMO_AUTH_ENABLED = (process.env.OACS_DEMO_AUTH ?? "1") !== "0";
+export const OACS_BACKEND_URL = process.env.OACS_BACKEND_URL ?? "http://127.0.0.1:8000";
 
 // Directories under which media files may be served (path traversal guard).
 // Media lives under data/{Overlap,Neutral Section,Section Insulator,...} as well as raw/ and curated/.

@@ -42,3 +42,5 @@ debug_frames/
 .DS_Store
 .idea/
 .vscode/
+tmp/*
+tmp

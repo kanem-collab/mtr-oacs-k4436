@@ -51,8 +51,13 @@ npm --prefix client install
 export PORT="${PORT:-8787}"
 HOT_RELOAD="${HOT_RELOAD:-1}"
 
+export OACS_BIND="${OACS_BIND:-0.0.0.0}"
+export OACS_DEMO_AUTH="${OACS_DEMO_AUTH:-1}"
+
 if [[ "$HOT_RELOAD" == "1" ]]; then
-  echo "[deploy] OACS on http://localhost:$PORT (API + UI, hot reload)"
+  echo "[deploy] OACS on http://localhost:$PORT (API + UI, hot reload; LAN bind $OACS_BIND)"
+  echo "[deploy] Sign-in (demo auth): OACS_USER / OACS_PASSWORD (default oacs / oacs)"
+  echo "[deploy] For FastAPI sessions: start backend :8000 and set OACS_DEMO_AUTH=0"
   echo "[deploy] Server restarts on demo/app/server changes; UI rebuilds on client/src changes."
   npm run build:client
   exec npm run watch

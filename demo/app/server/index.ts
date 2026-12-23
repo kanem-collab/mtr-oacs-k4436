@@ -10,12 +10,14 @@ import {
   IMPORTER_SCRIPT,
   LABEL_STUDIO_URL,
   MEDIA_ISSUES_CSV,
+  OACS_BIND,
   PORT,
   REPO_ROOT,
   SERVE_ROOTS,
   OACS_EQUIPMENT_CONF_MIN,
   OACS_SPARK_CONF_MIN,
 } from "./config.js";
+import { registerDemoAuth } from "./demoAuth.js";
 import { listLabelStudioProjects, readCorrectionsForEvent } from "./labelStudio.js";
 import { openWindowInLabelStudio } from "./labelWindow.js";
 import {
@@ -74,6 +76,7 @@ void store.configureDemoV21AlarmQueue().then((r) => {
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
+registerDemoAuth(app);
 
 void maybeRunScheduledRetrain(store.allViews());
 setInterval(() => {
@@ -1314,6 +1317,6 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`[oacs] API listening on http://localhost:${PORT}`);
+app.listen(PORT, OACS_BIND, () => {
+  console.log(`[oacs] API listening on http://localhost:${PORT} (bind ${OACS_BIND})`);
 });
