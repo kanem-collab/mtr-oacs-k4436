@@ -338,6 +338,42 @@ async def test_unknown_alarm(api: AsyncClient) -> None:
         assert error(response) == (404, "alarm_not_found")
 
 
+@pytest.mark.db
+async def test_live_model_performance(api: AsyncClient, alarms: list[uuid.UUID]) -> None:
+    async def live() -> dict[str, Any]:
+        return await ok(await api.get("/api/v1/model-performance/live"), 200)
+
+    assert (await live())["reviewed_detections"] == 0
+
+    saved = await suggest(
+        api, alarms[0], detections=[detection(), detection(class_code="section_insulator")]
+    )
+    boxes = {d["class"]["code"]: d["id"] for d in saved["detections"]}
+
+    async def review(code: str, verdict: str, reason: str | None = None) -> None:
+        path = url(alarms[0], f"detections/{boxes[code]}/review")
+        response = await api.post(path, json={"verdict": verdict, "reason": reason})
+        assert response.is_success, response.text
+
+    await review("spark", "incorrect")
+    await review("spark", "correct")  # a changed mind counts once
+    await review("section_insulator", "incorrect", "wrong_box")
+
+    path = url(alarms[0], f"detections/{boxes['spark']}/review")
+    refused = await api.post(path, json={"verdict": "correct", "reason": "wrong_box"})
+    assert refused.status_code == 422, refused.text
+
+    found = await live()
+    assert found["incorrect_reasons"] == [{"reason": "wrong_box", "count": 1}]
+    assert found["is_sample"] is False
+    assert found["reviewed_detections"] == 2
+    assert found["right_wrong"] == [
+        {"group": "spark", "right": 1, "wrong": 0},
+        {"group": "no_spark", "right": 0, "wrong": 0},
+        {"group": "equipment", "right": 0, "wrong": 1},
+    ]
+
+
 def evaluation(**values: Any) -> dict[str, Any]:
     return {
         "model_name": "yolo-spark",
