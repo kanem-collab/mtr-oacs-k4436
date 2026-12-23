@@ -1,0 +1,207 @@
+/* Model Training: the classes and the runs on the left, the run to start on the right. */
+.mt-card {
+  border: 1px solid;
+  border-radius: 12px;
+  padding: 18px 20px 20px;
+}
+.mt-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.mt-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mt-lede,
+.mt-muted,
+.mt-foot {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.mt-lede {
+  margin: 4px 0 14px;
+}
+.mt-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.mt-main {
+  display: flex;
+  flex: 999 1 560px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.mt-summary {
+  position: sticky;
+  top: 16px;
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.mt-classes {
+  overflow-x: auto;
+}
+.mt-row {
+  display: grid;
+  grid-template-columns: 28px minmax(180px, 1fr) 190px 56px 120px;
+  gap: 8px;
+  align-items: center;
+  min-width: 600px;
+  padding: 9px 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
+  border-radius: 6px;
+  font-size: 14px;
+}
+.mt-dark .mt-row {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+.mt-row-head {
+  border-top: 0;
+  padding-block: 0 8px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+.mt-row-on {
+  background: rgba(22, 119, 255, 0.05);
+}
+.mt-dark .mt-row-on {
+  background: rgba(22, 119, 255, 0.14);
+}
+.mt-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mt-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+.mt-boxed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.mt-boxed-n {
+  width: 44px;
+}
+.mt-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.mt-bar > span {
+  display: block;
+  height: 100%;
+}
+.mt-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mt-num-left {
+  font-variant-numeric: tabular-nums;
+}
+.mt-tag {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mt-tag-good {
+  background: #f6ffed;
+  color: #237804;
+}
+.mt-tag-low {
+  background: #fff7e6;
+  color: #ad4e00;
+}
+.mt-tag-none {
+  background: rgba(0, 0, 0, 0.05);
+  color: inherit;
+  opacity: 0.8;
+}
+.mt-tag-info {
+  background: #e6f4ff;
+  color: #0958d9;
+}
+.mt-dark .mt-tag-info {
+  background: rgba(22, 119, 255, 0.18);
+  color: #69b1ff;
+}
+.mt-nowrap {
+  white-space: nowrap;
+}
+.mt-dark .mt-tag-good {
+  background: rgba(82, 196, 26, 0.15);
+  color: #95de64;
+}
+.mt-dark .mt-tag-low {
+  background: rgba(250, 140, 22, 0.15);
+  color: #ffc069;
+}
+.mt-dark .mt-tag-none {
+  background: rgba(255, 255, 255, 0.08);
+}
+.mt-table {
+  margin-top: 12px;
+}
+.mt-cell {
+  display: flex;
+  flex-direction: column;
+}
+.mt-big {
+  margin-top: 4px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.mt-picked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.mt-picked li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mt-grow {
+  flex: 1;
+}
+.mt-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  font-size: 13px;
+  opacity: 0.8;
+}
+.mt-dark .mt-notes {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+.mt-foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+@media (max-width: 1000px) {
+  .mt-summary {
+    position: static;
+  }
+}

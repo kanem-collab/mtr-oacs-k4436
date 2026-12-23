@@ -54,3 +54,12 @@ async def test_counts_by_month_and_station(api: AsyncClient) -> None:
 async def test_months_is_bounded(api: AsyncClient) -> None:
     response = await api.get("/api/v1/alarms/trends/monthly-counts", params={"months": 0})
     assert response.status_code == 422
+
+
+@pytest.mark.db
+async def test_counts_for_one_line(api: AsyncClient) -> None:
+    url = "/api/v1/alarms/trends/monthly-counts"
+    everything = (await api.get(url, params={"months": 60})).json()
+    line = record(0).line_code
+    assert (await api.get(url, params={"months": 60, "line": line})).json() == everything
+    assert (await api.get(url, params={"months": 60, "line": "none"})).json() == []

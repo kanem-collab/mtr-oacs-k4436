@@ -417,6 +417,47 @@ python3 ../ai/scripts/setup_labelstudio_docker_project.py   # once: the MTR_demo
 The backend cannot send detections to it yet: `services/demo/label_studio.py` still writes to a
 Label Studio installed in `.venv-labelstudio`. It has to use Label Studio's API first.
 
+### Training data and retraining runs
+
+`api/training.py`, `services/training/`, tables `training_picks`, `training_tasks`,
+`training_runs` and `training_run_items`. Every route needs `ml.train`.
+
+- **Training Data** decides per verified alarm: training (sent to Label Studio, one task per
+  camera), test (never trained on), hold or skip. Training and test are final.
+- **Staging Area:** held alarms wait by class until 10 of them have built up (MTR asked for about
+  8 to 10), then `POST /training/staging/{class}/release` sends the group together. "Similar"
+  is the same class for now.
+- **Retraining run:** `POST /training/runs` keeps a fixed copy of every boxed clip of the chosen
+  classes. Nothing trains from it yet: the ML team downloads it from Model Training, or from
+  `GET /training/runs/{id}/snapshot`:
+
+```json
+{
+  "run": 3,
+  "started_at": "2026-12-23T03:45:00+00:00",
+  "classes": ["excessive_spark", "false_alarm"],
+  "class_list_version": 2,
+  "clips": [
+    {
+      "alarm": "552502",
+      "alarm_id": "982c2e70-…",
+      "camera": "left",
+      "video": "opms/tml/2026/12/18/552502_left.mp4",
+      "verdict": "true_alarm",
+      "classes": ["excessive_spark", "section_insulator"],
+      "boxes": [{"type": "videorectangle", "value": {"labels": ["Excessive spark"], "sequence": [{"frame": 46, "time": 1.84, "x": 40, "y": 30, "width": 10, "height": 12, "enabled": true}]}}]
+    }
+  ]
+}
+```
+
+`classes` holds class codes; `false_alarm` means false alarms with no class, whose clips have no
+boxes (nothing to flag). `video` is relative to the media root (`OACS_MEDIA_ROOT`). Boxes are
+Label Studio video rectangles: `x`, `y`, `width` and `height` in percent of the frame, on the
+keyframes in `sequence`; labels are class names of the class list version given. A clip keeps
+all its alarm's boxes, also of classes not chosen: the training script decides what to do with
+those.
+
 ## Conventions
 
 - **Configuration** comes only from environment variables (`OACS_` prefix); see `.env.example`.

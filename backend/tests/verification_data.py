@@ -16,6 +16,7 @@ async def cleanup_reviews(database_url: str) -> None:
     try:
         async with engine.begin() as conn:
             # Decisions about training data point at alarms and labels.
+            await conn.execute(text("DELETE FROM training_runs"))
             await conn.execute(text("DELETE FROM training_picks"))
             for table in PROTECTED:
                 await conn.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
