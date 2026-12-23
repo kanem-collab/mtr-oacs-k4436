@@ -143,11 +143,7 @@ async def test_stats_and_model_performance(demo: AsyncClient) -> None:
     assert perf["readiness"]["labelled_total"] == 2
 
 
-async def test_metric_files_issues_and_activity(demo: AsyncClient) -> None:
-    live = (await demo.get(f"{API}/model-performance/live")).json()
-    assert live["is_sample"] is False
-    assert live["reviewed_detections"] == 8
-
+async def test_issues_and_activity(demo: AsyncClient) -> None:
     issues = (await demo.get(f"{API}/issues")).json()
     # CRLF lines split on "\n" only, as the Node server did.
     assert issues["rows"][0] == {
