@@ -285,6 +285,7 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
               pagination={false}
               rowKey="reason"
               dataSource={d.incorrect_reasons}
+              locale={{ emptyText: "No reasons yet" }}
               columns={[
                 { title: "Reason", dataIndex: "reason", render: (r: string) => REASON_LABEL[r] ?? r },
                 { title: "Count", dataIndex: "count", width: 80, align: "right" as const },
