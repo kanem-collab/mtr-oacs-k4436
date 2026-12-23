@@ -8,7 +8,7 @@ export type Crumb = string | { name: string; to: string };
 /** Runs a move to another page, or asks first; for pages that can hold unsaved work. */
 type Leave = (to: string) => void;
 
-/** The trail to a page, "OACS / Station Trends", for a Breadcrumb or a PageContainer header. */
+/** The trail to a page, "OACS / Alarm Queue", for a Breadcrumb or a PageContainer header. */
 export function crumbs(trail: Crumb[], leave?: Leave) {
   const steps: Crumb[] = [{ name: "OACS", to: "/" }, ...trail];
   return {

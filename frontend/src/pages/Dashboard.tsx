@@ -33,6 +33,7 @@ import {
   type AlarmSummary,
 } from "../api";
 import { StatCard } from "../components/StatCard";
+import { StationTrendsCard } from "./StationTrendsCard";
 
 const GRADES = [
   { grade: "1", label: "Grade 1", color: "#cf1322" },
@@ -208,6 +209,10 @@ export function Dashboard() {
             />
           </Col>
         </Row>
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <StationTrendsCard />
       </div>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>

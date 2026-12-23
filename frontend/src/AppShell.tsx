@@ -3,7 +3,6 @@ import {
   MoonOutlined,
   SunOutlined,
   AppstoreOutlined,
-  FundOutlined,
   TeamOutlined,
   LogoutOutlined,
   ExperimentOutlined,
@@ -31,7 +30,6 @@ import { TrainingDataPage } from "./pages/TrainingData";
 import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
-import { StationTrendsPage } from "./pages/StationTrends";
 import { kodiflyTokens } from "./theme";
 
 interface MenuPage {
@@ -54,13 +52,6 @@ const PAGES: MenuPage[] = [
     icon: <ExperimentOutlined />,
     needs: "dashboard.view",
     element: <ModelPerformancePage />,
-  },
-  {
-    path: "/trends",
-    name: "Station Trends",
-    icon: <FundOutlined />,
-    needs: "alarms.view",
-    element: <StationTrendsPage />,
   },
 ];
 
@@ -506,8 +497,9 @@ export function AppShell() {
           {pages.map((page) => (
             <Route key={page.path} path={page.path} element={page.element} />
           ))}
-          {/* Old address, kept so existing links and bookmarks still work. */}
+          {/* Old addresses, kept so existing links and bookmarks still work. */}
           <Route path="/queue" element={<Navigate to="/alarm-queue" replace />} />
+          <Route path="/trends" element={<Navigate to="/dashboard" replace />} />
           <Route path="/verify-mockup" element={<VerificationV5Mockup />} />
           <Route path="/verify" element={<Verification />} />
           <Route path="/verify/:id" element={<Verification />} />
