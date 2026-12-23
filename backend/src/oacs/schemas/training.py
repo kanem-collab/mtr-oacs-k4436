@@ -214,14 +214,9 @@ class StagingGroup(BaseModel):
 
 
 class StagingOut(BaseModel):
+    # How many similar held alarms a group needs to be released.
     threshold: int
-    min: int
-    max: int
     groups: list[StagingGroup]
-
-
-class ThresholdIn(BaseModel):
-    threshold: int
 
 
 class ReleaseIn(BaseModel):

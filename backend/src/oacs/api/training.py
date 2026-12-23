@@ -13,7 +13,6 @@ from oacs.api.deps import AppSettings, CurrentAuth, DbSession, Links, require_pe
 from oacs.core.errors import ErrorResponse
 from oacs.models.alarms import Alarm
 from oacs.models.training import TrainingRun
-from oacs.models.training.setting import HOLD_THRESHOLD_MAX, HOLD_THRESHOLD_MIN
 from oacs.schemas.alarms.media import MediaLinks
 from oacs.schemas.training import (
     CandidateOut,
@@ -30,7 +29,6 @@ from oacs.schemas.training import (
     RunPreview,
     StagingGroup,
     StagingOut,
-    ThresholdIn,
 )
 from oacs.services.audit.record import Actor
 from oacs.services.auth.permissions import Permission
@@ -38,10 +36,9 @@ from oacs.services.auth.users import display_names
 from oacs.services.training.label_studio import LabelStudio
 from oacs.services.training.picks import Sender, candidates, coverage, decide, refresh
 from oacs.services.training.runs import get_run, list_runs, preview, snapshot, start_run
+from oacs.services.training.staging import HOLD_THRESHOLD, release
 from oacs.services.training.staging import Group as StagingGroupFound
 from oacs.services.training.staging import groups as staging_groups
-from oacs.services.training.staging import release, set_threshold
-from oacs.services.training.staging import settings as staging_settings
 from oacs.settings import Settings
 
 TAGS: list[str | Enum] = ["training"]
@@ -173,21 +170,11 @@ def _sender(request: Request, app_settings: Settings, label_studio: LabelStudio)
 
 @router.get("/staging")
 async def staging(db: DbSession, links: Links) -> StagingOut:
-    """Held alarms by class, and the threshold at which a group is released."""
-    threshold = (await staging_settings(db)).hold_threshold
+    """Held alarms by class, and how many a group needs to be released."""
     return StagingOut(
-        threshold=threshold,
-        min=HOLD_THRESHOLD_MIN,
-        max=HOLD_THRESHOLD_MAX,
-        groups=[_group(g, threshold, links) for g in await staging_groups(db)],
+        threshold=HOLD_THRESHOLD,
+        groups=[_group(g, HOLD_THRESHOLD, links) for g in await staging_groups(db)],
     )
-
-
-@router.put("/staging/threshold", responses={400: {"model": ErrorResponse}})
-async def staging_threshold(body: ThresholdIn, db: DbSession, auth: CurrentAuth) -> ThresholdIn:
-    """How many similar held alarms a class needs before they are released together."""
-    found = await set_threshold(db, Actor.of(auth), body.threshold)
-    return ThresholdIn(threshold=found.hold_threshold)
 
 
 @router.post("/staging/{group}/release", responses={400: {"model": ErrorResponse}})

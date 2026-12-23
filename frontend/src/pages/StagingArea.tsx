@@ -1,7 +1,7 @@
 import { CheckCircleFilled } from "@ant-design/icons";
-import { App, Button, Empty, Segmented, Spin, Tooltip, theme } from "antd";
+import { App, Button, Empty, Spin, Tooltip, theme } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { fetchStaging, mediaUrl, releaseStagingGroup, setHoldThreshold, type Staging, type StagingGroup } from "../api";
+import { fetchStaging, mediaUrl, releaseStagingGroup, type Staging, type StagingGroup } from "../api";
 import { useThemeMode } from "../main";
 import { SendModal } from "./trainingSend";
 import "./trainingData.css";
@@ -10,7 +10,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * Training Data → Staging area. Unusual alarms the admin held wait here, grouped by class, until
+ * Training Data → Staging Area. Unusual alarms the admin held wait here, grouped by class, until
  * enough similar ones have built up; then the group goes to Label Studio together.
  */
 export function StagingArea({ onChanged, openHeld }: { onChanged: () => void; openHeld: (group: string) => void }) {
@@ -27,19 +27,10 @@ export function StagingArea({ onChanged, openHeld }: { onChanged: () => void; op
       setStaging(await fetchStaging());
       setError(null);
     } catch (err) {
-      setError(`Could not load the staging area: ${errorText(err)}`);
+      setError(`Could not load the Staging Area: ${errorText(err)}`);
     }
   }, []);
   useEffect(() => void load(), [load]);
-
-  const changeThreshold = async (n: number) => {
-    try {
-      await setHoldThreshold(n);
-      await load();
-    } catch (err) {
-      message.error(`Could not change the threshold: ${errorText(err)}`);
-    }
-  };
 
   const release = async (group: StagingGroup, cameras: Array<"left" | "right">) => {
     setBusy(true);
@@ -94,16 +85,6 @@ export function StagingArea({ onChanged, openHeld }: { onChanged: () => void; op
           Unusual alarms you hold wait here, grouped by class. One odd example teaches the model little, so a group goes
           to Label Studio together once it has {threshold} similar alarms.
         </p>
-        <div className="td-threshold">
-          <span id="td-threshold">Release at</span>
-          <Segmented
-            aria-labelledby="td-threshold"
-            value={threshold}
-            onChange={(v) => void changeThreshold(Number(v))}
-            options={Array.from({ length: staging.max - staging.min + 1 }, (_, i) => staging.min + i)}
-          />
-          <span>similar</span>
-        </div>
       </header>
 
       {staging.groups.length === 0 ? (

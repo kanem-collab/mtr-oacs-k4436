@@ -365,7 +365,7 @@ async def test_held_alarms_wait_until_a_group_is_full(
         await review(api, alarm, "true_alarm", ["yellow_flame"])
     await decide(api, alarms[:4], "hold")
     found = await staging(api)
-    assert (found["threshold"], found["min"], found["max"]) == (8, 8, 10)
+    assert found["threshold"] == 10
     groups = {g["group"]: g for g in found["groups"]}
     # In class-list order; an alarm with two classes waits in both groups.
     assert list(groups) == ["spark", "yellow_flame"]
@@ -378,19 +378,11 @@ async def test_held_alarms_wait_until_a_group_is_full(
     assert response.json()["error"]["code"] == "group_not_ready"
     assert label_studio.tasks == {}
 
-    # The threshold stays between 8 and 10.
-    for bad in (7, 11):
-        response = await api.put("/api/v1/training/staging/threshold", json={"threshold": bad})
-        assert response.json()["error"]["code"] == "invalid_threshold"
-    put = await api.put("/api/v1/training/staging/threshold", json={"threshold": 9})
-    assert put.json() == {"threshold": 9}
-    assert (await staging(api))["threshold"] == 9
-
 
 async def test_a_full_group_is_released_together(
     api: AsyncClient, database_url: str, label_studio: FakeLabelStudio
 ) -> None:
-    many = await add_alarms(database_url, [record(n, media=media_files(n)) for n in range(10, 18)])
+    many = await add_alarms(database_url, [record(n, media=media_files(n)) for n in range(10, 20)])
     for alarm in many:
         await review(api, alarm, "true_alarm", ["overlap"])
     await decide(api, many, "hold")
@@ -399,11 +391,11 @@ async def test_a_full_group_is_released_together(
         "/api/v1/training/staging/overlap/release", json={"cameras": ["left", "right"]}
     )
     assert response.status_code == 200, response.text
-    assert (len(response.json()["done"]), response.json()["failed"]) == (8, [])
-    assert len(label_studio.tasks) == 16
+    assert (len(response.json()["done"]), response.json()["failed"]) == (10, [])
+    assert len(label_studio.tasks) == 20
     assert (await staging(api))["groups"] == []
     row = (await coverage(api))["overlap"]
-    assert (row["training"], row["hold"]) == (8, 0)
+    assert (row["training"], row["hold"]) == (10, 0)
     assert (
         await api.post("/api/v1/training/staging/overlap/release", json={"cameras": ["left"]})
     ).json()["error"]["code"] == "nothing_held"

@@ -1,6 +1,6 @@
-"""The staging area [MTR, 15 Dec]: one unusual alarm teaches the model little, so held alarms wait
-here, grouped by class, until about 8-10 similar ones have built up. Then they are released
-together: sent to Label Studio for boxes, as one batch.
+"""The Staging Area [MTR, 15 Dec]: one unusual alarm teaches the model little, so held alarms wait
+here, grouped by class, until 10 similar ones have built up. Then they are released together:
+sent to Label Studio for boxes, as one batch.
 
 "Similar" is the same class for now. An alarm with two classes waits in both groups, and leaves
 both once either releases it.
@@ -13,10 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from oacs.core.errors import AppError
 from oacs.models.alarms import Alarm
-from oacs.models.training import TrainingSettings
-from oacs.models.training.setting import HOLD_THRESHOLD_MAX, HOLD_THRESHOLD_MIN
 from oacs.services.alarms.queries import get_alarms
-from oacs.services.audit.record import Actor, record_change
+from oacs.services.audit.record import Actor
 from oacs.services.training.picks import (
     FALSE_ALARM,
     Outcome,
@@ -28,34 +26,8 @@ from oacs.services.training.picks import (
 )
 from oacs.services.verification.classes import active_list
 
-
-async def settings(session: AsyncSession) -> TrainingSettings:
-    found = await session.get(TrainingSettings, 1)
-    if found is None:  # the migration adds the row; this covers a database without it
-        found = TrainingSettings(id=1, hold_threshold=HOLD_THRESHOLD_MIN)
-        session.add(found)
-        await session.flush()
-    return found
-
-
-async def set_threshold(session: AsyncSession, actor: Actor, threshold: int) -> TrainingSettings:
-    if not HOLD_THRESHOLD_MIN <= threshold <= HOLD_THRESHOLD_MAX:
-        raise AppError(
-            f"The threshold is {HOLD_THRESHOLD_MIN} to {HOLD_THRESHOLD_MAX}",
-            code="invalid_threshold",
-        )
-    found = await settings(session)
-    before = found.hold_threshold
-    found.hold_threshold, found.updated_by = threshold, actor.user_id
-    await record_change(
-        session,
-        actor,
-        "training.hold_threshold_changed",
-        entity=("training_settings", 1),
-        before={"hold_threshold": before},
-        after={"hold_threshold": threshold},
-    )
-    return found
+# A group of held alarms is released once it has this many: MTR asked for about 8 to 10.
+HOLD_THRESHOLD = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +60,7 @@ async def release(
     session: AsyncSession, actor: Actor, sender: Sender, group: str, cameras: Sequence[str]
 ) -> Outcome:
     """Send a full group's held alarms to Label Studio together. Refused until it is full."""
-    threshold = (await settings(session)).hold_threshold
+    threshold = HOLD_THRESHOLD
     found = next((g for g in await groups(session) if g.group == group), None)
     if found is None:
         raise AppError("No held alarms in this group", code="nothing_held")
