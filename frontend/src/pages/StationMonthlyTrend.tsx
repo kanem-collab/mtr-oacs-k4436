@@ -16,30 +16,6 @@ const OTHER_KEY = "Other stations";
 
 export const monthLabel = (month: string) => dayjs(`${month}-01`).format("MMM YYYY");
 
-function csvCell(value: string | number): string {
-  return `"${String(value).replace(/"/g, '""')}"`;
-}
-
-/** Stations as rows, months as columns, with totals: the monthly station alarm report. */
-export function monthlyReportCsv(counts: MonthlyCount[]): string {
-  const months = [...new Set(counts.map((c) => c.month))].sort();
-  const byStation = new Map<string, Map<string, number>>();
-  for (const c of counts) {
-    if (!byStation.has(c.station)) byStation.set(c.station, new Map());
-    byStation.get(c.station)!.set(c.month, c.alarms);
-  }
-  const stationTotal = (s: string) => [...byStation.get(s)!.values()].reduce((a, b) => a + b, 0);
-  const stations = [...byStation.keys()].sort((a, b) => stationTotal(b) - stationTotal(a) || a.localeCompare(b));
-  const monthTotal = (m: string) => counts.filter((c) => c.month === m).reduce((a, c) => a + c.alarms, 0);
-
-  const rows = [
-    ["Station", ...months.map(monthLabel), "Total"],
-    ...stations.map((s) => [s, ...months.map((m) => byStation.get(s)!.get(m) ?? 0), stationTotal(s)]),
-    ["Total", ...months.map(monthTotal), counts.reduce((a, c) => a + c.alarms, 0)],
-  ];
-  return rows.map((r) => r.map(csvCell).join(",")).join("\n");
-}
-
 export interface ChartSeries {
   name: string;
   color: string;
@@ -123,7 +99,7 @@ export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
 
   return (
     <ResponsiveContainer width="100%" height={260}>
-      <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+      <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} stroke={token.colorBorderSecondary} />
         <XAxis
           dataKey="month"
@@ -131,7 +107,7 @@ export function StationMonthlyTrend({ counts }: { counts: MonthlyCount[] }) {
           // "Dec", with the year on the first month and on each January.
           tickFormatter={(label: string, i: number) => (i === 0 || label.startsWith("Jan") ? label : label.split(" ")[0])}
           tickLine={false} axisLine={{ stroke: token.colorBorder }} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
-        <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
+        <YAxis allowDecimals={false} tickFormatter={(value: number) => value.toLocaleString("en-US")} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: token.colorTextSecondary }} />
         <Tooltip cursor={{ fill: token.colorFillTertiary }} content={<TrendTooltip />} />
         <Legend
           iconType="circle"
