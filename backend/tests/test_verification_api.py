@@ -382,3 +382,6 @@ async def test_held_out_results_by_version(api: AsyncClient) -> None:
     )
     bad = await api.post("/api/v1/model-evaluations", json=evaluation(spark_f1=51))
     assert bad.status_code == 422, bad.text
+    twice = evaluation()["right_wrong"] * 2
+    bad = await api.post("/api/v1/model-evaluations", json=evaluation(right_wrong=twice))
+    assert bad.status_code == 422, bad.text
