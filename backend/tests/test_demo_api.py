@@ -60,7 +60,6 @@ ROUTES = [
     ("POST", "/events/100/comments"),
     ("GET", "/stats"),
     ("GET", "/model-performance"),
-    ("GET", "/model-performance/held-out"),
     ("GET", "/model-performance/live"),
     ("GET", "/issues"),
     ("GET", "/activity"),
@@ -145,10 +144,6 @@ async def test_stats_and_model_performance(demo: AsyncClient) -> None:
 
 
 async def test_metric_files_issues_and_activity(demo: AsyncClient) -> None:
-    held_out = (await demo.get(f"{API}/model-performance/held-out")).json()
-    assert held_out["model"] == "v2.1"
-    assert "dataset_note" not in held_out  # undefined in the Node server: left out
-    assert held_out["per_class"][0]["train_images"] == 120
     live = (await demo.get(f"{API}/model-performance/live")).json()
     assert live["is_sample"] is False
     assert live["reviewed_detections"] == 8

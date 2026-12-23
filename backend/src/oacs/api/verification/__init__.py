@@ -7,12 +7,13 @@ from enum import Enum
 
 from fastapi import APIRouter
 
-from oacs.api.verification import classes, next_alarm, review, suggestions
+from oacs.api.verification import classes, evaluations, next_alarm, review, suggestions
 
 TAGS: list[str | Enum] = ["verification"]
 
 router = APIRouter(tags=TAGS)
 router.include_router(classes.router)
+router.include_router(evaluations.router)
 router.include_router(next_alarm.router)
 router.include_router(review.router)
 router.include_router(suggestions.router)
