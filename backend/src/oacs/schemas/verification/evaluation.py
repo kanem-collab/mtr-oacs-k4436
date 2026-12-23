@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from oacs.schemas.verification.suggestion import Count, Fraction, Name
 
@@ -39,6 +39,16 @@ class EvaluationCreate(BaseModel):
     target_images_per_class: Annotated[int, Field(gt=0, le=2**31 - 1)]
     per_class: list[ClassResult] = Field(min_length=1, max_length=200)
     right_wrong: list[RightWrong] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def _each_once(self) -> Self:
+        for what, found in (
+            ("class", [c.name for c in self.per_class]),
+            ("group", [r.group for r in self.right_wrong]),
+        ):
+            if len(set(found)) != len(found):
+                raise ValueError(f"a {what} appears twice")
+        return self
 
 
 class EvaluationCreated(BaseModel):
