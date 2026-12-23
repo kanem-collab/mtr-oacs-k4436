@@ -92,6 +92,7 @@ class ScoredClass(ClassOut):
 class DetectionReviewOut(BaseModel):
     verdict: str
     note: str | None
+    reason: str | None
     by: str
     at: datetime
 
@@ -125,6 +126,7 @@ class DetectionOut(BaseModel):
             and DetectionReviewOut(
                 verdict=review.verdict,
                 note=review.note,
+                reason=review.reason,
                 by=names[review.created_by],
                 at=review.created_at,
             ),
