@@ -33,9 +33,19 @@ class SegmentIn(Segment):
 class DetectionReviewIn(BaseModel):
     verdict: Literal["correct", "incorrect"]
     note: Note | None = None
+    # Only for an incorrect box.
+    reason: Literal["wrong_box", "wrong_class", "false_positive"] | None = None
+
+    @model_validator(mode="after")
+    def _reason_needs_incorrect(self) -> Self:
+        if self.reason and self.verdict != "incorrect":
+            raise ValueError("only an incorrect detection has a reason")
+        return self
 
     def to_new(self, detection_id: uuid.UUID) -> BoxReview:
-        return BoxReview(detection_id=detection_id, verdict=self.verdict, note=self.note)
+        return BoxReview(
+            detection_id=detection_id, verdict=self.verdict, note=self.note, reason=self.reason
+        )
 
 
 class SavedDetectionReview(DetectionReviewIn):
