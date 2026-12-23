@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from oacs.core.db import Base, sql_in
 from oacs.models.alarms._common import CAMERAS
 from oacs.models.verification._common import (
+    DETECTION_REASONS,
     DETECTION_VERDICTS,
     MODEL_TYPES,
     NOTE_MAX,
@@ -139,6 +140,7 @@ class DetectionReview(Base):
     )
     verdict: Mapped[str] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
     )
@@ -146,6 +148,8 @@ class DetectionReview(Base):
 
     __table_args__ = (
         CheckConstraint(sql_in("verdict", DETECTION_VERDICTS), name="verdict"),
+        CheckConstraint(sql_in("reason", DETECTION_REASONS), name="reason"),
+        CheckConstraint("reason IS NULL OR verdict = 'incorrect'", name="reason_if_incorrect"),
         CheckConstraint(f"char_length(note) BETWEEN 1 AND {NOTE_MAX}", name="note_len"),
         Index("ix_detection_reviews_detection_id_id", "detection_id", text("id DESC")),
         Index("ix_detection_reviews_label_id", "label_id"),
