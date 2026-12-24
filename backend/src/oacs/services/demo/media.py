@@ -1,7 +1,9 @@
 """Demo media by repo-relative path (GET /media?path=...), as the Node server served it.
 
-Paths must resolve inside data/ or ai/models/demos. An MP4 the browser may not decode is
-re-encoded once by ffmpeg into a ``<name>.browser.mp4`` next to it, which is served instead.
+Paths must resolve inside data/ or ai/models/demos, and name a video or an image: data/ also
+holds databases, secrets and logs, and data/labelstudio is never served.
+An MP4 the browser may not decode is re-encoded once by ffmpeg into a ``<name>.browser.mp4``
+next to it, which is served instead.
 """
 
 import asyncio
@@ -22,6 +24,8 @@ MIME = {
     ".jpeg": "image/jpeg",
     ".png": "image/png",
 }
+# The types an upload may have. The last two are served without a type of their own.
+SERVED_EXTENSIONS = frozenset({*MIME, ".mov", ".m4v"})
 
 
 def content_type(path: str) -> str:
@@ -29,10 +33,16 @@ def content_type(path: str) -> str:
 
 
 def resolve_safe(paths: DemoPaths, rel: str) -> str | None:
-    """The absolute path, or None when it falls outside the folders media may come from."""
+    """The absolute path, or None when it is not a media file in a folder media may come from."""
     if "\0" in rel:
         return None
     abs_path = paths.resolve(rel)
+    if os.path.splitext(abs_path)[1].lower() not in SERVED_EXTENSIONS:
+        return None
+    # Ignoring case, as the disk may (macOS).
+    private = os.path.join(paths.data_dir, "labelstudio").lower()
+    if abs_path.lower().startswith(private + os.sep):
+        return None
     if any(abs_path == root or abs_path.startswith(root + os.sep) for root in paths.serve_roots):
         return abs_path
     return None
