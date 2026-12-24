@@ -117,10 +117,6 @@ class DemoPaths:
         return os.path.join(self.retraining_dir, "next-batch.jsonl")
 
     @property
-    def model_performance_dir(self) -> str:
-        return self.repo("datasets", "model_performance")
-
-    @property
     def label_studio_db(self) -> str:
         return self.repo("data", "labelstudio", "label_studio.sqlite3")
 

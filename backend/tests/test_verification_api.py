@@ -336,3 +336,96 @@ async def test_unknown_alarm(api: AsyncClient) -> None:
         await api.post(url(missing, "suggestions"), json=suggestion()),
     ):
         assert error(response) == (404, "alarm_not_found")
+
+
+@pytest.mark.db
+async def test_live_model_performance(api: AsyncClient, alarms: list[uuid.UUID]) -> None:
+    async def live() -> dict[str, Any]:
+        return await ok(await api.get("/api/v1/model-performance/live"), 200)
+
+    assert (await live())["reviewed_detections"] == 0
+
+    saved = await suggest(
+        api, alarms[0], detections=[detection(), detection(class_code="section_insulator")]
+    )
+    boxes = {d["class"]["code"]: d["id"] for d in saved["detections"]}
+
+    async def review(code: str, verdict: str, reason: str | None = None) -> None:
+        path = url(alarms[0], f"detections/{boxes[code]}/review")
+        response = await api.post(path, json={"verdict": verdict, "reason": reason})
+        assert response.is_success, response.text
+
+    await review("spark", "incorrect")
+    await review("spark", "correct")  # a changed mind counts once
+    await review("section_insulator", "incorrect", "wrong_box")
+
+    path = url(alarms[0], f"detections/{boxes['spark']}/review")
+    refused = await api.post(path, json={"verdict": "correct", "reason": "wrong_box"})
+    assert refused.status_code == 422, refused.text
+
+    found = await live()
+    assert found["incorrect_reasons"] == [{"reason": "wrong_box", "count": 1}]
+    assert found["is_sample"] is False
+    assert found["reviewed_detections"] == 2
+    assert found["right_wrong"] == [
+        {"group": "spark", "right": 1, "wrong": 0},
+        {"group": "no_spark", "right": 0, "wrong": 0},
+        {"group": "equipment", "right": 0, "wrong": 1},
+    ]
+    named = {c.get("name", c["group"]): (c["right"], c["wrong"]) for c in found["by_class"]}
+    assert len(named) == 11  # the ten classes and false alarms
+    assert named["Spark"] == (1, 0)
+    assert named["Section insulator"] == (0, 1)
+    assert named["no_spark"] == (0, 0)
+
+
+def evaluation(**values: Any) -> dict[str, Any]:
+    return {
+        "model_name": "yolo-spark",
+        "model_version": "1.0",
+        "model_type": "frame",
+        "spark_f1": 0.5,
+        "spark_map50": 0.4,
+        "ohl_f1": 0.7,
+        "ohl_map50": 0.6,
+        "target_images_per_class": 300,
+        "per_class": [
+            {
+                "group": "spark",
+                "name": "Spark",
+                "precision": 0.5,
+                "recall": 0.25,
+                "f1": 0.33,
+                "train_images": 120,
+            }
+        ],
+        "right_wrong": [{"group": "spark", "right": 10, "wrong": 5}],
+    } | values
+
+
+@pytest.mark.db
+async def test_held_out_results_by_version(api: AsyncClient) -> None:
+    path = "/api/v1/model-performance/held-out"
+    assert await ok(await api.get(path), 200) == {"versions": [], "result": None}
+
+    first = await ok(await api.post("/api/v1/model-evaluations", json=evaluation()))
+    await ok(await api.post("/api/v1/model-evaluations", json=evaluation(model_version="2.0")))
+
+    newest = await ok(await api.get(path), 200)
+    assert [v["model_version"] for v in newest["versions"]] == ["2.0", "1.0"]
+    assert newest["result"]["model_version"] == "2.0"
+    older = await ok(await api.get(path, params={"id": first["id"]}), 200)
+    assert older["result"]["model_version"] == "1.0"
+    assert older["result"]["per_class"][0]["train_images"] == 120
+    assert error(await api.get(path, params={"id": str(uuid.uuid4())})) == (
+        404,
+        "evaluation_not_found",
+    )
+    bad = await api.post("/api/v1/model-evaluations", json=evaluation(spark_f1=51))
+    assert bad.status_code == 422, bad.text
+    half = [evaluation()["per_class"][0] | {"right": 3}]
+    bad = await api.post("/api/v1/model-evaluations", json=evaluation(per_class=half))
+    assert bad.status_code == 422, bad.text
+    twice = evaluation()["right_wrong"] * 2
+    bad = await api.post("/api/v1/model-evaluations", json=evaluation(right_wrong=twice))
+    assert bad.status_code == 422, bad.text

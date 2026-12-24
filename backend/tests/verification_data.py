@@ -24,6 +24,7 @@ async def cleanup_reviews(database_url: str) -> None:
                 await conn.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
             # Back to the class list the migrations made: theirs have no creator.
             await conn.execute(text("DELETE FROM suggestions"))
+            await conn.execute(text("DELETE FROM model_evaluations"))
             await conn.execute(
                 text(
                     "DELETE FROM class_remaps WHERE to_class_id IN "

@@ -38,6 +38,7 @@ class BoxReview:
     detection_id: uuid.UUID
     verdict: str
     note: str | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +222,7 @@ def _add_box_reviews(
             label_id=label_id,
             verdict=r.verdict,
             note=r.note,
+            reason=r.reason,
             created_by=user_id,
         )
         for r in reviews

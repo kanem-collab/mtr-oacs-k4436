@@ -1,7 +1,8 @@
-import { DownOutlined } from "@ant-design/icons";
+import { DownOutlined, ReloadOutlined } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
 import {
   Alert,
+  Button,
   Card,
   Col,
   Descriptions,
@@ -9,6 +10,7 @@ import {
   Empty,
   Progress,
   Row,
+  Select,
   Skeleton,
   Statistic,
   Table,
@@ -60,17 +62,6 @@ const REASON_LABEL: Record<string, string> = {
 };
 
 const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
-
-/** Orange tag shown wherever numbers are sample data, so nobody mistakes them for real results. */
-function SampleTag({ text = "Sample data" }: { text?: string }) {
-  return (
-    <Tooltip title="These numbers are placeholders until real results are connected.">
-      <Tag color="orange" style={{ marginInlineEnd: 0 }}>
-        {text}
-      </Tag>
-    </Tooltip>
-  );
-}
 
 function lowSampleNote(rows: RightWrong[], min = 10) {
   const small = rows.filter((r) => r.right + r.wrong < min).map((r) => GROUP_LABEL[r.group]);
@@ -185,20 +176,90 @@ function ClassGroup({ group, rows, target, first }: { group: "spark" | "equipmen
   );
 }
 
-function HeldOutTab({ d }: { d: HeldOutMetrics | null | "error" }) {
-  if (d === "error") return <Alert type="error" showIcon message="Could not load held-out metrics" />;
-  if (!d) return <Skeleton active paragraph={{ rows: 8 }} />;
+/** The held-out results, and which version of them is shown. */
+function useHeldOut() {
+  const [data, setData] = useState<HeldOutMetrics | null | "error">(null);
+  const [id, setId] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    fetchHeldOutMetrics(id)
+      .then((found) => current && setData(found))
+      .catch(() => current && setData("error"));
+    return () => {
+      current = false;
+    };
+  }, [id, attempt]);
+
+  const retry = () => {
+    setData(null);
+    setAttempt((n) => n + 1);
+  };
+  return { data, id, setId, retry };
+}
+
+function VersionSelect({ data, id, setId }: ReturnType<typeof useHeldOut>) {
+  if (!data || data === "error" || !data.result) return null;
+  return (
+    <Select
+      aria-label="Model version"
+      style={{ width: 320 }}
+      value={id ?? data.result.id}
+      onChange={setId}
+      options={data.versions.map((v) => ({
+        value: v.id,
+        label: `${v.model_name} ${v.model_version} · ${new Date(v.created_at).toLocaleDateString()}`,
+      }))}
+    />
+  );
+}
+
+function HeldOutTab({ data, retry }: ReturnType<typeof useHeldOut>) {
+  if (data === "error") {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="Could not load held-out metrics"
+        action={
+          <Button size="small" icon={<ReloadOutlined />} onClick={retry}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+  if (!data) return <Skeleton active paragraph={{ rows: 8 }} />;
+  const d = data.result;
+  if (!d) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        message="No test results yet"
+        description="Results appear here when the AI service sends how a model version did on the held-out test set."
+      />
+    );
+  }
   const totalRight = d.right_wrong.reduce((a, r) => a + r.right, 0);
   const total = d.right_wrong.reduce((a, r) => a + r.right + r.wrong, 0);
+  // By class when the result has the counts, with false alarms (no class) as their own bar.
+  const byClass = d.per_class.every((c) => c.right != null && c.wrong != null)
+    ? [
+        ...d.per_class.map((c) => ({ group: c.group, name: c.name, right: c.right!, wrong: c.wrong! })),
+        ...d.right_wrong.filter((r) => r.group === "no_spark"),
+      ]
+    : d.right_wrong;
   return (
     <>
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         {[
-          { title: "Overall test accuracy", note: `${totalRight} of ${total} test clips correct`, label: "Correct", value: pct(totalRight / total) },
-          { title: "Spark detection", note: "Normal spark, Spark, Excessive spark", label: "F1 score", value: pct(d.overall.spark_f1), accent: true },
-          { title: "Spark detection", note: "Normal spark, Spark, Excessive spark", label: "mAP50", value: pct(d.overall.spark_map50) },
-          { title: "Equipment detection", note: "Section insulator, Phase break", label: "F1 score", value: pct(d.overall.ohl_f1), accent: true },
-          { title: "Equipment detection", note: "Section insulator, Phase break", label: "mAP50", value: pct(d.overall.ohl_map50) },
+          { title: "Overall test accuracy", note: `${totalRight} of ${total} test clips correct`, label: "Correct", value: total ? pct(totalRight / total) : "—" },
+          { title: "Spark detection", note: "Normal spark, Spark, Excessive spark", label: "F1 score", value: pct(d.spark_f1), accent: true },
+          { title: "Spark detection", note: "Normal spark, Spark, Excessive spark", label: "mAP50", value: pct(d.spark_map50) },
+          { title: "Equipment detection", note: "Section insulator, Phase break", label: "F1 score", value: pct(d.ohl_f1), accent: true },
+          { title: "Equipment detection", note: "Section insulator, Phase break", label: "mAP50", value: pct(d.ohl_map50) },
         ].map((m, k) => (
           <Col key={k} xs={24} sm={12} lg={{ flex: "1 1 0" }}>
             <SummaryCard title={m.title} note={m.note}>
@@ -216,7 +277,7 @@ function HeldOutTab({ d }: { d: HeldOutMetrics | null | "error" }) {
         </Col>
         <Col xs={24} lg={10}>
           <Card title="Right vs wrong on the test set" size="small" style={{ height: "100%" }}>
-            <RightWrongChart rows={d.right_wrong} height={d.per_class.length * 54 + 50} barSize={28} />
+            <RightWrongChart rows={byClass} height={d.per_class.length * 54 + 50} barSize={22} />
           </Card>
         </Col>
       </Row>
@@ -242,6 +303,15 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
   const note = lowSampleNote(d.right_wrong);
   return (
     <>
+      {total === 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="No reviewed detections yet"
+          description="These figures fill in as reviewers mark the model's detections Correct or Incorrect."
+        />
+      )}
       <Row gutter={[16, 16]}>
         {[
           { title: "Reviewed detections", note: "Marked Correct or Incorrect", label: "Detections", value: String(d.reviewed_detections) },
@@ -259,8 +329,8 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16, marginBottom: 16 }}>
         <Col xs={24} lg={14}>
-          <Card title="Right vs wrong by group" size="small" style={{ height: "100%" }}>
-            <RightWrongChart rows={d.right_wrong} height={d.right_wrong.length * 54 + 50} barSize={28} />
+          <Card title="Right vs wrong by class" size="small" style={{ height: "100%" }}>
+            <RightWrongChart rows={d.by_class} height={d.by_class.length * 40 + 50} barSize={22} />
             {note && (
               <Typography.Text type="secondary" style={{ display: "block", marginTop: 10, fontSize: 12 }}>
                 {note}
@@ -269,13 +339,14 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
           </Card>
         </Col>
         <Col xs={24} lg={10}>
-          <Card title="Why detections were marked incorrect" size="small" style={{ height: "100%" }}>
+          <Card title="Why detections were marked incorrect" size="small">
             <Table
               className="mp-detail-table"
               size="small"
               pagination={false}
               rowKey="reason"
               dataSource={d.incorrect_reasons}
+              locale={{ emptyText: "No reasons yet" }}
               columns={[
                 { title: "Reason", dataIndex: "reason", render: (r: string) => REASON_LABEL[r] ?? r },
                 { title: "Count", dataIndex: "count", width: 80, align: "right" as const },
@@ -291,15 +362,15 @@ function LiveSampleSection({ d }: { d: LiveMetrics | null | "error" }) {
 export function ModelPerformancePage() {
   const [perf, setPerf] = useState<ModelPerformance | null>(null);
   const [loading, setLoading] = useState(true);
-  const [heldOut, setHeldOut] = useState<HeldOutMetrics | null | "error">(null);
   const [live, setLive] = useState<LiveMetrics | null | "error">(null);
   const navigate = useNavigate();
+  const heldOut = useHeldOut();
+  const [tab, setTab] = useState("live");
 
   useEffect(() => {
     fetchModelPerformance()
       .then(setPerf)
       .finally(() => setLoading(false));
-    fetchHeldOutMetrics().then(setHeldOut).catch(() => setHeldOut("error"));
     fetchLiveMetrics().then(setLive).catch(() => setLive("error"));
   }, []);
 
@@ -314,12 +385,14 @@ export function ModelPerformancePage() {
         lede="Model quality is reported from two sources: a fixed held-out test set that the model has never been trained on, and live detections verified by human reviewers."
       />
       <Tabs
-        defaultActiveKey="live"
+        activeKey={tab}
+        onChange={setTab}
+        tabBarExtraContent={tab === "heldout" && <VersionSelect {...heldOut} />}
         items={[
           {
             key: "heldout",
             label: "Held-out test set",
-            children: <HeldOutTab d={heldOut} />,
+            children: <HeldOutTab {...heldOut} />,
           },
           {
             key: "live",

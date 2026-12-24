@@ -511,6 +511,9 @@ export interface ClassMetric {
   recall: number;
   f1: number;
   train_images: number;
+  /** Test clips of this class, when the result was sent with them. */
+  right?: number | null;
+  wrong?: number | null;
 }
 
 export interface RightWrong {
@@ -519,21 +522,40 @@ export interface RightWrong {
   wrong: number;
 }
 
-export interface HeldOutMetrics {
-  is_sample: boolean;
+/** One saved test of a model version; scores are fractions from 0 to 1. */
+export interface ModelVersion {
+  id: string;
+  model_name: string;
+  model_version: string;
+  model_type: "frame" | "video";
+  created_at: string;
+}
+
+export interface HeldOutResult extends ModelVersion {
   preliminary: boolean;
-  model: string;
   dataset_note: string;
-  overall: { spark_f1: number; spark_map50: number; ohl_f1: number; ohl_map50: number };
+  spark_f1: number;
+  spark_map50: number;
+  ohl_f1: number;
+  ohl_map50: number;
   per_class: ClassMetric[];
   right_wrong: RightWrong[];
   target_images_per_class: number;
+}
+
+export interface HeldOutMetrics {
+  /** Newest first. */
+  versions: ModelVersion[];
+  /** The one asked for, or the newest; null while there are none. */
+  result: HeldOutResult | null;
 }
 
 export interface LiveMetrics {
   is_sample: boolean;
   reviewed_detections: number;
   right_wrong: RightWrong[];
+  /** Each class in use, then false alarms, which have no name. */
+  by_class: Array<RightWrong & { name?: string }>;
   incorrect_reasons: Array<{ reason: string; count: number }>;
 }
 
@@ -719,7 +741,8 @@ export const fetchEvent = (id: string) =>
 
 export const fetchStats = () => jsonFetch<Stats>(`${DEMO}/stats`);
 
-export const fetchHeldOutMetrics = () => jsonFetch<HeldOutMetrics>(`${DEMO}/model-performance/held-out`);
+export const fetchHeldOutMetrics = (id?: string) =>
+  jsonFetch<HeldOutMetrics>(`${BACKEND}model-performance/held-out${id ? `?id=${id}` : ""}`);
 export const fetchLiveMetrics = () => jsonFetch<LiveMetrics>(`${DEMO}/model-performance/live`);
 export const fetchModelPerformance = () =>
   jsonFetch<ModelPerformance>(`${DEMO}/model-performance`);

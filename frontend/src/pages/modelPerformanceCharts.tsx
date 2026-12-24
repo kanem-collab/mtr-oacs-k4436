@@ -50,12 +50,14 @@ export function PerClassChart({ rows }: { rows: ClassMetric[] }) {
   );
 }
 
-/** Right vs wrong per group (spark / no-spark / equipment) as stacked bars. */
-export function RightWrongChart({ rows, height, barSize = 22 }: { rows: RightWrong[]; height?: number; barSize?: number }) {
+const hideZero = (v: unknown) => (v === 0 ? "" : String(v));
+
+/** Right vs wrong as stacked bars, per group (spark / no-spark / equipment) or per named class. */
+export function RightWrongChart({ rows, height, barSize = 22 }: { rows: Array<RightWrong & { name?: string }>; height?: number; barSize?: number }) {
   const data = rows.map((r) => {
     const t = r.right + r.wrong;
     return {
-      name: `${GROUP_LABEL[r.group]}${t ? ` · ${Math.round((r.right / t) * 100)}%` : ""}`,
+      name: `${r.name ?? GROUP_LABEL[r.group]}${t ? ` · ${Math.round((r.right / t) * 100)}%` : ""}`,
       Right: r.right,
       Wrong: r.wrong,
     };
@@ -65,14 +67,14 @@ export function RightWrongChart({ rows, height, barSize = 22 }: { rows: RightWro
       <BarChart data={data} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }} barCategoryGap={12}>
         <CartesianGrid horizontal={false} stroke={GRID} />
         <XAxis type="number" hide />
-        <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 12 }} axisLine={false} tickLine={false} />
+        <YAxis type="category" dataKey="name" width={185} tick={{ fontSize: 12 }} axisLine={false} tickLine={false} />
         <Tooltip cursor={{ fill: "rgba(140,140,140,0.08)" }} />
         <Legend verticalAlign="top" align="right" iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12, paddingBottom: 12 }} />
         <Bar dataKey="Right" stackId="a" fill={BLUE} barSize={barSize}>
-          <LabelList dataKey="Right" position="center" style={{ fill: "#fff", fontSize: 12 }} />
+          <LabelList dataKey="Right" position="center" formatter={hideZero} style={{ fill: "#fff", fontSize: 12 }} />
         </Bar>
         <Bar dataKey="Wrong" stackId="a" fill={RED} barSize={barSize} radius={[0, 3, 3, 0]}>
-          <LabelList dataKey="Wrong" position="center" style={{ fill: "#fff", fontSize: 12 }} />
+          <LabelList dataKey="Wrong" position="center" formatter={hideZero} style={{ fill: "#fff", fontSize: 12 }} />
         </Bar>
       </BarChart>
     </ResponsiveContainer>

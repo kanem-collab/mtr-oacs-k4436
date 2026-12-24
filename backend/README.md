@@ -361,6 +361,9 @@ and tags, `detection_reviews`, and `audit_records` (the activity log).
 | `POST /api/v1/alarms/{id}/status` | Starts or drops a review, sends a true alarm to follow-up, or closes it (`alarms.close`, with a note). |
 | `POST /api/v1/alarms/{id}/suggestions` | Saves a model run. For the ML service, with a connected system's key that has `ml.run`. |
 | `GET /api/v1/classes` | The class list in use. |
+| `POST /api/v1/model-evaluations` | Saves a model version's held-out test results. For the ML service (`ml.run`). |
+| `GET /api/v1/model-performance/held-out` | The saved test results: every version, and one in full (`?id=`). |
+| `GET /api/v1/model-performance/live` | Right and wrong detections, from reviewers' verdicts. |
 | `POST /api/v1/classes/versions` | Replaces the class list (`classes.manage`). Each old class must be kept, replaced or retired. |
 
 - **Nothing is overwritten.** Triggers refuse to change or delete labels and detection reviews, so
