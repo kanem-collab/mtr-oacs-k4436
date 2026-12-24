@@ -293,9 +293,9 @@ export function Dashboard() {
                     className="dash-alarm-row"
                     role="link"
                     tabIndex={0}
-                    onClick={() => navigate(`/alarms/${a.id}`)}
+                    onClick={() => navigate(`/verify/${a.id}`)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") navigate(`/alarms/${a.id}`);
+                      if (e.key === "Enter") navigate(`/verify/${a.id}`);
                     }}
                   >
                     <List.Item.Meta
