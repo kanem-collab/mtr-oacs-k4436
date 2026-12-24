@@ -10,7 +10,7 @@ import {
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { App, Button, Empty, Select, Spin, Tabs, Tooltip, theme } from "antd";
+import { App, Button, Empty, Grid, Select, Space, Tabs, Tooltip, theme } from "antd";
 import { PageCrumbs } from "../components/PageCrumbs";
 import type { ArcTime, EventView } from "../api";
 import { AddAlarmFilesModal, missingFileCount } from "../components/AddAlarmFilesModal";
@@ -31,6 +31,7 @@ import { AlarmHeading } from "./verification/AlarmHeading";
 import { AlarmReviewPanel } from "./verification/AlarmReviewPanel";
 import { useAlarmReview } from "./verification/useAlarmReview";
 import { useReviewNav } from "./verification/useReviewNav";
+import { PageLoader } from "../components/PageLoader";
 import "./verification/verification.css";
 
 const QUEUE_CRUMB = { name: "Alarm Queue", to: "/alarm-queue" };
@@ -88,7 +89,25 @@ export function Verification() {
       <PageContainer pageHeaderRender={false}>
         <PageCrumbs trail={[QUEUE_CRUMB, "Alarm"]} />
         <Centered>
-          <Spin size="large" />
+          <PageLoader label="Loading alarm…" />
+        </Centered>
+      </PageContainer>
+    );
+  }
+
+  if (v.loadFailed) {
+    return (
+      <PageContainer pageHeaderRender={false}>
+        <PageCrumbs trail={[QUEUE_CRUMB, "Alarm"]} />
+        <Centered>
+          <Empty description="Could not load this alarm. Check your connection and try again.">
+            <Space wrap style={{ justifyContent: "center" }}>
+              <Button type="primary" onClick={v.reload}>
+                Retry
+              </Button>
+              <Button onClick={() => v.navigate("/alarm-queue")}>Go to Alarm Queue</Button>
+            </Space>
+          </Empty>
         </Centered>
       </PageContainer>
     );
@@ -510,5 +529,21 @@ const TIMELINE_HELP = (
 );
 
 function Centered({ children }: { children: ReactNode }) {
-  return <div style={{ display: "flex", justifyContent: "center", padding: 64 }}>{children}</div>;
+  // A phone has a bar above the page where a wider screen has the menu beside it.
+  const phone = Grid.useBreakpoint().md === false;
+  // Fills what is left of the screen beside or under the menu, so it sits in the middle at any size.
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: `calc(100dvh - ${phone ? 220 : 160}px)`,
+        padding: 16,
+        textAlign: "center",
+      }}
+    >
+      {children}
+    </div>
+  );
 }

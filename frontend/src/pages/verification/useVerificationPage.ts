@@ -65,6 +65,9 @@ export function useVerificationPage() {
   /** The alarm, when it comes from the database and not from the demo store. */
   const [dbAlarm, setDbAlarm] = useState<AlarmDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** Numbers each load, so that only the latest one's answer is used. */
+  const loadSeq = useRef(0);
   const [saving, setSaving] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -205,11 +208,15 @@ export function useVerificationPage() {
 
   const loadEvent = useCallback(
     (eventId: string) => {
+      const seq = ++loadSeq.current;
       setLoading(true);
+      setLoadFailed(false);
       const found = isAlarmId(eventId) ? fetchAlarm(eventId) : null;
       (found ? found.then(eventFromAlarm) : fetchEvent(eventId))
         .then(async (ev) => {
-          setDbAlarm(await found);
+          const alarm = await found;
+          if (seq !== loadSeq.current) return;
+          setDbAlarm(alarm);
           setEvent(ev);
           const primary = demoPrimaryView(ev);
           const primaryUi: Side = primary === "right" ? "R" : "L";
@@ -240,15 +247,29 @@ export function useVerificationPage() {
           setMediaStartOffsets({ left: 0, right: 0 });
           setPlayableEndMs({ left: 0, right: 0 });
         })
-        .catch(() => message.error("Failed to load event"))
-        .finally(() => setLoading(false));
+        .catch(() => {
+          if (seq !== loadSeq.current) return;
+          // Nothing of the alarm before may stay, or it could be judged under this one's address.
+          setEvent(null);
+          setDbAlarm(null);
+          setDetections([]);
+          setStaged([]);
+          setSelection(null);
+          setSelectedId(null);
+          setLoadFailed(true);
+        })
+        .finally(() => {
+          if (seq === loadSeq.current) setLoading(false);
+        });
     },
-    [message],
+    [],
   );
 
   useEffect(() => {
     if (id) loadEvent(id);
     else {
+      loadSeq.current++;
+      setLoadFailed(false);
       fetchEvents({ status: "unverified", completeness: "complete", pageSize: 1 }).then((res) => {
         if (res.items[0]) navigate(`/verify/${res.items[0].event_id}`, { replace: true });
         else setLoading(false);
@@ -802,6 +823,7 @@ export function useVerificationPage() {
     dbAlarm,
     reload: () => id && loadEvent(id),
     loading,
+    loadFailed,
     saving,
     advancing,
     analyzing,

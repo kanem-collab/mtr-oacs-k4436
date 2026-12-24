@@ -22,6 +22,7 @@ import { StagingArea } from "./StagingArea";
 import { SendModal } from "./trainingSend";
 import { useThemeMode } from "../main";
 import { CLASS_DESCRIPTIONS, REVIEW_FIELDS } from "./verification/reviewFields";
+import { PageLoader } from "../components/PageLoader";
 import "./trainingData.css";
 
 type Camera = "left" | "right";
@@ -280,7 +281,9 @@ export function TrainingDataPage() {
           </Button>
         </div>
       ) : !coverage ? (
-        <Spin style={{ display: "block", margin: "64px auto" }} />
+        <div style={{ padding: "64px 0" }}>
+          <PageLoader />
+        </div>
       ) : (
         <div className={`td-layout${dark ? " td-dark" : ""}`}>
           {/* Left: every class, with how close it is to its target. */}

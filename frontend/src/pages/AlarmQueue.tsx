@@ -142,6 +142,31 @@ interface BulkProgressState {
   currentId: string | null;
 }
 
+/**
+ * The class that drives the reloading line (alarmQueue.css). The line creeps while the answer is
+ * awaited, then fills to the end once it is here, then vanishes from the back.
+ */
+function useLoadingWire(loading: boolean): string {
+  const [phase, setPhase] = useState<"idle" | "loading" | "done" | "gone">("idle");
+  useEffect(() => {
+    if (!loading) {
+      setPhase((p) => (p === "loading" ? "done" : p));
+      return;
+    }
+    // Back to empty for one frame, so the line starts again from the left.
+    setPhase("idle");
+    const frame = requestAnimationFrame(() => setPhase("loading"));
+    return () => cancelAnimationFrame(frame);
+  }, [loading]);
+  useEffect(() => {
+    if (phase !== "done" && phase !== "gone") return;
+    // A little longer than each step's CSS transition, so that the step is seen to finish.
+    const timer = setTimeout(() => setPhase(phase === "done" ? "gone" : "idle"), 550);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  return `aq-wire-${phase}`;
+}
+
 export function AlarmQueue() {
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -161,6 +186,7 @@ export function AlarmQueue() {
   // True until the first page arrives, so the empty state never shows before the loader.
   const [loading, setLoading] = useState(true);
   const [loadedOnce, setLoadedOnce] = useState(false);
+  const wire = useLoadingWire(loadedOnce && loading);
   const [error, setError] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(20);
   // The backend pages by cursor: cursors[i] opens page i + 1 (undefined for the first page).
@@ -824,8 +850,13 @@ export function AlarmQueue() {
             },
           }}
         >
+          <span className="aq-sr-only" role="status">
+            {loading ? "Loading alarms" : ""}
+          </span>
           <Table<QueueRow>
-            className="aq-table"
+            className={`aq-table ${wire}${loadedOnce && loading ? " aq-reloading" : ""}`}
+            style={{ "--aq-accent": token.colorPrimary } as CSSProperties}
+            aria-busy={loading}
             sticky
             rowKey={(r) => r.alarm.id}
             // A selection is for running AI and for adding files.
@@ -837,8 +868,7 @@ export function AlarmQueue() {
             }}
             columns={columns}
             dataSource={rows}
-            // The first load shows skeleton rows instead; later loads dim the rows under a spinner.
-            loading={loadedOnce && loading}
+            // The first load shows skeleton rows instead; later loads fade the rows and fill the wire.
             scroll={{ x: 1180 }}
             pagination={false}
             locale={{
