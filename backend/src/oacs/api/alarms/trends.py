@@ -49,8 +49,8 @@ async def get_monthly_station_trends(
             "station": row[1],
             "next_station": row[2],
             "track": row[3],
-            "chainage": float(row[4]) if row[4] else None,
-            "speed": float(row[5]) if row[5] else None,
+            "chainage": float(row[4]) if row[4] is not None else None,
+            "speed": float(row[5]) if row[5] is not None else None,
             "occurred_at": row[6].isoformat() if row[6] else None,
             "line": row[7],
         }

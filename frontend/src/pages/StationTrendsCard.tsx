@@ -171,7 +171,7 @@ export function StationTrendsCard() {
                 Monthly alarms by station
               </Typography.Text>
               <Typography.Text type="secondary" ellipsis style={{ display: "block", fontSize: 12, fontWeight: 400 }}>
-                Last 12 months · {lineName} · {station ?? "top 5 stations"}
+                Chart: last 12 months · {lineName} · {station ?? "top 5 stations"}
               </Typography.Text>
             </div>
           </div>
@@ -189,7 +189,7 @@ export function StationTrendsCard() {
                   { value: "", label: "All lines" },
                   ...lines.map((l) => ({ value: l.code, label: l.name }))
                 ]}
-                style={{ width: 160 }}
+                style={{ width: 156 }}
               />
               <Select
                 allowClear
@@ -202,7 +202,8 @@ export function StationTrendsCard() {
                 value={station}
                 onChange={setStation}
                 options={stations.map((name) => ({ value: name, label: name }))}
-                style={{ width: 170 }}
+                popupMatchSelectWidth={false}
+                style={{ width: 136 }}
               />
               <Tooltip title="Clear filters">
                 <Button
@@ -217,8 +218,8 @@ export function StationTrendsCard() {
               </Tooltip>
             </Space.Compact>
             <Space.Compact>
-              <Button type="primary" icon={<FilePdfOutlined />} loading={exporting} disabled={nothingToExport} onClick={exportPdf}>
-                Export report
+              <Button type="primary" style={{ paddingInline: 8 }} icon={<FilePdfOutlined />} loading={exporting} disabled={nothingToExport} onClick={exportPdf}>
+                Export last month
               </Button>
               <Dropdown
                 trigger={["click"]}
@@ -227,16 +228,22 @@ export function StationTrendsCard() {
                 menu={{
                   items: [
                     {
-                      key: "report",
-                      icon: <DownloadOutlined />,
-                      label: "Monthly station report (CSV)",
-                      onClick: exportCounts,
+                      type: "group",
+                      label: "Last month (CSV)",
+                      children: [
+                        { key: "report", icon: <DownloadOutlined />, label: "Station report", onClick: exportCounts },
+                        { key: "alarms", icon: <DownloadOutlined />, label: "Alarm details", onClick: exportDetails },
+                      ],
                     },
-                    { key: "alarms", icon: <DownloadOutlined />, label: "Alarm details (CSV)", onClick: exportDetails },
                   ],
                 }}
               >
-                <Button type="primary" icon={<DownOutlined style={{ fontSize: 10 }} />} aria-label="More export formats" />
+                <Button
+                  type="primary"
+                  icon={<DownOutlined style={{ fontSize: 10 }} />}
+                  aria-label="More export formats"
+                  style={{ width: 24, minWidth: 24 }}
+                />
               </Dropdown>
             </Space.Compact>
           </Space>

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from httpx2 import AsyncClient
@@ -63,3 +64,17 @@ async def test_counts_for_one_line(api: AsyncClient) -> None:
     line = record(0).line_code
     assert (await api.get(url, params={"months": 60, "line": line})).json() == everything
     assert (await api.get(url, params={"months": 60, "line": "none"})).json() == []
+
+
+@pytest.mark.db
+async def test_report_keeps_a_speed_and_chainage_of_zero(
+    db_client: AsyncClient, database_url: str
+) -> None:
+    zero = Decimal("0")
+    await add_alarms(database_url, [record(0, station="Kai Tak", speed=zero, chainage=zero)])
+    await sign_in(db_client, database_url)
+    try:
+        response = await db_client.get("/api/v1/alarms/trends/monthly-by-station?months=60")
+    finally:
+        await cleanup(database_url)
+    assert [(row["speed"], row["chainage"]) for row in response.json()] == [(0.0, 0.0)]
