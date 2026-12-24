@@ -137,6 +137,7 @@ const menuRowStyle: React.CSSProperties = {
 
 function UserMenu({
   name,
+  roles,
   sessionRemaining,
   dark,
   onAccount,
@@ -144,6 +145,7 @@ function UserMenu({
   onSignOut,
 }: {
   name: string;
+  roles: string;
   sessionRemaining: number | null;
   dark: boolean;
   onAccount: () => void;
@@ -175,6 +177,7 @@ function UserMenu({
     >
       <div style={{ padding: "8px 12px 10px", userSelect: "none" }}>
         <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>{name}</div>
+        {roles && <div style={{ whiteSpace: "pre-line", color: "rgba(255,255,255,0.75)", fontSize: 12, lineHeight: "18px" }}>{roles}</div>}
         {sessionRemaining !== null ? (
           <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
             Session ends in {formatRemaining(sessionRemaining)}
@@ -276,6 +279,7 @@ export function AppShell() {
   ];
   const name = me.user.display_name;
   const lineNames = me.lines.map((code) => code.toUpperCase()).join(", ");
+  const roleNames = me.roles.map((role) => role.name).join("\n");
 
   if (pages.length === 0) {
     return (
@@ -414,6 +418,7 @@ export function AppShell() {
                 dropdownRender={() => (
                   <UserMenu
                     name={name}
+                    roles={roleNames}
                     sessionRemaining={remaining}
                     dark={dark}
                     onAccount={openAccount}
@@ -454,6 +459,7 @@ export function AppShell() {
                 dropdownRender={() => (
                   <UserMenu
                     name={name}
+                    roles={roleNames}
                     sessionRemaining={remaining}
                     dark={dark}
                     onAccount={openAccount}
@@ -487,7 +493,7 @@ export function AppShell() {
                     <Typography.Text ellipsis style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: "20px" }}>
                       {name}
                     </Typography.Text>
-                    {/* The lines the user covers; their roles are on the Account page. */}
+                    {/* The lines the user covers; their roles are in the menu and on the Account page. */}
                     {lineNames && (
                       <Typography.Text ellipsis style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: "18px" }}>
                         {lineNames}
