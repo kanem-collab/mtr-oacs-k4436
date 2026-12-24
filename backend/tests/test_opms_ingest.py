@@ -1,6 +1,7 @@
 """From OPMS to the alarms tables."""
 
 import hashlib
+import threading
 import zipfile
 from datetime import date, time
 from decimal import Decimal
@@ -35,6 +36,14 @@ def test_record() -> None:
     assert record.fault_section == "Nam Cheong - Mei Foo"
     assert (record.station, record.next_station) == ("Nam Cheong", "Mei Foo")
     assert record.raw_record == RAW
+
+
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [("温度", "Temperature"), ("温度(悬挂)", "Temperature (suspension)"), ("新", "新")],
+)
+def test_fault_types(sent: str, kept: str) -> None:
+    assert to_record(RAW | {"faultType": sent}, "tml").fault_type == kept
 
 
 def test_unknown_values_are_kept_and_night_belongs_to_the_day_before() -> None:
@@ -192,3 +201,44 @@ async def test_limit(
         opms_sessions, opms_client, line_code="opmstest", first=DAY, last=DAY, limit=2
     )
     assert (saved.found, saved.created, saved.alarm_ids) == (5, 2, ["1", "2"])
+
+
+@pytest.mark.db
+async def test_files_of_several_alarms_at_a_time(
+    opms_sessions: async_sessionmaker[AsyncSession],
+    opms: FakeOpms,
+    opms_client: OpmsClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opms.records = [RAW | {"faultId": n} for n in range(1, 7)]
+    await ingest(opms_sessions, opms_client, line_code="opmstest", first=DAY, last=DAY)
+    together = threading.Barrier(3, timeout=10)  # breaks unless three downloads overlap
+    asked: list[str] = []
+
+    def download(line_id: str, train_no: str, fault_id: str, target: Path) -> None:
+        asked.append(fault_id)
+        together.wait()
+        if fault_id == "2":
+            raise OpmsError("no")
+        target.write_bytes(archive(f"{fault_id}_left.jpg", f"{fault_id}_left.mp4"))
+
+    monkeypatch.setattr(opms_client, "download", download)
+
+    async def fetch(min_free_bytes: int = 0) -> MediaResult:
+        return await fetch_media(
+            opms_sessions, opms_client, tmp_path, line_code="opmstest",
+            first=DAY, last=DAY, workers=3, min_free_bytes=min_free_bytes,
+        )  # fmt: skip
+
+    full = await fetch(min_free_bytes=10**18)
+    assert (full.tried, len(full.failed)) == (0, 1)
+
+    result = await fetch()
+    assert sorted(asked) == ["1", "2", "3", "4", "5", "6"]
+    assert (result.tried, result.files, len(result.failed)) == (6, 10, 1)
+    async with opms_sessions() as db:
+        query = select(Alarm.source_alarm_id, MediaFile.storage_key).join(MediaFile.alarm)
+        rows = (await db.execute(query.where(Alarm.line_code == "opmstest"))).all()
+    assert len(rows) == 10
+    assert all(Path(key).name.startswith(f"{alarm}_") for alarm, key in rows)

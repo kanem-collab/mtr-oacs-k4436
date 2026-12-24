@@ -328,6 +328,8 @@ uv run oacs opms-collect --line tml --day 2026-12-15   # one operating day, comp
 
 - **Records are quick, files are slow:** about 1,000 records in 9 seconds, but over 2 minutes for
   the four files of one alarm. So they are separate steps, and files come most serious alarm first.
+  OPMS sends about 50 KB/s per connection, so files of 8 alarms are fetched at a time:
+  `OACS_OPMS_DOWNLOAD_WORKERS`, or `--workers` for one command.
 - **Every day:** name the lines in `OACS_OPMS_COLLECT_LINES`, for example `["tml"]`, and run a worker
   and beat. Each hour the worker collects the finished operating days of the last week that are not
   complete; twice an hour it fetches files for 20 minutes. The worker needs the same

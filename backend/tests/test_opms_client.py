@@ -3,6 +3,7 @@
 import http.client
 import io
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -70,3 +71,16 @@ def test_the_address_must_be_set() -> None:
     )
     with pytest.raises(OpmsError, match="OACS_OPMS_BASE_URL"):
         OpmsClient(settings)
+
+
+def test_threads_share_one_key(opms: FakeOpms, opms_client: OpmsClient) -> None:
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: opms_client.query("tml2", "T27", DAY, DAY, 1, 10), range(16)))
+    assert opms.calls.count("getKey") == 1
+
+
+def test_a_key_another_thread_replaced_is_kept(opms: FakeOpms, opms_client: OpmsClient) -> None:
+    opms_client.query("tml2", "T27", DAY, DAY, 1, 10)
+    opms_client._drop_key("an older key")
+    opms_client.query("tml2", "T27", DAY, DAY, 1, 10)
+    assert opms.calls.count("getKey") == 1

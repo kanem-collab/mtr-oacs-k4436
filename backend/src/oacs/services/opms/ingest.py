@@ -2,8 +2,8 @@
 
 1. ``ingest`` saves the records, a page per transaction. This is quick.
 2. ``fetch_media`` downloads the files of alarms that have none yet, an alarm per transaction,
-   the most serious first. This is slow (minutes per alarm), so it can stop at any point and go
-   on later.
+   the most serious first. This is slow (a minute or more per alarm), so it does several at a
+   time, and can stop at any point and go on later.
 """
 
 import asyncio
@@ -16,6 +16,7 @@ import time as time_module
 import zipfile
 import zlib
 from collections.abc import AsyncIterator, Collection, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -37,6 +38,7 @@ from oacs.services.alarms.ingest import (
 from oacs.services.alarms.location import load_places, locate
 from oacs.services.alarms.operating_day import DEFAULT_CUTOFF, HONG_KONG, operating_day
 from oacs.services.opms.client import MAX_DAYS, TOO_MANY_DAYS, AlarmPage, OpmsClient, OpmsError
+from oacs.services.opms.zip_repair import repair_end
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +56,11 @@ _TYPES = {"jpg": ("image", "image/jpeg"), "mp4": ("video", "video/mp4")}
 # OPMS answers in simplified Chinese. Anything not listed is kept as sent; raw_record always is.
 TRACKS = {"上行": "UP", "下行": "DN"}
 GRADES = {"一级": "1", "二级": "2", "三级": "3"}
-FAULT_TYPES = {"燃弧时长": "Arc duration"}
+FAULT_TYPES = {
+    "燃弧时长": "Arc duration",
+    "温度": "Temperature",
+    "温度(悬挂)": "Temperature (suspension)",
+}
 STATIONS = {
     "屯门": "Tuen Mun", "兆康": "Siu Hong", "天水围": "Tin Shui Wai", "朗屏": "Long Ping",
     "元朗": "Yuen Long", "锦上路": "Kam Sheung Road", "荃湾西": "Tsuen Wan West",
@@ -206,6 +212,8 @@ def store_files(
         "right": line.right_spectrum if line else "visible",
     }
     try:
+        if repair_end(archive):
+            logger.info("OPMS cut a download short: its end was written again")
         with zipfile.ZipFile(archive) as zipped:
             for number, info in enumerate(zipped.infolist()):
                 if info.is_dir() or not info.file_size:
@@ -337,10 +345,12 @@ async def fetch_media(
     limit: int | None = None,
     seconds: float | None = None,
     min_free_bytes: int = 0,
+    workers: int = 1,
 ) -> MediaResult:
     """Download the files of alarms of these operating days that have none from OPMS:
-    worst grade first, then the largest value. Starts no new download after ``seconds``,
-    or while the disk has less than ``min_free_bytes`` free."""
+    worst grade first, then the largest value, ``workers`` at a time: OPMS is slow per
+    connection. Starts no new download after ``seconds``, or while the disk has less than
+    ``min_free_bytes`` free."""
     stop_at = None if seconds is None else time_module.monotonic() + seconds
     query = (
         select(Alarm)
@@ -363,36 +373,49 @@ async def fetch_media(
         raise NotFoundError(f"No line {line_code!r}")
 
     result = MediaResult(wanted=len(alarms))
-    for alarm in alarms:
-        if stop_at is not None and time_module.monotonic() >= stop_at:
-            break
-        if _free_bytes(media_root) < min_free_bytes:
+    todo = iter(alarms)
+    disk_full = False
+
+    def next_alarm() -> Alarm | None:
+        nonlocal disk_full
+        if disk_full or (stop_at is not None and time_module.monotonic() >= stop_at):
+            return None
+        alarm = next(todo, None)
+        if alarm is not None and _free_bytes(media_root) < min_free_bytes:
+            disk_full = True
             result.failed.append("stopped: the media disk is nearly full")
             logger.error("OPMS media download stopped: the media disk is nearly full")
-            break
-        result.tried += 1
-        try:
-            with tempfile.TemporaryDirectory(prefix="oacs-opms-") as folder:
-                archive = Path(folder) / "alarm.zip"
-                await asyncio.to_thread(
-                    client.download,
-                    line.opms_line_id,
-                    alarm.train_no,
-                    alarm.source_alarm_id,
-                    archive,
-                )
-                unpacked = await asyncio.to_thread(store_files, archive, [alarm], media_root, line)
-        except OpmsError as error:
-            result.failed.append(f"files of alarm {alarm.source_alarm_id}: {error.message}")
-            continue
-        media = unpacked.media.get(alarm.source_alarm_id, ())
-        result.quarantined += unpacked.quarantined
-        result.files += len(media)
-        result.no_media += not media
-        if media:
-            async with session_scope(sessions) as db:
-                await add_media(db, alarm.id, media)
-        logger.info("OPMS alarm %s: %d files", alarm.source_alarm_id, len(media))
+            return None
+        return alarm
+
+    def download(alarm: Alarm) -> Unpacked:
+        with tempfile.TemporaryDirectory(prefix="oacs-opms-") as folder:
+            archive = Path(folder) / "alarm.zip"
+            client.download(line.opms_line_id, alarm.train_no, alarm.source_alarm_id, archive)
+            return store_files(archive, [alarm], media_root, line)
+
+    async def work() -> None:
+        while (alarm := next_alarm()) is not None:
+            result.tried += 1
+            try:
+                unpacked = await asyncio.get_running_loop().run_in_executor(pool, download, alarm)
+            except OpmsError as error:
+                result.failed.append(f"files of alarm {alarm.source_alarm_id}: {error.message}")
+                continue
+            media = unpacked.media.get(alarm.source_alarm_id, ())
+            result.quarantined += unpacked.quarantined
+            result.files += len(media)
+            result.no_media += not media
+            if media:
+                async with session_scope(sessions) as db:
+                    await add_media(db, alarm.id, media)
+            logger.info("OPMS alarm %s: %d files", alarm.source_alarm_id, len(media))
+
+    # Its own threads: the shared ones are few on a small machine, and downloads hold them long.
+    with ThreadPoolExecutor(workers, thread_name_prefix="opms-media") as pool:
+        async with asyncio.TaskGroup() as group:
+            for _ in range(workers):
+                group.create_task(work())
     return result
 
 
