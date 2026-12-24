@@ -74,8 +74,6 @@ async def test_whole_file(media: AsyncClient) -> None:
     assert response.headers["cache-control"] == "no-store"
     jpg = await media.get(url("data/clips/b.jpg"))
     assert jpg.headers["content-type"] == "image/jpeg"
-    txt = await media.get(url("data/clips/notes.txt"))
-    assert txt.headers["content-type"] == "application/octet-stream"
 
 
 @pytest.mark.parametrize(
@@ -125,6 +123,28 @@ async def test_paths_outside_the_served_folders_are_not_found(
     response = await media.get(url(path))
     assert response.status_code == 404
     assert response.text == "not found"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "data/clips/notes.txt",
+        "data/labelstudio/.env",
+        "data/labelstudio/label_studio.sqlite3",
+        "data/curated/labels/activity_log.jsonl",
+        # Not even a picture of Label Studio's, however the folder is spelled.
+        "data/labelstudio/media/x.jpg",
+        "data/LabelStudio/media/x.jpg",
+        "data/clips/../labelstudio/media/x.jpg",
+    ],
+)
+async def test_only_media_is_served(media: AsyncClient, root: Path, path: str) -> None:
+    file = root / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    if not file.exists():
+        file.write_bytes(b"private")
+    response = await media.get(url(path))
+    assert (response.status_code, response.text) == (404, "not found")
 
 
 async def test_missing_path_and_empty_file(media: AsyncClient) -> None:
