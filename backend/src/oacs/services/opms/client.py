@@ -8,6 +8,7 @@ import http.client
 import json
 import logging
 import shutil
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -52,7 +53,7 @@ class AlarmPage:
 
 
 class OpmsClient:
-    """Blocking: call it through ``asyncio.to_thread``."""
+    """Blocking: call it from a thread. Several threads can share one client and its key."""
 
     def __init__(self, settings: Settings) -> None:
         if not settings.opms_base_url:
@@ -65,13 +66,14 @@ class OpmsClient:
         self._username = settings.opms_username
         self._password = settings.opms_password.get_secret_value().strip()
         self._key: str | None = None
+        self._key_lock = threading.Lock()
 
     def query(
         self, line_id: str, train_no: str, first: date, last: date, page: int, page_size: int
     ) -> AlarmPage:
         """One page of alarms. At most 7 days per request."""
         path = ("query", line_id, train_no.lower(), *_days(first, last), str(page), str(page_size))
-        data = self._call(lambda: self._query(*path))
+        data = self._call(lambda key: self._query(*path, key))
         if not isinstance(data, dict) or not isinstance(data.get("list"), list):
             raise OpmsError("OPMS query: unexpected answer")
         return AlarmPage(number=page, total=int(data.get("total") or 0), records=data["list"])
@@ -79,7 +81,7 @@ class OpmsClient:
     def download(self, line_id: str, train_no: str, fault_id: str, target: Path) -> None:
         """Save one alarm's zip file to ``target``."""
         path = ("download", line_id, train_no.lower(), fault_id)
-        self._call(lambda: self._download(path, target))
+        self._call(lambda key: self._download((*path, key), target))
 
     def download_range(
         self,
@@ -95,19 +97,21 @@ class OpmsClient:
         ``query`` lists for these arguments."""
         days = _days(first, last)
         path = ("download", line_id, train_no.lower(), *days, str(page), str(page_size))
-        self._call(lambda: self._download(path, target))
+        self._call(lambda key: self._download((*path, key), target))
 
-    def _call[T](self, work: Callable[[], T]) -> T:
+    def _call[T](self, work: Callable[[str], T]) -> T:
         """Do the work, with a new key once if ours has ended, and again after network errors."""
         delays = iter(RETRY_DELAYS)
         renewed = False
+        key = ""
         while True:
             try:
-                return work()
+                key = self._get_key()
+                return work(key)
             except OpmsError as error:
                 if error.opms_code in KEY_ENDED and not renewed:
                     renewed = True
-                    self._key = None
+                    self._drop_key(key)
                     continue
                 delay = next(delays, None) if error.retry else None
                 if delay is None:
@@ -115,11 +119,11 @@ class OpmsClient:
             time.sleep(delay)
 
     def _query(self, *path: str) -> Any:
-        with self._open("query", *path, self._get_key()) as response:
+        with self._open("query", *path) as response:
             return _data("query", self._read(response))
 
     def _download(self, path: tuple[str, ...], target: Path) -> None:
-        with self._open("download", *path, self._get_key()) as response:
+        with self._open("download", *path) as response:
             try:
                 with target.open("wb") as file:
                     shutil.copyfileobj(response, file)
@@ -133,13 +137,20 @@ class OpmsClient:
             raise OpmsError("OPMS download: no file in the answer")
 
     def _get_key(self) -> str:
-        if self._key is None:
-            with self._open("getKey", "getKey", self._username, self._password) as response:
-                key = _data("getKey", self._read(response))
-            if not isinstance(key, str) or not key:
-                raise OpmsError("OPMS getKey: no key in the answer")
-            self._key = key
-        return self._key
+        with self._key_lock:
+            if self._key is None:
+                with self._open("getKey", "getKey", self._username, self._password) as response:
+                    key = _data("getKey", self._read(response))
+                if not isinstance(key, str) or not key:
+                    raise OpmsError("OPMS getKey: no key in the answer")
+                self._key = key
+            return self._key
+
+    def _drop_key(self, ended: str) -> None:
+        """Forget this key, unless another thread has already replaced it."""
+        with self._key_lock:
+            if self._key == ended:
+                self._key = None
 
     def _open(self, operation: str, *path: str) -> Any:
         url = "/".join((self._base, *(urllib.parse.quote(part, safe="") for part in path)))

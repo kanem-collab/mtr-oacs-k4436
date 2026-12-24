@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     opms_daily_clip_minimum: int = Field(default=800, ge=0)
     # Downloading files stops while the media disk has less than this free (2 GB by default).
     opms_min_free_bytes: int = Field(default=2_000_000_000, ge=0)
+    # Alarms whose files are downloaded at the same time. OPMS sends about 50 KB/s per connection,
+    # and 8 at once each got that. More has not been tried: ask NANNAR first.
+    opms_download_workers: int = Field(default=8, ge=1, le=32)
 
     # Signs the links to media files, which open one file without a session. At least 32
     # characters, and the same on every copy of the API. Empty in development: a random key,

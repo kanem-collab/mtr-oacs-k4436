@@ -76,6 +76,7 @@ async def fetch_due_media(
             last=days[-1],
             seconds=seconds / len(codes),
             min_free_bytes=settings.opms_min_free_bytes,
+            workers=settings.opms_download_workers,
         )
         logger.info("OPMS %s: %s", code, result.summary())
         for day in days:

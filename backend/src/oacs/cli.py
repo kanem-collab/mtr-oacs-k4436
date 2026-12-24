@@ -11,9 +11,10 @@
     oacs import-chainages --line tml --file mapping.xlsx --stations mtr_lines_and_stations.csv
     oacs import-equipment --line tml --file mapping.xlsx
     oacs opms-ingest --line tml --from 2026-12-15 --to 2026-12-15 [--no-media]
-                     [--limit 3]
+                     [--limit 3] [--workers 8]
     oacs opms-collect --line tml --day 2026-12-15
     oacs opms-media --line tml --from 2026-12-15 --to 2026-12-21 [--limit 50]
+                    [--workers 8]
     oacs demo sync-queue | clear-queue | validate-detections
 
 The demo commands work on the demo files under OACS_DEMO_REPO_ROOT (default: the repository
@@ -225,6 +226,7 @@ async def _opms(args: argparse.Namespace) -> bool:
                 only=only,
                 limit=args.limit,
                 min_free_bytes=settings.opms_min_free_bytes,
+                workers=args.workers or settings.opms_download_workers,
             )
             print(media.summary())
             failed = failed or bool(media.failed)
@@ -338,6 +340,11 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--from", dest="first", type=date.fromisoformat, required=True)
         command.add_argument("--to", dest="last", type=date.fromisoformat, required=True)
         command.add_argument("--limit", type=_positive, help=limit)
+        command.add_argument(
+            "--workers",
+            type=_positive,
+            help="alarms to download at the same time (default: OACS_OPMS_DOWNLOAD_WORKERS, 8)",
+        )
 
     collect = commands.add_parser(
         "opms-collect", help="save one operating day's records and compare the count with OPMS"
