@@ -12,7 +12,7 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { ProConfigProvider, ProLayout } from "@ant-design/pro-components";
-import { App, Button, Dropdown, Result, Space, Spin, Tooltip, Typography } from "antd";
+import { App, Button, Dropdown, Result, Space, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useThemeMode } from "./main";
@@ -34,6 +34,7 @@ import { UsersPage } from "./pages/Users";
 import { Verification } from "./pages/Verification";
 import { VerificationV5Mockup } from "./pages/VerificationV5Mockup";
 import { kodiflyTokens } from "./theme";
+import { PageLoader } from "./components/PageLoader";
 
 interface MenuPage {
   path: string;
@@ -230,7 +231,7 @@ export function AppShell() {
   if (me === undefined) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Spin size="large" />
+        <PageLoader />
       </div>
     );
   }

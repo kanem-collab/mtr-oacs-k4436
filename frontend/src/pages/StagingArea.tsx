@@ -1,9 +1,10 @@
 import { CheckCircleFilled } from "@ant-design/icons";
-import { App, Button, Empty, Spin, Tooltip, theme } from "antd";
+import { App, Button, Empty, Tooltip, theme } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { fetchStaging, mediaUrl, releaseStagingGroup, type Staging, type StagingGroup } from "../api";
 import { useThemeMode } from "../main";
 import { SendModal } from "./trainingSend";
+import { PageLoader } from "../components/PageLoader";
 import "./trainingData.css";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -72,7 +73,7 @@ export function StagingArea({ onChanged, openHeld }: { onChanged: () => void; op
       </div>
     );
   }
-  if (!staging) return <Spin style={{ display: "block", margin: "64px auto" }} />;
+  if (!staging) return <PageLoader />;
 
   const { threshold } = staging;
   return (

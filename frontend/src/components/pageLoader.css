@@ -1,0 +1,60 @@
+.pl {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* A quick load should not flash it. */
+  animation: pl-in 0.2s 0.2s both;
+}
+.pl-art {
+  overflow: hidden;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* The wire runs on past both ends. */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+.pl-wire {
+  opacity: 0.45;
+}
+.pl-run {
+  animation: pl-run 1.8s linear infinite;
+}
+.pl-spark {
+  animation: pl-spark 0.45s steps(2, jump-none) infinite;
+}
+@keyframes pl-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pl-run {
+  from {
+    transform: translateX(10px);
+  }
+  to {
+    transform: translateX(190px);
+  }
+}
+@keyframes pl-spark {
+  to {
+    opacity: 0.15;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-run {
+    animation: none;
+    transform: translateX(100px);
+  }
+  .pl-spark {
+    animation: none;
+  }
+}

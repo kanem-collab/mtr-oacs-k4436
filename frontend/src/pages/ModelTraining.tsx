@@ -1,6 +1,6 @@
 import { CheckCircleFilled, DownloadOutlined } from "@ant-design/icons";
 import { PageContainer } from "@ant-design/pro-components";
-import { App, Button, Checkbox, Empty, Spin, Table, Tooltip, theme } from "antd";
+import { App, Button, Checkbox, Empty, Table, Tooltip, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
@@ -17,6 +17,7 @@ import {
 } from "../api";
 import { PageHead } from "../components/ListPage";
 import { useThemeMode } from "../main";
+import { PageLoader } from "../components/PageLoader";
 import "./modelTraining.css";
 
 const FALSE_ALARM = "false_alarm";
@@ -176,7 +177,9 @@ export function ModelTrainingPage() {
           </Button>
         </div>
       ) : !coverage || !chosen ? (
-        <Spin style={{ display: "block", margin: "64px auto" }} />
+        <div style={{ padding: "64px 0" }}>
+          <PageLoader />
+        </div>
       ) : (
         <div className={`mt-layout${dark ? " mt-dark" : ""}`}>
           <div className="mt-main">
